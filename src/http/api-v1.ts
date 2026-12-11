@@ -1,0 +1,174 @@
+import crypto from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { checkApiKey } from "../auth/owner.js";
+import type { DB } from "../db/index.js";
+import { parseUsdCents } from "../money/decimal.js";
+import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
+import { getRules } from "../invoices/rules.js";
+import {
+  InvoiceError,
+  cancelInvoice,
+  createInvoice,
+  invoiceToApi,
+  listInvoiceRows,
+} from "../invoices/service.js";
+import { ApiError } from "./errors.js";
+import type { AppContext } from "./app.js";
+
+const NetworkEnum = z.enum(NETWORK_IDS as [NetworkId, ...NetworkId[]]);
+const Url = z.url({ protocol: /^https?$/ }).max(2048);
+
+const CreateInvoice = z
+  .object({
+    amount: z.string(),
+    order_id: z.string().max(128).optional(),
+    description: z.string().max(500).optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+    networks: z.array(NetworkEnum).min(1).optional(),
+    expires_in: z.number().int().min(300).max(7 * 24 * 3600).optional(),
+    success_url: Url.optional(),
+    cancel_url: Url.optional(),
+  })
+  .strict();
+
+const ListQuery = z.object({
+  status: z.string().optional(),
+  order_id: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  before: z.string().optional(),
+});
+
+export async function registerApiV1(api: FastifyInstance, ctx: AppContext): Promise<void> {
+  const { db } = ctx;
+  const now = ctx.now ?? Date.now;
+
+  api.addHook("preHandler", async (req) => {
+    const header = req.headers.authorization ?? "";
+    const key = header.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
+    if (!checkApiKey(db, key)) throw new ApiError(401, "unauthorized", "Missing or invalid API key");
+  });
+
+  api.post("/invoices", async (req, reply) =>
+    idempotent(db, req, reply, now(), () => {
+      const body = CreateInvoice.parse(req.body);
+      let amountCents: number;
+      try {
+        amountCents = parseUsdCents(body.amount);
+      } catch (err) {
+        throw new ApiError(400, "invalid_amount", (err as Error).message);
+      }
+      const inv = wrap(() =>
+        createInvoice(
+          db,
+          {
+            amountCents,
+            orderId: body.order_id,
+            description: body.description,
+            metadata: body.metadata,
+            networks: body.networks,
+            expiresInSec: body.expires_in,
+            successUrl: body.success_url,
+            cancelUrl: body.cancel_url,
+          },
+          now(),
+        ),
+      );
+      return { status: 201, body: invoiceToApi(db, inv.id, ctx.publicUrl) };
+    }),
+  );
+
+  api.get("/invoices/:id", async (req) => {
+    const { id } = req.params as { id: string };
+    return wrap(() => invoiceToApi(db, id, ctx.publicUrl));
+  });
+
+  api.get("/invoices", async (req) => {
+    const q = ListQuery.parse(req.query);
+    const rows = listInvoiceRows(db, {
+      status: q.status as never,
+      orderId: q.order_id,
+      limit: q.limit,
+      before: q.before,
+    });
+    return {
+      data: rows.map((r) => invoiceToApi(db, r.id, ctx.publicUrl)),
+      next: rows.length === q.limit ? rows.at(-1)!.id : null,
+    };
+  });
+
+  // Cancelling twice is harmless, so no Idempotency-Key here.
+  api.post("/invoices/:id/cancel", async (req) => {
+    const { id } = req.params as { id: string };
+    wrap(() => cancelInvoice(db, id, now()));
+    return invoiceToApi(db, id, ctx.publicUrl);
+  });
+
+  api.get("/networks", async () => {
+    const rules = getRules(db);
+    return {
+      data: rules.enabledNetworks.map((id) => ({
+        id,
+        title: NETWORKS[id].title,
+        asset: NETWORKS[id].asset,
+        min_amount: (rules.minAmountCents[id] / 100).toFixed(2),
+        network_fee: rules.clientPaysNetworkFee ? (rules.networkFeeCents[id] / 100).toFixed(2) : "0.00",
+      })),
+    };
+  });
+
+}
+
+function wrap<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof InvoiceError) {
+      throw new ApiError(err.code === "not_found" ? 404 : 400, err.code, err.message);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Idempotency-Key support: the first response for a key is stored and replayed for retries
+ * with the same body. Reusing a key with a different body is an error. Keys live for 24 hours.
+ */
+function idempotent(
+  db: DB,
+  req: FastifyRequest,
+  reply: FastifyReply,
+  now: number,
+  handler: () => { status: number; body: unknown },
+) {
+  const key = req.headers["idempotency-key"];
+  if (typeof key !== "string" || !key) {
+    const res = handler();
+    return reply.status(res.status).send(res.body);
+  }
+  if (key.length > 255) throw new ApiError(400, "invalid_idempotency_key", "Idempotency-Key is too long");
+  const scoped = `${req.method} ${req.url}\n${key}`;
+  const requestHash = crypto.createHash("sha256").update(JSON.stringify(req.body ?? null)).digest("hex");
+  db.prepare("DELETE FROM idempotency_keys WHERE created_at < ?").run(now - 24 * 3_600_000);
+
+  // The transaction must return plain data: a Fastify reply is thenable, and better-sqlite3
+  // rolls back a transaction whose function returns a thenable.
+  const out = db.transaction((): { status: number; body: unknown; replayed: boolean } => {
+    const saved = db
+      .prepare("SELECT request_hash, status_code, response FROM idempotency_keys WHERE key = ?")
+      .get(scoped) as { request_hash: string; status_code: number; response: string } | undefined;
+    if (saved) {
+      if (saved.request_hash !== requestHash) {
+        throw new ApiError(409, "idempotency_conflict", "This Idempotency-Key was used with a different request");
+      }
+      return { status: saved.status_code, body: JSON.parse(saved.response), replayed: true };
+    }
+    const res = handler();
+    db.prepare(
+      "INSERT INTO idempotency_keys (key, request_hash, status_code, response, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).run(scoped, requestHash, res.status, JSON.stringify(res.body), now);
+    return { ...res, replayed: false };
+  })();
+  if (out.replayed) reply.header("idempotent-replayed", "true");
+  return reply.status(out.status).send(out.body);
+}

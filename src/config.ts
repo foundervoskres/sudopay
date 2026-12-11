@@ -1,0 +1,27 @@
+import path from "node:path";
+
+export interface Config {
+  port: number;
+  host: string;
+  dataDir: string;
+  dbFile: string;
+  backupDir: string;
+  /** Public base URL used in checkout links, e.g. https://pay.example.com */
+  publicUrl: string;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const dataDir = path.resolve(env.SUDOPAY_DATA_DIR ?? "./data");
+  const port = Number(env.PORT ?? 8080);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+    throw new Error(`PORT must be a valid port number, got "${env.PORT}"`);
+  }
+  return {
+    port,
+    host: env.HOST ?? "0.0.0.0",
+    dataDir,
+    dbFile: path.join(dataDir, "sudopay.db"),
+    backupDir: path.join(dataDir, "backups"),
+    publicUrl: (env.SUDOPAY_PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/+$/, ""),
+  };
+}

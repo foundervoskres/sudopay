@@ -1,0 +1,14 @@
+services:
+  sudopay:
+    build: .
+    container_name: sudopay
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      SUDOPAY_PUBLIC_URL: ${SUDOPAY_PUBLIC_URL:-http://localhost:8080}
+    volumes:
+      - sudopay-data:/data
+
+volumes:
+  sudopay-data:

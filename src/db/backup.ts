@@ -1,0 +1,58 @@
+import fs from "node:fs";
+import path from "node:path";
+import { stamp, type DB } from "./index.js";
+
+const DAILY_PREFIX = "sudopay-";
+const SNAPSHOT_PREFIX = "pre-migration-";
+export const DAILY_KEEP = 14;
+export const SNAPSHOT_KEEP = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Consistent copy of the live (WAL) database. Plain file copy is not safe. */
+export function backupNow(db: DB, dir: string, now = new Date()): string {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${DAILY_PREFIX}${stamp(now)}.db`);
+  db.prepare("VACUUM INTO ?").run(file);
+  prune(dir);
+  return file;
+}
+
+export function listBackups(dir: string, prefix = DAILY_PREFIX): string[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((f) => f.startsWith(prefix) && f.endsWith(".db"))
+    .sort(); // timestamps sort lexicographically
+}
+
+export function prune(dir: string): void {
+  for (const [prefix, keep] of [
+    [DAILY_PREFIX, DAILY_KEEP],
+    [SNAPSHOT_PREFIX, SNAPSHOT_KEEP],
+  ] as const) {
+    const files = listBackups(dir, prefix);
+    for (const f of files.slice(0, Math.max(0, files.length - keep))) fs.rmSync(path.join(dir, f));
+  }
+}
+
+/** True when the newest daily backup is older than a day (or missing). */
+export function backupDue(dir: string, now = Date.now()): boolean {
+  const last = listBackups(dir).at(-1);
+  if (!last) return true;
+  return now - fs.statSync(path.join(dir, last)).mtimeMs >= DAY_MS;
+}
+
+/** Checks hourly and makes a backup once a day. Returns a stop function. */
+export function scheduleBackups(db: DB, dir: string, log: (msg: string) => void): () => void {
+  const tick = () => {
+    try {
+      if (backupDue(dir)) log(`backup written: ${backupNow(db, dir)}`);
+    } catch (err) {
+      log(`backup failed: ${(err as Error).message}`);
+    }
+  };
+  tick();
+  const timer = setInterval(tick, 60 * 60 * 1000);
+  timer.unref();
+  return () => clearInterval(timer);
+}

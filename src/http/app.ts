@@ -1,0 +1,117 @@
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import cookie from "@fastify/cookie";
+import { z } from "zod";
+import type { DB } from "../db/index.js";
+import {
+  LoginLimiter,
+  checkPassword,
+  checkSession,
+  createOwner,
+  createSession,
+  deleteSession,
+  getOwner,
+  rotateApiKey,
+  validatePassword,
+} from "../auth/owner.js";
+import { safeEqual } from "../auth/tokens.js";
+import { registerApiV1 } from "./api-v1.js";
+import { ApiError } from "./errors.js";
+
+export const SESSION_COOKIE = "sudopay_session";
+
+export interface AppContext {
+  db: DB;
+  publicUrl: string;
+  trustProxy?: boolean;
+  /** One-time install code; present only until the owner is created. */
+  setupCode?: string;
+  now?: () => number;
+}
+
+export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
+  const app = Fastify({ logger: false, trustProxy: ctx.trustProxy ?? false, bodyLimit: 256 * 1024 });
+  await app.register(cookie);
+  const limiter = new LoginLimiter();
+
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof ApiError) return reply.status(err.status).send({ error: { code: err.code, message: err.message } });
+    if (err instanceof z.ZodError) {
+      return reply.status(400).send({ error: { code: "invalid_request", message: z.prettifyError(err) } });
+    }
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500) {
+      return reply.status(status).send({ error: { code: "invalid_request", message: (err as Error).message } });
+    }
+    app.log.error(err);
+    return reply.status(500).send({ error: { code: "internal_error", message: "Internal error" } });
+  });
+
+  app.get("/healthz", async () => ({ ok: true }));
+
+  // ---- first-run setup ------------------------------------------------------
+  app.get("/api/setup", async () => ({ needed: !getOwner(ctx.db) }));
+
+  const SetupBody = z.object({
+    code: z.string().min(1),
+    username: z.string().trim().min(1).max(64),
+    password: z.string().max(256),
+  });
+  app.post("/api/setup", async (req, reply) => {
+    const body = SetupBody.parse(req.body);
+    if (getOwner(ctx.db) || !ctx.setupCode) throw new ApiError(409, "already_set_up", "SudoPay is already set up");
+    if (limiter.blocked(req.ip)) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again later");
+    if (!safeEqual(body.code.trim(), ctx.setupCode)) {
+      limiter.fail(req.ip);
+      throw new ApiError(403, "invalid_setup_code", "Wrong install code. It is printed in the server logs.");
+    }
+    const weak = validatePassword(body.password);
+    if (weak) throw new ApiError(400, "weak_password", weak);
+    await createOwner(ctx.db, body.username, body.password);
+    ctx.setupCode = undefined;
+    setSessionCookie(req, reply, createSession(ctx.db));
+    return { ok: true };
+  });
+
+  // ---- owner session --------------------------------------------------------
+  const LoginBody = z.object({ username: z.string().max(64), password: z.string().max(256) });
+  app.post("/api/login", async (req, reply) => {
+    const body = LoginBody.parse(req.body);
+    if (limiter.blocked(req.ip)) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again later");
+    if (!(await checkPassword(ctx.db, body.username, body.password))) {
+      limiter.fail(req.ip);
+      throw new ApiError(401, "invalid_credentials", "Wrong username or password");
+    }
+    limiter.succeed(req.ip);
+    setSessionCookie(req, reply, createSession(ctx.db));
+    return { ok: true };
+  });
+
+  app.post("/api/logout", async (req, reply) => {
+    deleteSession(ctx.db, req.cookies[SESSION_COOKIE]);
+    reply.clearCookie(SESSION_COOKIE, { path: "/" });
+    return { ok: true };
+  });
+
+  const requireOwner = async (req: FastifyRequest) => {
+    if (!checkSession(ctx.db, req.cookies[SESSION_COOKIE])) throw new ApiError(401, "unauthorized", "Log in first");
+  };
+
+  app.get("/api/me", { preHandler: requireOwner }, async () => ({ username: getOwner(ctx.db)!.username }));
+
+  app.post("/api/admin/api-key", { preHandler: requireOwner }, async () => ({ api_key: rotateApiKey(ctx.db) }));
+
+  // ---- merchant API -----------------------------------------------------------
+  await app.register(async (api) => registerApiV1(api, ctx), { prefix: "/v1" });
+
+  return app;
+}
+
+function setSessionCookie(req: FastifyRequest, reply: FastifyReply, token: string) {
+  reply.setCookie(SESSION_COOKIE, token, {
+    path: "/",
+    httpOnly: true,
+    sameSite: "strict",
+    secure: req.protocol === "https",
+    maxAge: 30 * 24 * 60 * 60,
+  });
+}
