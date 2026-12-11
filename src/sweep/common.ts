@@ -25,6 +25,8 @@ export interface SweepRow {
   transfer_raw: string | null;
   expires_at: number | null;
   gas_spent: string | null;
+  energy_order?: string | null;
+  energy_sun?: string | null;
   error: string | null;
   created_at: number;
   updated_at: number;

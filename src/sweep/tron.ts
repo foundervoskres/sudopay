@@ -5,6 +5,7 @@ import { tronAddressFromEvmBytes, type Keyring } from "../chain/keys.js";
 import { trc20Transfer, trxTransfer, transferCallData, bytesToHex, type RefBlock, type SignedTx } from "../chain/tron-tx.js";
 import { getRules, sweepThresholdCents } from "../invoices/rules.js";
 import { notify, say } from "../notify/telegram.js";
+import { CatFee, getEnergy, rentAmount } from "./energy.js";
 import {
   createSweep,
   getCollectAddress,
@@ -26,6 +27,10 @@ import {
 
 
 const FEE_MARGIN_PCT = 120n; // energy estimate × 1.2
+/** With rented energy the address only needs to exist (activation) and have a little TRX. */
+const RENT_MODE_TRX_SUN = 1_000_000n;
+/** Rental not delivered by then: burn TRX instead. */
+const RENT_WAIT_MS = 3 * 60_000;
 const REBROADCAST_AFTER_MS = 2 * 60_000;
 const EXPIRY_GRACE_MS = 2 * 60_000;
 
@@ -142,6 +147,7 @@ export class TronSweeper {
 
     if (s.status === "transfer") {
       if (!s.transfer_raw) {
+        if (!(await this.energyReady(s, now))) return;
         const tx = await this.prepareTransfer(s);
         updateSweep(this.db, s.id, { transfer_raw: tx.hex, transfer_tx: tx.txid, expires_at: tx.expiration, error: null }, now);
         s = { ...s, transfer_raw: tx.hex, transfer_tx: tx.txid, expires_at: tx.expiration, updated_at: now };
@@ -163,6 +169,12 @@ export class TronSweeper {
 
   /** TRX the transfer will burn, from the energy estimate and the current energy price. */
   private async transferCostSun(s: SweepRow): Promise<bigint> {
+    const { energy, energyFee } = await this.transferEnergy(s);
+    return (BigInt(energy) * energyFee * FEE_MARGIN_PCT) / 100n;
+  }
+
+  /** Energy the transfer needs and the current burn price of one unit, SUN. */
+  private async transferEnergy(s: SweepRow): Promise<{ energy: number; energyFee: bigint }> {
     const param = bytesToHex(transferCallData(s.destination, BigInt(s.amount)).subarray(4));
     const est = await this.wallet<{ energy_used?: number; result?: { result?: boolean; message?: string } }>(
       "/wallet/triggerconstantcontract",
@@ -177,11 +189,78 @@ export class TronSweeper {
     if (!est.result?.result || !est.energy_used) throw new Error(`energy estimate failed: ${JSON.stringify(est.result)}`);
     const params = await this.wallet<{ chainParameter: { key: string; value?: number }[] }>("/wallet/getchainparameters", {});
     const energyFee = BigInt(params.chainParameter.find((p) => p.key === "getEnergyFee")?.value ?? 100);
-    return (BigInt(est.energy_used) * energyFee * FEE_MARGIN_PCT) / 100n;
+    return { energy: est.energy_used, energyFee };
+  }
+
+  /**
+   * Rent or burn: decided once, before the top-up. Rent only if it is cheaper than burning the
+   * same energy and within the merchant's cap.
+   */
+  private async decideEnergy(s: SweepRow, now: number): Promise<"rent" | "burn"> {
+    if (s.energy_order) return s.energy_order === "burn" ? "burn" : "rent";
+    const settings = getEnergy(this.db);
+    let mode: "rent" | "burn" = "burn";
+    if (settings) {
+      try {
+        const { energy, energyFee } = await this.transferEnergy(s);
+        const quote = await new CatFee(this.db, settings).quoteSun(rentAmount(energy));
+        const burn = BigInt(energy) * energyFee;
+        const cap = BigInt(Math.round(Number(settings.maxTrx) * 1e6));
+        if (quote < burn && quote <= cap) mode = "rent";
+        this.log(`usdt_trc20 sweep ${s.id}: energy ${energy}, rent ${fromUnits(quote, 6)} TRX vs burn ${fromUnits(burn, 6)} TRX -> ${mode}`);
+      } catch (err) {
+        this.log(`usdt_trc20 sweep ${s.id}: rental quote failed, burning: ${(err as Error).message}`);
+      }
+    }
+    updateSweep(this.db, s.id, { energy_order: mode }, now);
+    s.energy_order = mode;
+    return mode;
+  }
+
+  /**
+   * Before the transfer is built: with rental, order the energy and wait for it. Returns false
+   * while waiting. A failed or late rental sends the sweep back to top up TRX for burning.
+   */
+  private async energyReady(s: SweepRow, now: number): Promise<boolean> {
+    const settings = getEnergy(this.db);
+    const order = s.energy_order ?? "burn";
+    if (order === "burn" || order.startsWith("got:")) return true;
+    const fallBack = (why: string) => {
+      this.log(`usdt_trc20 sweep ${s.id}: energy rental ${why}, burning TRX instead`);
+      updateSweep(this.db, s.id, { energy_order: "burn", status: "gas", gas_raw: null, gas_tx: null, expires_at: null }, now);
+      return false;
+    };
+    if (!settings) return fallBack("turned off");
+    const cf = new CatFee(this.db, settings);
+    try {
+      if (order === "rent") {
+        const { energy } = await this.transferEnergy(s);
+        const o = await cf.order(rentAmount(energy), s.address, s.id);
+        updateSweep(this.db, s.id, { energy_order: `order:${o.id}:${now}`, energy_sun: o.paidSun.toString() }, now);
+        this.log(`usdt_trc20 sweep ${s.id}: rented ${rentAmount(energy)} energy (order ${o.id})`);
+        return false;
+      }
+      const [, id, at] = order.split(":");
+      const st = await cf.state(id!);
+      if (st.state === "failed") return fallBack(`failed (${st.detail})`);
+      if (st.state === "pending") return now - Number(at) > RENT_WAIT_MS ? fallBack("not delivered in 3 min") : false;
+      const { energy } = await this.transferEnergy(s);
+      if ((await this.availableEnergy(s.address)) < energy) return fallBack("delivered too little");
+      updateSweep(this.db, s.id, { energy_order: `got:${id}` }, now);
+      return true;
+    } catch (err) {
+      return fallBack(`error: ${(err as Error).message}`);
+    }
+  }
+
+  async availableEnergy(address: string): Promise<number> {
+    const r = await this.wallet<{ EnergyLimit?: number; EnergyUsed?: number }>("/wallet/getaccountresource", { address, visible: true });
+    return (r.EnergyLimit ?? 0) - (r.EnergyUsed ?? 0);
   }
 
   private async prepareGas(s: SweepRow): Promise<SignedTx | null> {
-    const need = await this.transferCostSun(s);
+    const mode = await this.decideEnergy(s, Date.now());
+    const need = mode === "rent" ? RENT_MODE_TRX_SUN : await this.transferCostSun(s);
     const have = await this.trxBalance(s.address);
     if (have >= need) return null;
     const gas = this.keyring.gas("tron");
@@ -263,6 +342,10 @@ export class TronSweeper {
       const info = await this.wallet<{ fee?: number }>("/walletsolidity/gettransactioninfobyid", { value: txid });
       sun += BigInt(info.fee ?? 0);
     }
+    const row = this.db.prepare("SELECT energy_sun, energy_order FROM sweeps WHERE id = ?").get(s.id) as
+      | { energy_sun: string | null; energy_order: string | null }
+      | undefined;
+    if (row?.energy_sun && row.energy_order?.startsWith("got:")) sun += BigInt(row.energy_sun);
     return fromUnits(sun, 6, 0);
   }
 

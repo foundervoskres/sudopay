@@ -21,6 +21,7 @@ import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
 import { saveAml, type AmlSettings } from "../aml/didit.js";
 import { packBackup } from "../db/archive.js";
+import { CatFee, getEnergy, saveEnergy, type EnergySettings } from "../sweep/energy.js";
 import type { ChainGap } from "../chain/watcher.js";
 
 /**
@@ -342,6 +343,35 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     });
     if (next.enabled && !next.apiKey) throw new ApiError(400, "api_key_required", "Paste your Didit API key first");
     return { enabled: next.enabled, has_key: !!next.apiKey, threshold: next.threshold };
+  });
+
+  // ---- TRON energy rental (CatFee) ----------------------------------------------------
+
+  app.get("/energy", async () => {
+    const s = getSetting<EnergySettings>(db, "energy_rental");
+    let balance: string | null = null;
+    const on = getEnergy(db);
+    if (on) balance = await new CatFee(db, on).balanceSun().then((b) => fromUnits(b, 6), () => null);
+    return { enabled: !!s?.enabled, has_key: !!(s?.apiKey && s?.apiSecret), max_trx: s?.maxTrx ?? "5", balance_trx: balance };
+  });
+  app.put("/energy", async (req) => {
+    const b = z
+      .object({
+        enabled: z.boolean().optional(),
+        api_key: z.string().trim().max(200).optional(),
+        api_secret: z.string().trim().max(200).optional(),
+        max_trx: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
+      })
+      .strict()
+      .parse(req.body);
+    const next = saveEnergy(db, {
+      ...(b.enabled !== undefined ? { enabled: b.enabled } : {}),
+      ...(b.api_key !== undefined ? { apiKey: b.api_key } : {}),
+      ...(b.api_secret !== undefined ? { apiSecret: b.api_secret } : {}),
+      ...(b.max_trx !== undefined ? { maxTrx: b.max_trx } : {}),
+    });
+    if (next.enabled && !(next.apiKey && next.apiSecret)) throw new ApiError(400, "api_key_required", "Paste your CatFee API key and secret first");
+    return { enabled: next.enabled, has_key: !!(next.apiKey && next.apiSecret), max_trx: next.maxTrx };
   });
 
   // ---- telegram -------------------------------------------------------------------

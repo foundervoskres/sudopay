@@ -181,6 +181,15 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX payments_status ON payments(network, status);
     `,
   },
+  {
+    version: 4,
+    name: "energy rental",
+    sql: `
+      -- TRON: rent | order:<id>:<ms> | got:<id> | burn (NULL: not decided yet)
+      ALTER TABLE sweeps ADD COLUMN energy_order TEXT;
+      ALTER TABLE sweeps ADD COLUMN energy_sun TEXT;  -- what the rental cost, SUN
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
