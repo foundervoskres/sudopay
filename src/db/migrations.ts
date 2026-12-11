@@ -183,11 +183,13 @@ export const MIGRATIONS: Migration[] = [
   },
   {
     version: 4,
-    name: "energy rental",
+    name: "energy rental, bitcoin",
     sql: `
       -- TRON: rent | order:<id>:<ms> | got:<id> | burn (NULL: not decided yet)
       ALTER TABLE sweeps ADD COLUMN energy_order TEXT;
       ALTER TABLE sweeps ADD COLUMN energy_sun TEXT;  -- what the rental cost, SUN
+      -- BTC/LTC: hash of the cursor block, to notice a reorganized chain
+      ALTER TABLE chain_cursors ADD COLUMN block_hash TEXT;
     `,
   },
 ];

@@ -10,6 +10,8 @@ import { deliverDue } from "./webhooks/outbox.js";
 import { Keyring, loadOrCreateMnemonic } from "./chain/keys.js";
 import { isTestnet, TOKEN_NETWORKS } from "./chain/chains.js";
 import { TokenWatcher } from "./chain/watcher.js";
+import { UtxoWatcher } from "./chain/utxo-watcher.js";
+import { utxoChain } from "./chain/utxo-sources.js";
 import { EvmSweeper } from "./sweep/evm.js";
 import { TronSweeper } from "./sweep/tron.js";
 import { withSweepLock } from "./sweep/lock.js";
@@ -85,7 +87,7 @@ async function main() {
   process.on("SIGINT", () => void shutdown("SIGINT"));
 }
 
-const watchers = new Map<string, { watcher: TokenWatcher; lastTick: number }>();
+const watchers = new Map<string, { watcher: TokenWatcher | UtxoWatcher; lastTick: number }>();
 const IDLE_POLL_MS = 30_000;
 
 /** Reads every enabled USDT network: every 5 s while invoices are open, every 30 s otherwise. */
@@ -96,12 +98,14 @@ async function watchNetworks(db: DB): Promise<void> {
   const open = (db.prepare("SELECT COUNT(*) AS n FROM invoices WHERE status IN ('pending', 'detected')").get() as {
     n: number;
   }).n;
-  for (const network of TOKEN_NETWORKS) {
+  for (const network of [...TOKEN_NETWORKS, "btc", "ltc"] as const) {
     if (!enabled.includes(network)) continue;
     const key = `${network}:${mode}`;
     let w = watchers.get(key);
     if (!w) {
-      w = { watcher: new TokenWatcher(db, network, log), lastTick: 0 };
+      if ((network === "btc" || network === "ltc") && !utxoChain(network, mode === "testnet")) continue;
+      const watcher = network === "btc" || network === "ltc" ? new UtxoWatcher(db, network, log) : new TokenWatcher(db, network, log);
+      w = { watcher, lastTick: 0 };
       watchers.set(key, w);
     }
     if (!open && now - w.lastTick < IDLE_POLL_MS) continue;

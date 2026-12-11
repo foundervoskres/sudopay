@@ -19,6 +19,8 @@ export interface Rules {
   networkFeeOverride: Partial<Record<NetworkId, string>>;
   /** Spam protection: an address is swept only with at least this much on it. Default: the network minimum. */
   sweepMinCents: Partial<Record<NetworkId, number>>;
+  /** Blocks before a BTC/LTC payment counts. USDT networks wait for finality instead. */
+  confirmations: Partial<Record<NetworkId, number>>;
 }
 
 export const DEFAULT_RULES: Rules = {
@@ -30,6 +32,7 @@ export const DEFAULT_RULES: Rules = {
   clientPaysNetworkFee: false,
   networkFeeOverride: {},
   sweepMinCents: {},
+  confirmations: { btc: 2, ltc: 6 },
 };
 
 export function getRules(db: DB): Rules {
@@ -41,6 +44,7 @@ export function getRules(db: DB): Rules {
     minAmountCents: { ...DEFAULT_RULES.minAmountCents, ...saved.minAmountCents },
     networkFeeOverride: { ...saved.networkFeeOverride },
     sweepMinCents: { ...saved.sweepMinCents },
+    confirmations: { ...DEFAULT_RULES.confirmations, ...saved.confirmations },
   };
 }
 

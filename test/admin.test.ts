@@ -97,7 +97,7 @@ describe("admin", () => {
   it("creates an invoice from the admin and refuses unreleased networks", async () => {
     const inv = (await call("POST", "/invoices", { amount: "25.00", description: "Logo design" })).json();
     expect(inv).toMatchObject({ status: "new", amount: "25.00", checkout_url: `https://pay.example.com/pay/${inv.id}` });
-    expect((await call("PUT", "/networks", { enabled: ["btc"] })).json().error.code).toBe("network_unavailable");
+    expect((await call("PUT", "/networks", { enabled: ["btc"] })).json().error.code).toBe("xpub_required");
     expect((await call("PUT", "/networks", { testnet: true })).json().testnet).toBe(true);
   });
 
@@ -107,5 +107,24 @@ describe("admin", () => {
     expect((await call("POST", `/invoices/${inv.id}/accept`)).json().status).toBe("paid");
     expect((await call("POST", `/invoices/${inv.id}/refund`, { tx_hash: "abcdef0123456789" })).json().status).toBe("refunded");
     expect((await call("POST", `/invoices/${inv.id}/accept`)).statusCode).toBe(400);
+  });
+
+  it("BTC by xpub: first addresses to compare, then one address per invoice from the merchant's wallet", async () => {
+    const zpub = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
+    expect((await call("PUT", "/wallet/xpub", { network: "btc", xpub: zpub })).statusCode).toBe(403);
+    const bad = await call("PUT", "/wallet/xpub", { network: "btc", xpub: `${zpub.slice(0, -1)}t`, password: PASSWORD });
+    expect(bad.json().error.code).toBe("invalid_xpub");
+    const ok = (await call("PUT", "/wallet/xpub", { network: "btc", xpub: zpub, password: PASSWORD })).json();
+    expect(ok.first_addresses[0]).toBe("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
+    expect((await call("PUT", "/networks", { enabled: ["usdt_trc20", "btc"] })).statusCode).toBe(200);
+    db.prepare("INSERT INTO rates (asset, usd, sources, updated_at) VALUES ('BTC', '100000', '{}', ?)").run(Date.now());
+    const pick = async () => {
+      const inv = (await call("POST", "/invoices", { amount: "50.00", networks: ["btc"] })).json();
+      return (await app.inject({ method: "POST", url: `/api/pay/${inv.id}/network`, payload: { network: "btc" } })).json();
+    };
+    const a = await pick();
+    const b = await pick();
+    expect(a.addresses[0]).toMatchObject({ address: "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", amount_due: "0.0005" });
+    expect(b.addresses[0].address).toBe("bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g");
   });
 });

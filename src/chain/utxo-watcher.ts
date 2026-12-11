@@ -1,0 +1,305 @@
+import type { DB } from "../db/index.js";
+import { getSetting, setSetting } from "../db/settings.js";
+import { unitsToCents } from "../money/decimal.js";
+import { getRate } from "../rates/rates.js";
+import { getRules } from "../invoices/rules.js";
+import { recomputeInvoice } from "../invoices/service.js";
+import { initialAml } from "../aml/didit.js";
+import { isTestnet } from "./chains.js";
+import { observedUntilFor } from "./watcher.js";
+import { openCheckouts } from "./open-checkouts.js";
+import { parseBlock } from "./utxo-block.js";
+import { EsploraPool, utxoChain, type UtxoChain } from "./utxo-sources.js";
+import { addressScript, type Coin } from "./xpub.js";
+
+/**
+ * Watches BTC or LTC payments to our addresses.
+ *
+ * - New blocks: one raw block per request, parsed here, outputs matched against our address
+ *   scripts. The cost does not depend on how many addresses we watch.
+ * - Mempool: only the addresses of checkouts open right now, to show "transfer seen" at once.
+ * - A payment counts after N confirmations (rules) and a second-source check by hash.
+ * - The cursor keeps the last block's hash; a block whose parent differs means a reorg: step
+ *   back and re-read.
+ */
+
+const WATCH_AFTER_LATE_MS = 30 * 24 * 3_600_000;
+const MAX_BLOCKS_PER_TICK = 20;
+const REORG_STEP_BACK = 6;
+/** A mempool payment not mined and gone from the network for this long is treated as dropped. */
+const DROP_CHECK_AFTER_MS = 10 * 60_000;
+const INPUT_VBYTES = 68;
+const FEE_REFRESH_MS = 30 * 60_000;
+export const DEFAULT_CONFIRMATIONS: Record<Coin, number> = { btc: 2, ltc: 6 };
+
+interface EsploraTx {
+  txid: string;
+  status: { confirmed: boolean; block_height?: number };
+  vout: { scriptpubkey: string; value: number }[];
+}
+
+export class UtxoWatcher {
+  readonly chain: UtxoChain;
+  readonly pool: EsploraPool;
+  private readonly mode: "mainnet" | "testnet";
+
+  constructor(
+    private readonly db: DB,
+    readonly coin: Coin,
+    private readonly log: (m: string) => void = () => {},
+    pool?: EsploraPool,
+  ) {
+    const chain = utxoChain(coin, isTestnet(db));
+    if (!chain) throw new Error(`${coin}: no data source for this mode`);
+    this.chain = chain;
+    this.mode = isTestnet(db) ? "testnet" : "mainnet";
+    this.pool = pool ?? new EsploraPool(chain.sources);
+  }
+
+  get network() {
+    return this.coin;
+  }
+
+  async tick(now = Date.now()): Promise<{ tip: number; scannedTo: number }> {
+    const tip = Number(await this.pool.text("/blocks/tip/height"));
+    let cursor = this.cursor();
+    if (!cursor) {
+      const hash = await this.pool.text(`/block-height/${tip}`);
+      const header = await this.pool.json<{ timestamp: number }>(`/block/${hash}`);
+      this.saveCursor(tip, hash, header.timestamp * 1000, now);
+      return { tip, scannedTo: tip };
+    }
+
+    const scripts = this.watchedScripts(now);
+    const touched = new Set<string>();
+    let blocks = 0;
+    while (cursor.block < tip && blocks++ < MAX_BLOCKS_PER_TICK) {
+      const h: number = cursor.block + 1;
+      const hash = await this.pool.text(`/block-height/${h}`);
+      const block = parseBlock(await this.pool.bytes(`/block/${hash}/raw`));
+      if (block.prevHash !== cursor.hash) {
+        cursor = await this.stepBack(cursor.block, now, touched);
+        continue;
+      }
+      this.db.transaction(() => {
+        for (const tx of block.txs) {
+          tx.outputs.forEach((o, vout) => {
+            const address = scripts.get(o.script);
+            if (!address) return;
+            const id = this.upsert({ txid: tx.txid, vout, address, value: o.value, height: h, time: block.time }, now);
+            if (id) touched.add(id);
+          });
+        }
+        this.saveCursor(h, hash, block.time, now);
+      })();
+      cursor = { block: h, hash, block_time: block.time };
+    }
+
+    await this.confirm(tip, cursor.block_time, touched, now);
+    await this.mempool(now, touched);
+    await this.refreshFeeRate(now);
+    for (const id of new Set([...touched, ...this.openInvoiceIds(now)])) {
+      recomputeInvoice(this.db, id, observedUntilFor(this.db, id, now), now);
+    }
+    return { tip, scannedTo: cursor.block };
+  }
+
+  // ---- confirmations, mempool, fee ---------------------------------------------
+
+  /** Mined payments reach the required depth: recheck in another source, then confirm. */
+  private async confirm(tip: number, chainTime: number, touched: Set<string>, now: number): Promise<void> {
+    const need = getRules(this.db).confirmations[this.coin] ?? DEFAULT_CONFIRMATIONS[this.coin];
+    const rows = this.db
+      .prepare("SELECT id, invoice_id, tx_hash, output_index, amount, block_height, confirmations FROM payments WHERE network = ? AND status = 'detected' AND block_height IS NOT NULL")
+      .all(this.coin) as { id: string; invoice_id: string | null; tx_hash: string; output_index: number; amount: string; block_height: number; confirmations: number }[];
+    for (const p of rows) {
+      const confs = tip - p.block_height + 1;
+      if (confs !== p.confirmations) {
+        this.db.prepare("UPDATE payments SET confirmations = ? WHERE id = ?").run(confs, p.id);
+        if (p.invoice_id) touched.add(p.invoice_id);
+      }
+      if (confs < need) continue;
+      if (!(await this.recheck(p))) continue;
+      this.db.prepare("UPDATE payments SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(chainTime, p.id);
+      this.log(`${this.coin}: confirmed ${p.amount} sat (tx ${p.tx_hash}:${p.output_index}, ${confs} conf.)`);
+      if (p.invoice_id) touched.add(p.invoice_id);
+    }
+  }
+
+  /** The same output, mined at the same height, in a second source. With one source: trusted. */
+  private async recheck(p: { tx_hash: string; output_index: number; amount: string; block_height: number }): Promise<boolean> {
+    const others = this.pool.sources.slice(1);
+    if (!others.length) return true;
+    for (const s of others) {
+      try {
+        const tx = await this.pool.jsonFrom<EsploraTx>(s.name, `/tx/${p.tx_hash}`);
+        if (!tx) return false;
+        return tx.status.confirmed && tx.status.block_height === p.block_height && String(tx.vout[p.output_index]?.value) === p.amount;
+      } catch {
+        // try the next one
+      }
+    }
+    this.log(`${this.coin}: second source unavailable, ${p.tx_hash} waits`);
+    return false;
+  }
+
+  /** "Transfer seen" for open checkouts; and payments that vanished from the network are dropped. */
+  private async mempool(now: number, touched: Set<string>): Promise<void> {
+    const open = openCheckouts(now);
+    if (open.length) {
+      const rows = this.db
+        .prepare(
+          `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
+           WHERE a.network = ? AND a.invoice_id IN (${open.map(() => "?").join(",")}) AND i.status IN ('pending', 'detected', 'expired')`,
+        )
+        .all(this.coin, ...open) as { address: string }[];
+      for (const { address } of rows) {
+        const script = addressScript(this.coin, this.chain.testnet, address);
+        const txs = await this.pool.json<EsploraTx[]>(`/address/${address}/txs/mempool`);
+        for (const tx of txs) {
+          tx.vout.forEach((o, vout) => {
+            if (o.scriptpubkey !== script) return;
+            const id = this.upsert({ txid: tx.txid, vout, address, value: BigInt(o.value), height: null, time: now }, now);
+            if (id) touched.add(id);
+          });
+        }
+      }
+    }
+    const stale = this.db
+      .prepare("SELECT id, invoice_id, tx_hash FROM payments WHERE network = ? AND status = 'detected' AND block_height IS NULL AND seen_at < ?")
+      .all(this.coin, now - DROP_CHECK_AFTER_MS) as { id: string; invoice_id: string | null; tx_hash: string }[];
+    for (const p of stale) {
+      const tx = await this.pool.json<EsploraTx>(`/tx/${p.tx_hash}`).catch((err) => ((err as { status?: number }).status === 404 ? null : undefined));
+      if (tx === undefined || tx) continue; // unknown or still there (mined ones are picked up by the block scan)
+      this.db.prepare("UPDATE payments SET status = 'dropped' WHERE id = ?").run(p.id);
+      this.log(`${this.coin}: ${p.tx_hash} left the mempool unmined, dropped`);
+      if (p.invoice_id) touched.add(p.invoice_id);
+    }
+  }
+
+  /** Fee for spending one input later, for the network fee shown to customers. */
+  private async refreshFeeRate(now: number): Promise<void> {
+    const saved = getSetting<Partial<Record<Coin, { satPerVb: number; at: number }>>>(this.db, "utxo_fee_rates") ?? {};
+    if (saved[this.coin] && now - saved[this.coin]!.at < FEE_REFRESH_MS) return;
+    try {
+      // Esplora: /fee-estimates by target blocks; mempool forks without it: /v1/fees/recommended.
+      let satPerVb: number | undefined;
+      try {
+        const est = await this.pool.json<Record<string, number>>("/fee-estimates");
+        satPerVb = est["6"] ?? est["3"] ?? est["1"];
+      } catch (err) {
+        if ((err as { status?: number }).status !== 404) throw err;
+        satPerVb = (await this.pool.json<{ hourFee?: number }>("/v1/fees/recommended")).hourFee;
+      }
+      if (!satPerVb) return;
+      saved[this.coin] = { satPerVb, at: now };
+      setSetting(this.db, "utxo_fee_rates", saved);
+    } catch (err) {
+      this.log(`${this.coin}: fee estimate failed: ${(err as Error).message}`);
+    }
+  }
+
+  // ---- storage ------------------------------------------------------------------
+
+  private upsert(t: { txid: string; vout: number; address: string; value: bigint; height: number | null; time: number }, now: number): string | null {
+    const id = `${this.coin}:${t.txid}:${t.vout}`;
+    const addr = this.db
+      .prepare(
+        `SELECT a.invoice_id, a.rate, i.expires_at FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
+         WHERE a.network = ? AND a.address = ?`,
+      )
+      .get(this.coin, t.address) as { invoice_id: string; rate: string; expires_at: number } | undefined;
+    const existing = this.db.prepare("SELECT status, block_height, seen_at FROM payments WHERE id = ?").get(id) as
+      | { status: string; block_height: number | null; seen_at: number }
+      | undefined;
+    if (!existing) {
+      // In time: the rate fixed when the customer picked the network. Late: today's rate.
+      const rate = addr && t.time <= addr.expires_at ? addr.rate : (getRate(this.db, this.coin === "btc" ? "BTC" : "LTC", Infinity, now) ?? addr?.rate ?? "0");
+      this.db
+        .prepare(
+          `INSERT INTO payments (id, invoice_id, network, address, from_address, tx_hash, output_index, amount, usd_cents,
+             status, seen_at, block_height, confirmations, confirmed_at, created_at, aml)
+           VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, 'detected', ?, ?, 0, NULL, ?, ?)`,
+        )
+        .run(id, addr?.invoice_id ?? null, this.coin, t.address, t.txid, t.vout, t.value.toString(), unitsToCents(t.value, rate, 8), t.time, t.height, now, initialAml(this.db));
+      this.log(`${this.coin}: seen ${t.value} sat to ${t.address} (tx ${t.txid}${t.height ? `, block ${t.height}` : ", mempool"})`);
+      return addr?.invoice_id ?? null;
+    }
+    if (t.height !== null && existing.block_height !== t.height && existing.status !== "confirmed") {
+      this.db
+        .prepare("UPDATE payments SET block_height = ?, status = 'detected', seen_at = MIN(seen_at, ?) WHERE id = ?")
+        .run(t.height, t.time, id);
+      return addr?.invoice_id ?? null;
+    }
+    return null;
+  }
+
+  /** Reorg: forget the last blocks and read them again. */
+  private async stepBack(from: number, now: number, touched: Set<string>): Promise<{ block: number; hash: string; block_time: number }> {
+    const to = from - REORG_STEP_BACK;
+    this.log(`${this.coin}: chain reorganized at ${from}, re-reading from ${to + 1}`);
+    const rows = this.db
+      .prepare("SELECT id, invoice_id FROM payments WHERE network = ? AND block_height > ? AND status IN ('detected', 'confirmed')")
+      .all(this.coin, to) as { id: string; invoice_id: string | null }[];
+    for (const r of rows) {
+      this.db.prepare("UPDATE payments SET status = 'detected', block_height = NULL, confirmations = 0, confirmed_at = NULL WHERE id = ?").run(r.id);
+      if (r.invoice_id) touched.add(r.invoice_id);
+    }
+    const hash = await this.pool.text(`/block-height/${to}`);
+    const header = await this.pool.json<{ timestamp: number }>(`/block/${hash}`);
+    this.saveCursor(to, hash, header.timestamp * 1000, now);
+    return { block: to, hash, block_time: header.timestamp * 1000 };
+  }
+
+  private cursor(): { block: number; hash: string; block_time: number } | undefined {
+    const r = this.db
+      .prepare("SELECT block, block_hash AS hash, block_time FROM chain_cursors WHERE network = ? AND mode = ?")
+      .get(this.coin, this.mode) as { block: number; hash: string | null; block_time: number } | undefined;
+    return r?.hash ? { block: r.block, hash: r.hash, block_time: r.block_time } : undefined;
+  }
+
+  private saveCursor(block: number, hash: string, blockTime: number, now: number): void {
+    this.db
+      .prepare(
+        `INSERT INTO chain_cursors (network, mode, block, block_hash, block_time, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(network, mode) DO UPDATE SET block = excluded.block, block_hash = excluded.block_hash,
+           block_time = excluded.block_time, updated_at = excluded.updated_at`,
+      )
+      .run(this.coin, this.mode, block, hash, blockTime, now);
+  }
+
+  private watchedScripts(now: number): Map<string, string> {
+    const rows = this.db
+      .prepare(
+        `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
+         WHERE a.network = ? AND i.late_until > ?`,
+      )
+      .all(this.coin, now - WATCH_AFTER_LATE_MS) as { address: string }[];
+    const map = new Map<string, string>();
+    for (const { address } of rows) {
+      try {
+        map.set(addressScript(this.coin, this.chain.testnet, address), address);
+      } catch {
+        // an address of the other mode (testnet/mainnet): not watched here
+      }
+    }
+    return map;
+  }
+
+  private openInvoiceIds(now: number): string[] {
+    return (this.db
+      .prepare(
+        `SELECT DISTINCT i.id FROM invoices i JOIN invoice_addresses a ON a.invoice_id = i.id
+         WHERE a.network = ? AND i.status IN ('pending', 'detected', 'expired') AND i.late_until > ?`,
+      )
+      .all(this.coin, now - 3_600_000) as { id: string }[]).map((r) => r.id);
+  }
+}
+
+/** Cost of spending one received input later, in coin; null until the first estimate. */
+export function utxoInputCost(db: DB, coin: Coin): string | null {
+  const r = getSetting<Partial<Record<Coin, { satPerVb: number }>>>(db, "utxo_fee_rates")?.[coin];
+  if (!r) return null;
+  const sats = Math.ceil(r.satPerVb * INPUT_VBYTES);
+  return (sats / 1e8).toFixed(8).replace(/0+$/, "").replace(/\.$/, "");
+}

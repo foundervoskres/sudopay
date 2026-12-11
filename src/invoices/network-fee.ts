@@ -2,6 +2,7 @@ import type { DB } from "../db/index.js";
 import { centsToUnits, toUnits, unitsToCents } from "../money/decimal.js";
 import { NETWORKS, type NetworkId, type RateAsset } from "../money/networks.js";
 import { getRules } from "./rules.js";
+import { utxoInputCost } from "../chain/utxo-watcher.js";
 
 /**
  * Network fee = what collecting one payment costs, in the gas coin, × the current rate.
@@ -25,7 +26,7 @@ export interface NetworkFee {
   gas: string;
   gasAsset: RateAsset;
   rate: string | null;
-  source: "override" | "recent" | "start";
+  source: "override" | "recent" | "estimate" | "start";
 }
 
 export function gasAssetOf(network: NetworkId): RateAsset {
@@ -36,9 +37,11 @@ export function networkFee(db: DB, network: NetworkId): NetworkFee {
   const rules = getRules(db);
   const gasAsset = gasAssetOf(network);
   const override = rules.networkFeeOverride[network];
-  const recent = override ? null : recentGasAverage(db, network);
+  // USDT: what our sweeps actually cost lately. BTC/LTC: spending one input at today's fee rate.
+  const utxo = network === "btc" || network === "ltc";
+  const recent = override ? null : utxo ? utxoInputCost(db, network) : recentGasAverage(db, network);
   const gas = override ?? recent ?? START_GAS[network];
-  const source = override ? "override" : recent ? "recent" : "start";
+  const source = override ? "override" : recent ? (utxo ? "estimate" : "recent") : "start";
   // Last known rate, however old: a stale rate is better than breaking the checkout.
   const row = db.prepare("SELECT usd FROM rates WHERE asset = ?").get(gasAsset) as { usd: string } | undefined;
   const rate = row?.usd ?? null;

@@ -9,11 +9,14 @@ import { TronSweeper } from "./sweep/tron.js";
 import { getCollectAddress } from "./sweep/common.js";
 import { tryLock, unlock } from "./sweep/lock.js";
 import type { DB } from "./db/index.js";
+import { getXpub, getXpubText, xpubFamily } from "./chain/merchant-xpub.js";
+import { EsploraPool, utxoChain } from "./chain/utxo-sources.js";
+import { deriveAddress } from "./chain/xpub.js";
 
 /**
  * Server-side maintenance commands, run inside the container:
  *   docker exec sudopay reset-password
- *   docker exec sudopay rescue                      collect all USDT to the merchant's addresses now
+ *   docker exec sudopay rescue                      collect all USDT now; list BTC/LTC addresses with coins
  *   docker exec sudopay rescue export-key <address> print one receiving address's private key
  * Whoever can run commands on the server is the owner, so no email or questions.
  */
@@ -83,9 +86,53 @@ async function rescue(db: DB, keyring: Keyring): Promise<void> {
       const review = db.prepare("SELECT COUNT(*) AS n FROM sweeps WHERE network = ? AND status = 'review'").get(network) as { n: number };
       if (review.n) console.log(`${network}: ${review.n} sweep(s) need a look (status "review" in the admin journal).`);
     }
+    await utxoReport(db);
     console.log("Done.");
   } finally {
     unlock(db, owner);
+  }
+}
+
+/**
+ * BTC/LTC: the money is already in the merchant's wallet, but a wallet stops looking after
+ * 20 unused addresses in a row. List the addresses that hold coins and the gap limit to set.
+ */
+async function utxoReport(db: DB): Promise<void> {
+  for (const coin of ["btc", "ltc"] as const) {
+    const xpub = getXpubText(db, coin);
+    const chain = utxoChain(coin, isTestnet(db));
+    if (!xpub || !chain) continue;
+    const family = xpubFamily(coin, xpub.xpub);
+    const counter = db.prepare("SELECT next_index FROM key_counters WHERE family = ?").get(family) as { next_index: number } | undefined;
+    if (!counter) continue;
+    const pool = new EsploraPool(chain.sources);
+    const info = getXpub(db, coin)!;
+    let funded = 0;
+    let lastUsed = -1;
+    for (let i = 0; i < counter.next_index; i++) {
+      const address = deriveAddress(info, i);
+      const a = await pool.json<{ chain_stats: { funded_txo_sum: number; spent_txo_sum: number; tx_count: number } }>(`/address/${address}`);
+      if (a.chain_stats.tx_count > 0) lastUsed = i;
+      const balance = a.chain_stats.funded_txo_sum - a.chain_stats.spent_txo_sum;
+      if (balance > 0) {
+        funded++;
+        console.log(`${coin}: #${i} ${address}  ${(balance / 1e8).toFixed(8)}`);
+      }
+    }
+    // Longest run of unused addresses before a used one decides the gap limit.
+    let gap = 0;
+    let run = 0;
+    for (let i = 0; i <= lastUsed; i++) {
+      const used = (db.prepare("SELECT 1 FROM payments WHERE network = ? AND address = ? LIMIT 1").get(coin, deriveAddress(info, i)) ?? null) !== null;
+      run = used ? 0 : run + 1;
+      gap = Math.max(gap, run);
+    }
+    console.log(
+      `${coin}: ${counter.next_index} address(es) issued, ${funded} hold coins. ` +
+        (gap >= 20
+          ? `Set the gap limit in Electrum or Sparrow to at least ${gap + 5} to see them all.`
+          : "Your wallet sees them with the default settings."),
+    );
   }
 }
 

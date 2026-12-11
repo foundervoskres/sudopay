@@ -16,11 +16,14 @@ import { networkFee } from "../invoices/network-fee.js";
 import { acceptInvoice, createInvoice, invoiceToApi, listInvoiceRows, markRefunded } from "../invoices/service.js";
 import { listRates } from "../rates/rates.js";
 import { getCollectAddress, setCollectAddress } from "../sweep/common.js";
-import { connectBot, disconnectBot, getTelegram, notify } from "../notify/telegram.js";
+import { connectBot, disconnectBot, getTelegram, notify, say } from "../notify/telegram.js";
 import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
 import { saveAml, type AmlSettings } from "../aml/didit.js";
 import { packBackup } from "../db/archive.js";
+import { getXpubText, setXpub } from "../chain/merchant-xpub.js";
+import { XpubError } from "../chain/xpub.js";
+import { utxoChain } from "../chain/utxo-sources.js";
 import { CatFee, getEnergy, saveEnergy, type EnergySettings } from "../sweep/energy.js";
 import type { ChainGap } from "../chain/watcher.js";
 
@@ -170,6 +173,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       clientPaysNetworkFee: z.boolean(),
       networkFeeOverride: z.partialRecord(Network, z.string().regex(/^\d+(\.\d+)?$/)),
       sweepMinCents: z.partialRecord(Network, z.number().int().min(0)),
+      confirmations: z.partialRecord(Network, z.number().int().min(1).max(100)),
     })
     .partial()
     .strict();
@@ -177,6 +181,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const patch = RulesPatch.parse(req.body) as Partial<Rules>;
     const cur = getRules(db);
     if (patch.minAmountCents) patch.minAmountCents = { ...cur.minAmountCents, ...patch.minAmountCents };
+    if (patch.confirmations) patch.confirmations = { ...cur.confirmations, ...patch.confirmations };
     return { rules: saveRules(db, patch) };
   });
 
@@ -185,7 +190,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   app.get("/networks", async () => ({
     testnet: isTestnet(db),
     enabled: getRules(db).enabledNetworks,
-    available: NETWORK_IDS.map((id) => ({ id, title: NETWORKS[id].title, released: familyOk(id) })),
+    available: NETWORK_IDS.map((id) => ({ id, title: NETWORKS[id].title, released: familyOk(id), ready: networkReady(id) })),
     rates: listRates(db),
   }));
 
@@ -194,11 +199,19 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     if (b.enabled) {
       const unreleased = b.enabled.filter((n) => !familyOk(n));
       if (unreleased.length) throw new ApiError(400, "network_unavailable", `Not available yet: ${unreleased.join(", ")}`);
+      const noXpub = b.enabled.filter((n) => (n === "btc" || n === "ltc") && !getXpubText(db, n));
+      if (noXpub.length) throw new ApiError(400, "xpub_required", `Add the wallet's public key (xpub) first: ${noXpub.join(", ")}`);
       saveRules(db, { enabledNetworks: b.enabled });
     }
     if (b.testnet !== undefined) setSetting(db, "testnet", b.testnet);
     return { testnet: isTestnet(db), enabled: getRules(db).enabledNetworks };
   });
+
+  /** Can take payments right now: set up (USDT: collection address; BTC/LTC: xpub) and readable in this mode. */
+  function networkReady(n: NetworkId): boolean {
+    if (n === "btc" || n === "ltc") return !!getXpubText(db, n) && !!utxoChain(n, isTestnet(db));
+    return !!getCollectAddress(db, n);
+  }
 
   // ---- wallet ---------------------------------------------------------------------
 
@@ -206,6 +219,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     collect: Object.fromEntries(TOKEN_NETWORKS.map((n) => [n, getCollectAddress(db, n)])),
     gas: { tron: ctx.keyring.gas("tron").address, evm: ctx.keyring.gas("evm").address },
     backup_key_confirmed: getSetting<boolean>(db, "backup_key_confirmed") ?? false,
+    xpubs: Object.fromEntries((["btc", "ltc"] as const).map((c) => [c, getXpubText(db, c)])),
     sweeps: (db
       .prepare(
         `SELECT id, network, address, destination, amount, status, gas_tx, transfer_tx, gas_spent, error, created_at, finished_at
@@ -213,6 +227,27 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       )
       .all() as { network: NetworkId; amount: string }[]).map((s) => ({ ...s, amount: fromUnits(BigInt(s.amount), NETWORKS[s.network].decimals) })),
   }));
+
+  // BTC/LTC: the merchant's public key; returns the first addresses to compare with the wallet.
+  app.put("/wallet/xpub", async (req) => {
+    const b = Reauth.extend({
+      network: z.enum(["btc", "ltc"]),
+      xpub: z.string().trim().min(20).max(200),
+      type: z.enum(["p2wpkh", "p2sh-p2wpkh", "p2pkh"]).optional(),
+    }).parse(req.body);
+    await reauth(b);
+    try {
+      const r = setXpub(db, b.network, b.xpub, b.type);
+      notify(db, "attention", say(db, {
+        en: `${b.network.toUpperCase()} wallet key changed. First address: ${r.first[0]}`,
+        ru: `Ключ кошелька ${b.network.toUpperCase()} изменён. Первый адрес: ${r.first[0]}`,
+      }));
+      return { network: b.network, type: r.type, first_addresses: r.first };
+    } catch (err) {
+      if (err instanceof XpubError) throw new ApiError(400, "invalid_xpub", err.message);
+      throw err;
+    }
+  });
 
   app.put("/wallet/collect", async (req) => {
     const b = Reauth.extend({ network: z.enum(TOKEN_NETWORKS as [string, ...string[]]), address: z.string().trim() }).parse(req.body);
@@ -421,8 +456,9 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
 }
 
 /** Networks this build can actually serve (BTC and LTC come later). */
+/** Released network with a data source for the current mode (LTC has none on testnet yet). */
 function familyOk(n: NetworkId): boolean {
-  return (TOKEN_NETWORKS as NetworkId[]).includes(n);
+  return (TOKEN_NETWORKS as NetworkId[]).includes(n) || n === "btc" || n === "ltc";
 }
 
 function pickPositions(total: number, count: number): number[] {

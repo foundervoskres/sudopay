@@ -6,6 +6,8 @@ import { getRate } from "../rates/rates.js";
 import { customerFeeCents } from "./network-fee.js";
 import { getInvoiceRow, InvoiceError, recomputeInvoice } from "./service.js";
 import { observedUntilFor } from "../chain/watcher.js";
+import { getXpub, getXpubText, xpubFamily } from "../chain/merchant-xpub.js";
+import { deriveAddress } from "../chain/xpub.js";
 
 const RATE_MAX_AGE_MS = 10 * 60_000;
 
@@ -15,7 +17,7 @@ export function familyOf(network: NetworkId): Family | null {
 }
 
 /** Next derivation index for a key family. Never reused, never moves back. */
-export function nextIndex(db: DB, family: Family): number {
+export function nextIndex(db: DB, family: string): number {
   const row = db
     .prepare(
       `INSERT INTO key_counters (family, next_index) VALUES (?, 1)
@@ -46,15 +48,25 @@ export function issueAddress(db: DB, keyring: Keyring, invoiceId: string, networ
     const allowed = JSON.parse(inv.networks) as NetworkId[];
     if (!allowed.includes(network)) throw new InvoiceError("network_not_allowed", `Network ${network} is not offered`);
     const family = familyOf(network);
-    if (!family) throw new InvoiceError("network_unavailable", `Network ${network} is not available yet`);
+    const coin = network === "btc" || network === "ltc" ? network : null;
+    const xpub = coin ? getXpub(db, coin) : null;
+    if (!family && !xpub) throw new InvoiceError("network_unavailable", `Network ${network} is not set up`);
 
     const info = NETWORKS[network];
     const rate = info.rateAsset ? getRate(db, info.rateAsset, RATE_MAX_AGE_MS, now) : "1";
     if (!rate) throw new InvoiceError("rate_unavailable", "Exchange rate is temporarily unavailable");
     const feeCents = customerFeeCents(db, network);
     const totalCents = inv.amount_cents + feeCents;
-    const index = nextIndex(db, family);
-    const address = keyring.receiving(family, index).address;
+    let index: number;
+    let address: string;
+    if (family) {
+      index = nextIndex(db, family);
+      address = keyring.receiving(family, index).address;
+    } else {
+      // BTC/LTC: straight into the merchant's own wallet.
+      index = nextIndex(db, xpubFamily(coin!, getXpubText(db, coin!)!.xpub));
+      address = deriveAddress(xpub!, index);
+    }
 
     db.prepare(
       `INSERT INTO invoice_addresses (invoice_id, network, address, derivation_index, rate, network_fee_cents,

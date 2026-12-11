@@ -9,6 +9,11 @@ import { issueAddress } from "../invoices/addresses.js";
 import { customerFeeCents } from "../invoices/network-fee.js";
 import { getInvoiceRow, invoiceToApi } from "../invoices/service.js";
 import { ApiError } from "./errors.js";
+import { markCheckoutOpen } from "../chain/open-checkouts.js";
+import { utxoChain } from "../chain/utxo-sources.js";
+import { isTestnet } from "../chain/chains.js";
+import type { Coin } from "../chain/xpub.js";
+import { getRules } from "../invoices/rules.js";
 import { getSetting } from "../db/settings.js";
 
 interface ShopSettings {
@@ -27,7 +32,12 @@ export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: K
   const { db } = ctx;
   const now = ctx.now ?? Date.now;
 
-  app.get("/api/pay/:id", async (req) => publicView(db, (req.params as { id: string }).id));
+  app.get("/api/pay/:id", async (req) => {
+    const { id } = req.params as { id: string };
+    const view = publicView(db, id);
+    markCheckoutOpen(id, now()); // BTC/LTC mempool is watched only for open checkouts
+    return view;
+  });
 
   const SelectNetwork = z.object({ network: z.enum(NETWORK_IDS as [NetworkId, ...NetworkId[]]) });
   app.post("/api/pay/:id/network", async (req) => {
@@ -43,7 +53,10 @@ function publicView(db: DB, id: string) {
   if (!inv) throw new ApiError(404, "not_found", "Invoice not found");
   const api = invoiceToApi(db, id);
   const explorer = (network: NetworkId) =>
-    (TOKEN_NETWORKS as NetworkId[]).includes(network) ? tokenChain(db, network as TokenChain["network"]).explorerTx : null;
+    (TOKEN_NETWORKS as NetworkId[]).includes(network)
+      ? tokenChain(db, network as TokenChain["network"]).explorerTx
+      : (utxoChain(network as Coin, isTestnet(db))?.explorerTx ?? null);
+  const need = getRules(db).confirmations;
   const shop = getSetting<ShopSettings>(db, "shop") ?? {};
   return {
     id: api.id,
@@ -80,6 +93,9 @@ function publicView(db: DB, id: string) {
         amount: p.amount,
         value_usd: p.value_usd,
         status: p.status,
+        // BTC/LTC: blocks so far and blocks needed ("2 of 6"); null for USDT networks (finality).
+        confirmations: need[p.network] ? Math.min(p.confirmations ?? 0, need[p.network]!) : null,
+        confirmations_required: need[p.network] ?? null,
         tx_hash: p.tx_hash,
         explorer_url: explorer(p.network) ? `${explorer(p.network)}${p.tx_hash}` : null,
       })),
