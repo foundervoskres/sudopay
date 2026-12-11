@@ -5,7 +5,7 @@ import { tronAddressFromEvmBytes, type Keyring } from "../chain/keys.js";
 import { trc20Transfer, trxTransfer, transferCallData, bytesToHex, type RefBlock, type SignedTx } from "../chain/tron-tx.js";
 import { getRules, sweepThresholdCents } from "../invoices/rules.js";
 import { notify, say } from "../notify/telegram.js";
-import { CatFee, getEnergy, rentAmount } from "./energy.js";
+import { energyProvider, getEnergy, rentAmount } from "./energy.js";
 import {
   createSweep,
   getCollectAddress,
@@ -203,7 +203,7 @@ export class TronSweeper {
     if (settings) {
       try {
         const { energy, energyFee } = await this.transferEnergy(s);
-        const quote = await new CatFee(this.db, settings).quoteSun(rentAmount(energy));
+        const quote = await energyProvider(this.db, settings).quoteSun(rentAmount(energy), s.address);
         const burn = BigInt(energy) * energyFee;
         const cap = BigInt(Math.round(Number(settings.maxTrx) * 1e6));
         if (quote < burn && quote <= cap) mode = "rent";
@@ -218,11 +218,12 @@ export class TronSweeper {
   }
 
   /**
-   * Before the transfer is built: with rental, order the energy and wait for it. Returns false
-   * while waiting. A failed or late rental sends the sweep back to top up TRX for burning.
+   * Before the transfer is built: with rental, order the energy once and wait until it shows on
+   * the address. Returns false while waiting. A failed order, or energy not there in 3 minutes,
+   * sends the sweep back to top up TRX for burning. Never orders twice for one sweep: the order
+   * is marked before it is sent, so a crash mid-request only means waiting it out.
    */
   private async energyReady(s: SweepRow, now: number): Promise<boolean> {
-    const settings = getEnergy(this.db);
     const order = s.energy_order ?? "burn";
     if (order === "burn" || order.startsWith("got:")) return true;
     const fallBack = (why: string) => {
@@ -230,27 +231,39 @@ export class TronSweeper {
       updateSweep(this.db, s.id, { energy_order: "burn", status: "gas", gas_raw: null, gas_tx: null, expires_at: null }, now);
       return false;
     };
-    if (!settings) return fallBack("turned off");
-    const cf = new CatFee(this.db, settings);
-    try {
-      if (order === "rent") {
-        const { energy } = await this.transferEnergy(s);
-        const o = await cf.order(rentAmount(energy), s.address, s.id);
-        updateSweep(this.db, s.id, { energy_order: `order:${o.id}:${now}`, energy_sun: o.paidSun.toString() }, now);
-        this.log(`usdt_trc20 sweep ${s.id}: rented ${rentAmount(energy)} energy (order ${o.id})`);
-        return false;
+    if (order === "rent") {
+      const settings = getEnergy(this.db);
+      if (!settings) return fallBack("turned off");
+      let energy: number;
+      try {
+        energy = (await this.transferEnergy(s)).energy;
+      } catch (err) {
+        return fallBack(`estimate failed: ${(err as Error).message}`);
       }
-      const [, id, at] = order.split(":");
-      const st = await cf.state(id!);
-      if (st.state === "failed") return fallBack(`failed (${st.detail})`);
-      if (st.state === "pending") return now - Number(at) > RENT_WAIT_MS ? fallBack("not delivered in 3 min") : false;
-      const { energy } = await this.transferEnergy(s);
-      if ((await this.availableEnergy(s.address)) < energy) return fallBack("delivered too little");
-      updateSweep(this.db, s.id, { energy_order: `got:${id}` }, now);
-      return true;
-    } catch (err) {
-      return fallBack(`error: ${(err as Error).message}`);
+      updateSweep(this.db, s.id, { energy_order: `order:?:${now}` }, now);
+      try {
+        const o = await energyProvider(this.db, settings).order(rentAmount(energy), s.address, s.id);
+        updateSweep(this.db, s.id, { energy_order: `order:${o.id}:${now}`, energy_sun: o.paidSun.toString() }, now);
+        this.log(`usdt_trc20 sweep ${s.id}: rented ${rentAmount(energy)} energy (order ${o.id}, ${fromUnits(o.paidSun, 6)} TRX)`);
+      } catch (err) {
+        // Unknown outcome (timeout) is waited out like a placed order; a clear refusal falls back now.
+        const msg = (err as Error).message;
+        if (/^(TronPool|CatFee) /.test(msg)) return fallBack(`order refused: ${msg}`);
+        this.log(`usdt_trc20 sweep ${s.id}: energy order outcome unknown (${msg}), waiting for energy`);
+      }
+      return false;
     }
+    const [, id, at] = order.split(":");
+    try {
+      const { energy } = await this.transferEnergy(s);
+      if ((await this.availableEnergy(s.address)) >= energy) {
+        updateSweep(this.db, s.id, { energy_order: `got:${id}` }, now);
+        return true;
+      }
+    } catch {
+      // node hiccup: keep waiting
+    }
+    return now - Number(at) > RENT_WAIT_MS ? fallBack("not delivered in 3 min") : false;
   }
 
   async availableEnergy(address: string): Promise<number> {
