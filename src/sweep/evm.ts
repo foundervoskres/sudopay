@@ -1,0 +1,242 @@
+import { encodeFunctionData, keccak256, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import type { DB } from "../db/index.js";
+import { fromUnits, unitsToCents } from "../money/decimal.js";
+import { isTestnet, tokenChain } from "../chain/chains.js";
+import type { Keyring } from "../chain/keys.js";
+import { RpcPool } from "../chain/rpc.js";
+import { getRules, sweepThresholdCents } from "../invoices/rules.js";
+import {
+  createSweep,
+  getCollectAddress,
+  noteBelowThreshold,
+  openSweeps,
+  sweepCandidates,
+  updateSweep,
+  type SweepRow,
+} from "./common.js";
+
+/**
+ * USDT collection on BSC:
+ *   1. the gas wallet tops the receiving address up with exactly the BNB the transfer needs;
+ *   2. the receiving address sends all its USDT to the merchant's address.
+ * Each transaction is signed, stored, and only then broadcast. A retry re-broadcasts the
+ * stored bytes; nothing is re-signed. An unclear outcome goes to `review`, not to a blind retry.
+ */
+
+const ERC20_ABI = [
+  {
+    type: "function",
+    name: "transfer",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "value", type: "uint256" },
+    ],
+    outputs: [{ type: "bool" }],
+  },
+] as const;
+
+const GAS_TOPUP_LIMIT = 21_000n;
+const TRANSFER_GAS_FALLBACK = 100_000n;
+const REBROADCAST_AFTER_MS = 3 * 60_000;
+const REVIEW_AFTER_MS = 30 * 60_000;
+
+interface Receipt {
+  status: string;
+  gasUsed: string;
+  effectiveGasPrice?: string;
+}
+
+export class EvmSweeper {
+  private readonly chain;
+  readonly pool: RpcPool;
+  private readonly chainId: number;
+
+  constructor(
+    private readonly db: DB,
+    private readonly keyring: Keyring,
+    private readonly log: (m: string) => void = () => {},
+    pool?: RpcPool,
+  ) {
+    this.chain = tokenChain(db, "usdt_bep20");
+    this.pool = pool ?? new RpcPool(this.chain.endpoints, { log });
+    this.chainId = isTestnet(db) ? 97 : 56;
+  }
+
+  /** Starts sweeps for addresses that received money, then advances every open sweep. */
+  async tick(now = Date.now()): Promise<void> {
+    const destination = getCollectAddress(this.db, "usdt_bep20");
+    if (destination) await this.startNew(destination, now);
+    for (const s of openSweeps(this.db, "usdt_bep20")) {
+      try {
+        await this.advance(s, Date.now());
+      } catch (err) {
+        updateSweep(this.db, s.id, { error: (err as Error).message });
+        this.log(`usdt_bep20 sweep ${s.id}: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  private async startNew(destination: string, now: number): Promise<void> {
+    const threshold = sweepThresholdCents(getRules(this.db), "usdt_bep20");
+    for (const c of sweepCandidates(this.db, "usdt_bep20")) {
+      const balance = await this.tokenBalance(c.address);
+      if (balance === 0n) continue;
+      const base = { network: "usdt_bep20" as const, address: c.address, derivation_index: c.derivation_index, amount: balance.toString() };
+      if (unitsToCents(balance, "1", this.chain.decimals) < threshold) {
+        noteBelowThreshold(this.db, base, now);
+        continue;
+      }
+      createSweep(this.db, { ...base, destination, status: "gas" }, now);
+      this.log(`usdt_bep20: sweeping ${fromUnits(balance, this.chain.decimals)} USDT from ${c.address}`);
+    }
+  }
+
+  async advance(s: SweepRow, now: number): Promise<void> {
+    if (s.status === "gas") {
+      if (!s.gas_raw) {
+        const prepared = await this.prepareGas(s);
+        if (!prepared) {
+          updateSweep(this.db, s.id, { status: "transfer", error: null }, now);
+          return this.advance({ ...s, status: "transfer" }, now);
+        }
+        updateSweep(this.db, s.id, { gas_raw: prepared.raw, gas_tx: prepared.hash, error: null }, now);
+        s = { ...s, gas_raw: prepared.raw, gas_tx: prepared.hash, updated_at: now };
+        await this.broadcast(prepared.raw);
+      }
+      const r = await this.receipt(s.gas_tx!);
+      if (!r) return this.waitOrRebroadcast(s, s.gas_raw!, now);
+      if (Number(r.status) !== 1) return this.toReview(s, "gas top-up reverted", now);
+      updateSweep(this.db, s.id, { status: "transfer", error: null }, now);
+      return this.advance({ ...s, status: "transfer", updated_at: now }, now);
+    }
+
+    if (s.status === "transfer") {
+      if (!s.transfer_raw) {
+        const prepared = await this.prepareTransfer(s);
+        updateSweep(this.db, s.id, { transfer_raw: prepared.raw, transfer_tx: prepared.hash, error: null }, now);
+        s = { ...s, transfer_raw: prepared.raw, transfer_tx: prepared.hash, updated_at: now };
+        await this.broadcast(prepared.raw);
+      }
+      const r = await this.receipt(s.transfer_tx!);
+      if (!r) return this.waitOrRebroadcast(s, s.transfer_raw!, now);
+      if (Number(r.status) !== 1) return this.toReview(s, "USDT transfer reverted", now);
+      const spent = await this.gasSpent(s, r);
+      updateSweep(this.db, s.id, { status: "done", gas_spent: spent, finished_at: now, error: null }, now);
+      this.log(`usdt_bep20: swept ${fromUnits(BigInt(s.amount), this.chain.decimals)} USDT from ${s.address}, gas ${spent} BNB`);
+    }
+  }
+
+  // ---- building ---------------------------------------------------------------
+
+  /** Signs the BNB top-up, or returns null when the address already has enough gas. */
+  private async prepareGas(s: SweepRow): Promise<{ raw: Hex; hash: Hex } | null> {
+    const gasPrice = BigInt(await this.rpc<string>("eth_gasPrice", []));
+    const limit = await this.transferGasLimit(s);
+    const need = limit * gasPrice;
+    const have = BigInt(await this.rpc<string>("eth_getBalance", [s.address, "latest"]));
+    if (have >= need) return null;
+    const gas = this.keyring.gas("evm");
+    const account = privateKeyToAccount(toHex(gas.privateKey));
+    const nonce = Number(await this.rpc<string>("eth_getTransactionCount", [gas.address, "pending"]));
+    const raw = await account.signTransaction({
+      chainId: this.chainId,
+      type: "legacy",
+      to: s.address as Hex,
+      value: need - have,
+      gas: GAS_TOPUP_LIMIT,
+      gasPrice,
+      nonce,
+    });
+    return { raw, hash: keccak256(raw) };
+  }
+
+  private async prepareTransfer(s: SweepRow): Promise<{ raw: Hex; hash: Hex }> {
+    const key = this.keyring.receiving("evm", s.derivation_index);
+    if (key.address !== s.address) throw new Error(`key ${s.derivation_index} does not match ${s.address}`);
+    const account = privateKeyToAccount(toHex(key.privateKey));
+    const gasPrice = BigInt(await this.rpc<string>("eth_gasPrice", []));
+    const limit = await this.transferGasLimit(s);
+    // Fit the price to the gas the address actually holds (gas price may have moved since the top-up).
+    const have = BigInt(await this.rpc<string>("eth_getBalance", [s.address, "latest"]));
+    const price = have / limit < gasPrice ? have / limit : gasPrice;
+    if (price === 0n) throw new Error("receiving address has no gas");
+    const nonce = Number(await this.rpc<string>("eth_getTransactionCount", [s.address, "pending"]));
+    const raw = await account.signTransaction({
+      chainId: this.chainId,
+      type: "legacy",
+      to: this.chain.token as Hex,
+      data: this.transferData(s),
+      gas: limit,
+      gasPrice: price,
+      nonce,
+    });
+    return { raw, hash: keccak256(raw) };
+  }
+
+  private transferData(s: SweepRow): Hex {
+    return encodeFunctionData({ abi: ERC20_ABI, functionName: "transfer", args: [s.destination as Hex, BigInt(s.amount)] });
+  }
+
+  private async transferGasLimit(s: SweepRow): Promise<bigint> {
+    try {
+      const est = BigInt(
+        await this.rpc<string>("eth_estimateGas", [{ from: s.address, to: this.chain.token, data: this.transferData(s) }]),
+      );
+      return (est * 12n) / 10n;
+    } catch {
+      return TRANSFER_GAS_FALLBACK;
+    }
+  }
+
+  // ---- chain I/O --------------------------------------------------------------
+
+  private async broadcast(raw: Hex): Promise<void> {
+    try {
+      await this.rpc("eth_sendRawTransaction", [raw]);
+    } catch (err) {
+      // The same bytes already in the pool or mined: that is success, not a failure.
+      if (/already known|known transaction|nonce too low|already imported/i.test((err as Error).message)) return;
+      throw err;
+    }
+  }
+
+  private async receipt(hash: string): Promise<Receipt | null> {
+    return this.rpc<Receipt | null>("eth_getTransactionReceipt", [hash]);
+  }
+
+  private async waitOrRebroadcast(s: SweepRow, raw: string, now: number): Promise<void> {
+    const age = now - s.updated_at;
+    if (age > REVIEW_AFTER_MS) return this.toReview(s, "transaction not mined for 30 minutes", now);
+    if (age > REBROADCAST_AFTER_MS) await this.broadcast(raw as Hex);
+  }
+
+  private toReview(s: SweepRow, reason: string, now: number): void {
+    updateSweep(this.db, s.id, { status: "review", error: reason }, now);
+    this.log(`usdt_bep20 sweep ${s.id} needs review: ${reason}`);
+  }
+
+  private async gasSpent(s: SweepRow, transfer: Receipt): Promise<string> {
+    let wei = BigInt(transfer.gasUsed) * BigInt(transfer.effectiveGasPrice ?? "0");
+    if (s.gas_tx) {
+      const top = await this.receipt(s.gas_tx);
+      if (top) wei += BigInt(top.gasUsed) * BigInt(top.effectiveGasPrice ?? "0");
+    }
+    return fromUnits(wei, 18, 0);
+  }
+
+  async tokenBalance(address: string): Promise<bigint> {
+    const data = `0x70a08231${address.slice(2).toLowerCase().padStart(64, "0")}`;
+    const out = await this.rpc<string>("eth_call", [{ to: this.chain.token, data }, "latest"]);
+    return BigInt(out === "0x" ? 0 : out);
+  }
+
+  private async rpc<T>(method: string, params: unknown[]): Promise<T> {
+    return (await this.pool.call<T>(method, params)).result;
+  }
+}
+
+function toHex(bytes: Uint8Array): Hex {
+  return `0x${Buffer.from(bytes).toString("hex")}`;
+}

@@ -1,0 +1,381 @@
+import type { DB } from "../db/index.js";
+import { unitsToCents } from "../money/decimal.js";
+import { recomputeInvoice } from "../invoices/service.js";
+import { isTestnet, tokenChain, type TokenChain } from "./chains.js";
+import { tronAddressFromEvmBytes, tronToEvmBytes } from "./keys.js";
+import { RpcPool } from "./rpc.js";
+import { getAddress } from "viem";
+
+/**
+ * Watches USDT transfers to our addresses on one network (TRON or BSC) via eth_getLogs.
+ *
+ * - Money is credited only from finalized blocks. The cursor moves only after a range is
+ *   fully processed, so a restart neither loses nor double-counts anything.
+ * - Blocks after the finalized head are scanned too, to show "transfer seen" quickly; those
+ *   payments stay `detected` until a finalized scan confirms them, or are dropped if it doesn't.
+ * - Before a payment is confirmed, the transaction is rechecked in a second source by hash.
+ */
+
+export const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+/** Addresses stay watched this long after their invoice's late window ends ("payment without invoice"). */
+const WATCH_AFTER_LATE_MS = 30 * 24 * 3_600_000;
+/** Max addresses per eth_getLogs topic list (TronGrid's cap). */
+const ADDRESS_CHUNK = 1_000;
+
+interface Log {
+  address: string;
+  topics: string[];
+  data: string;
+  blockNumber: string;
+  blockTimestamp?: string;
+  transactionHash: string;
+  logIndex: string;
+  removed?: boolean;
+}
+
+interface Block {
+  number: string;
+  timestamp: string;
+  hash: string;
+}
+
+interface Receipt {
+  status: string;
+  blockNumber: string;
+  logs: Log[];
+}
+
+export interface Transfer {
+  txHash: string;
+  logIndex: number;
+  from: string;
+  to: string;
+  amount: bigint;
+  block: number;
+  time: number;
+}
+
+export interface TickResult {
+  finalized: number;
+  scannedTo: number;
+  confirmed: number;
+  detected: number;
+  dropped: number;
+}
+
+export class TokenWatcher {
+  readonly chain: TokenChain;
+  readonly pool: RpcPool;
+  private readonly mode: "mainnet" | "testnet";
+
+  constructor(
+    private readonly db: DB,
+    network: TokenChain["network"],
+    private readonly log: (m: string) => void = () => {},
+    pool?: RpcPool,
+  ) {
+    this.chain = tokenChain(db, network);
+    this.mode = isTestnet(db) ? "testnet" : "mainnet";
+    this.pool = pool ?? new RpcPool(this.chain.endpoints, { log });
+  }
+
+  /** One pass: finalized range (credits money), then the unfinalized tail (shows "seen"). */
+  async tick(now = Date.now()): Promise<TickResult> {
+    const head = await this.block("finalized");
+    const finalized = Number(head.number);
+    let cursor = this.cursor();
+    if (!cursor) {
+      // First start on this network: begin at the current head, history is not scanned.
+      this.saveCursor(finalized, Number(head.timestamp) * 1000, now);
+      return { finalized, scannedTo: finalized, confirmed: 0, detected: 0, dropped: 0 };
+    }
+
+    const watched = this.watchedAddresses(now);
+    let confirmed = 0;
+    let dropped = 0;
+    let scannedTo = cursor.block;
+
+    while (scannedTo < finalized) {
+      const from = scannedTo + 1;
+      const to = Math.min(finalized, from + this.chain.logRange - 1);
+      const transfers = watched.size ? await this.transfers(from, to, watched) : [];
+      for (const t of transfers) await this.recheck(t);
+      const toTime = to === finalized ? Number(head.timestamp) * 1000 : await this.blockTime(to);
+      const touched = this.db.transaction(() => {
+        const ids = new Set<string>();
+        for (const t of transfers) {
+          const id = this.upsertPayment(t, "confirmed", now);
+          if (id) ids.add(id);
+          confirmed++;
+        }
+        // A `detected` payment the finalized chain does not contain was replaced or dropped.
+        const gone = this.db
+          .prepare(
+            `SELECT id, invoice_id FROM payments
+             WHERE network = ? AND status = 'detected' AND block_height IS NOT NULL AND block_height <= ?`,
+          )
+          .all(this.chain.network, to) as { id: string; invoice_id: string | null }[];
+        for (const g of gone) {
+          this.db.prepare("UPDATE payments SET status = 'dropped' WHERE id = ?").run(g.id);
+          if (g.invoice_id) ids.add(g.invoice_id);
+          dropped++;
+        }
+        this.saveCursor(to, toTime, now);
+        return ids;
+      })();
+      this.recompute(touched, now);
+      scannedTo = to;
+    }
+
+    // Unfinalized tail: only worth it while someone may be paying right now.
+    let detected = 0;
+    if (watched.size && this.hasOpenInvoices(now)) {
+      const latest = Number(await this.rpc<string>("eth_blockNumber", []));
+      if (latest > finalized) {
+        const from = Math.max(finalized + 1, latest - this.chain.logRange + 1);
+        const transfers = await this.transfers(from, latest, watched);
+        const touched = this.db.transaction(() => {
+          const ids = new Set<string>();
+          for (const t of transfers) {
+            const id = this.upsertPayment(t, "detected", now);
+            if (id) ids.add(id);
+            detected++;
+          }
+          return ids;
+        })();
+        this.recompute(touched, now);
+      }
+    }
+
+    // Deadlines move with chain time even when nothing arrives.
+    this.recompute(this.openInvoiceIds(now), now);
+    return { finalized, scannedTo, confirmed, detected, dropped };
+  }
+
+  /** Chain time up to which this network is fully read, ms. */
+  observedUntil(): number | null {
+    return this.cursor()?.block_time ?? null;
+  }
+
+  // ---- reading ----------------------------------------------------------------
+
+  async transfers(from: number, to: number, watched: Map<string, string>): Promise<Transfer[]> {
+    const hexes = [...watched.keys()];
+    const out: Transfer[] = [];
+    for (let i = 0; i < hexes.length; i += ADDRESS_CHUNK) {
+      const chunk = hexes.slice(i, i + ADDRESS_CHUNK).map((h) => `0x${h.slice(2).padStart(64, "0")}`);
+      const logs = await this.rpc<Log[]>("eth_getLogs", [
+        {
+          address: this.chain.token,
+          fromBlock: `0x${from.toString(16)}`,
+          toBlock: `0x${to.toString(16)}`,
+          topics: [TRANSFER_TOPIC, null, chunk],
+        },
+      ]);
+      for (const l of logs) {
+        const t = this.parse(l, watched);
+        if (t) out.push(t);
+      }
+    }
+    // Logs without a timestamp (some sources omit it) get their block's time.
+    for (const t of out) if (!t.time) t.time = await this.blockTime(t.block);
+    return out;
+  }
+
+  private parse(l: Log, watched: Map<string, string>): Transfer | null {
+    if (l.removed) return null;
+    if (l.address.toLowerCase() !== this.chain.token) return null;
+    if (l.topics.length !== 3 || l.topics[0]!.toLowerCase() !== TRANSFER_TOPIC) return null;
+    const toHex = `0x${l.topics[2]!.slice(-40).toLowerCase()}`;
+    const to = watched.get(toHex);
+    if (!to) return null;
+    const amount = BigInt(l.data === "0x" ? 0 : l.data);
+    if (amount <= 0n) return null;
+    return {
+      txHash: this.storedHash(l.transactionHash),
+      logIndex: Number(l.logIndex),
+      from: this.formatAddress(`0x${l.topics[1]!.slice(-40)}`),
+      to,
+      amount,
+      block: Number(l.blockNumber),
+      time: l.blockTimestamp ? Number(l.blockTimestamp) * 1000 : 0,
+    };
+  }
+
+  /**
+   * Second-source check: the transaction must exist, have succeeded, and carry the same
+   * transfer. Throws when it can't be confirmed, so the cursor does not move and the range
+   * is retried. With a single configured source there is nothing to compare against.
+   */
+  async recheck(t: Transfer): Promise<void> {
+    if (this.pool.endpoints.length < 2) return;
+    let receipt: Receipt | null = null;
+    for (const ep of this.pool.endpoints.slice(1)) {
+      try {
+        receipt = await this.pool.callSource<Receipt | null>(ep.name, "eth_getTransactionReceipt", [this.rpcHash(t.txHash)]);
+        if (receipt) break;
+      } catch {
+        // try the next one
+      }
+    }
+    const ok =
+      receipt &&
+      Number(receipt.status) === 1 &&
+      receipt.logs.some(
+        (l) =>
+          l.address.toLowerCase() === this.chain.token &&
+          Number(l.logIndex) === t.logIndex &&
+          l.topics[0]?.toLowerCase() === TRANSFER_TOPIC &&
+          BigInt(l.data) === t.amount,
+      );
+    if (!ok) throw new Error(`${this.chain.network}: transfer ${t.txHash}:${t.logIndex} not confirmed by a second source`);
+  }
+
+  private async block(tag: string): Promise<Block> {
+    const b = await this.rpc<Block | null>("eth_getBlockByNumber", [tag, false]);
+    if (!b) throw new Error(`${this.chain.network}: no ${tag} block`);
+    return b;
+  }
+
+  private async blockTime(n: number): Promise<number> {
+    return Number((await this.block(`0x${n.toString(16)}`)).timestamp) * 1000;
+  }
+
+  private async rpc<T>(method: string, params: unknown[]): Promise<T> {
+    return (await this.pool.call<T>(method, params)).result;
+  }
+
+  // ---- storage ----------------------------------------------------------------
+
+  private cursor(): { block: number; block_time: number } | undefined {
+    return this.db
+      .prepare("SELECT block, block_time FROM chain_cursors WHERE network = ? AND mode = ?")
+      .get(this.chain.network, this.mode) as { block: number; block_time: number } | undefined;
+  }
+
+  private saveCursor(block: number, blockTime: number, now: number): void {
+    this.db
+      .prepare(
+        `INSERT INTO chain_cursors (network, mode, block, block_time, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(network, mode) DO UPDATE SET block = excluded.block, block_time = excluded.block_time,
+           updated_at = excluded.updated_at`,
+      )
+      .run(this.chain.network, this.mode, block, blockTime, now);
+  }
+
+  /** 0x-hex (lowercase) -> address as we store it. */
+  watchedAddresses(now: number): Map<string, string> {
+    const rows = this.db
+      .prepare(
+        `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
+         WHERE a.network = ? AND i.late_until > ?`,
+      )
+      .all(this.chain.network, now - WATCH_AFTER_LATE_MS) as { address: string }[];
+    const map = new Map<string, string>();
+    for (const { address } of rows) map.set(this.toHex(address), address);
+    return map;
+  }
+
+  private hasOpenInvoices(now: number): boolean {
+    return this.openInvoiceIds(now).size > 0;
+  }
+
+  private openInvoiceIds(now: number): Set<string> {
+    const rows = this.db
+      .prepare(
+        `SELECT DISTINCT i.id FROM invoices i JOIN invoice_addresses a ON a.invoice_id = i.id
+         WHERE a.network = ? AND i.status IN ('pending', 'detected', 'expired') AND i.late_until > ?`,
+      )
+      .all(this.chain.network, now - 3_600_000) as { id: string }[];
+    return new Set(rows.map((r) => r.id));
+  }
+
+  /** Inserts or upgrades a payment. Returns the invoice it belongs to, if any. */
+  private upsertPayment(t: Transfer, status: "detected" | "confirmed", now: number): string | null {
+    const id = `${this.chain.network}:${t.txHash}:${t.logIndex}`;
+    const owner = this.db
+      .prepare("SELECT invoice_id FROM invoice_addresses WHERE network = ? AND address = ?")
+      .get(this.chain.network, t.to) as { invoice_id: string } | undefined;
+    const usdCents = unitsToCents(t.amount, "1", this.chain.decimals);
+    const existing = this.db.prepare("SELECT status FROM payments WHERE id = ?").get(id) as { status: string } | undefined;
+    if (!existing) {
+      this.db
+        .prepare(
+          `INSERT INTO payments (id, invoice_id, network, address, from_address, tx_hash, output_index, amount, usd_cents,
+             status, seen_at, block_height, confirmations, confirmed_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          owner?.invoice_id ?? null,
+          this.chain.network,
+          t.to,
+          t.from,
+          t.txHash,
+          t.logIndex,
+          t.amount.toString(),
+          usdCents,
+          status,
+          t.time,
+          t.block,
+          status === "confirmed" ? 1 : 0,
+          status === "confirmed" ? t.time : null,
+          now,
+        );
+      this.log(`${this.chain.network}: ${status} ${t.amount} to ${t.to} (tx ${t.txHash})`);
+    } else if (status === "confirmed" && existing.status !== "confirmed") {
+      this.db
+        .prepare(
+          "UPDATE payments SET status = 'confirmed', confirmations = 1, confirmed_at = ?, block_height = ?, seen_at = MIN(seen_at, ?) WHERE id = ?",
+        )
+        .run(t.time, t.block, t.time, id);
+      this.log(`${this.chain.network}: confirmed ${t.amount} to ${t.to} (tx ${t.txHash})`);
+    } else {
+      return null;
+    }
+    return owner?.invoice_id ?? null;
+  }
+
+  private recompute(ids: Set<string>, now: number): void {
+    for (const id of ids) recomputeInvoice(this.db, id, observedUntilFor(this.db, id, now), now);
+  }
+
+  // ---- addresses --------------------------------------------------------------
+
+  private toHex(address: string): string {
+    return this.chain.family === "tron"
+      ? `0x${Buffer.from(tronToEvmBytes(address)).toString("hex")}`
+      : address.toLowerCase();
+  }
+
+  /** TRON tx ids are shown without 0x (as explorers do), EVM hashes with it. */
+  private storedHash(h: string): string {
+    const bare = h.toLowerCase().replace(/^0x/, "");
+    return this.chain.family === "tron" ? bare : `0x${bare}`;
+  }
+
+  private rpcHash(h: string): string {
+    return h.startsWith("0x") ? h : `0x${h}`;
+  }
+
+  private formatAddress(hex: string): string {
+    return this.chain.family === "tron" ? tronAddressFromEvmBytes(Buffer.from(hex.slice(2), "hex")) : getAddress(hex);
+  }
+}
+
+/**
+ * Chain time an invoice can be judged by: the slowest of the networks it has addresses on.
+ * An invoice without addresses can't receive money, so the server clock is fine for it.
+ */
+export function observedUntilFor(db: DB, invoiceId: string, now: number): number {
+  const row = db
+    .prepare(
+      `SELECT MIN(c.block_time) AS t, COUNT(a.network) AS n FROM invoice_addresses a
+       LEFT JOIN chain_cursors c ON c.network = a.network AND c.mode = ?
+       WHERE a.invoice_id = ?`,
+    )
+    .get(isTestnet(db) ? "testnet" : "mainnet", invoiceId) as { t: number | null; n: number };
+  if (row.n === 0) return now;
+  return row.t ?? 0;
+}
+

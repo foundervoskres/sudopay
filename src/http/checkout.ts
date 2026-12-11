@@ -1,0 +1,75 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import type { Keyring } from "../chain/keys.js";
+import { tokenChain, TOKEN_NETWORKS, type TokenChain } from "../chain/chains.js";
+import type { DB } from "../db/index.js";
+import { formatCents } from "../money/decimal.js";
+import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
+import { issueAddress } from "../invoices/addresses.js";
+import { customerFeeCents } from "../invoices/network-fee.js";
+import { getInvoiceRow, invoiceToApi } from "../invoices/service.js";
+import { ApiError } from "./errors.js";
+
+/**
+ * Public checkout API used by the payment page (/pay/:id). No auth: the invoice id is the
+ * capability. Shows only what the customer needs; metadata and order details stay private.
+ */
+export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: Keyring; now?: () => number }): void {
+  const { db } = ctx;
+  const now = ctx.now ?? Date.now;
+
+  app.get("/api/pay/:id", async (req) => publicView(db, (req.params as { id: string }).id));
+
+  const SelectNetwork = z.object({ network: z.enum(NETWORK_IDS as [NetworkId, ...NetworkId[]]) });
+  app.post("/api/pay/:id/network", async (req) => {
+    const { id } = req.params as { id: string };
+    const { network } = SelectNetwork.parse(req.body);
+    issueAddress(db, ctx.keyring, id, network, now());
+    return publicView(db, id);
+  });
+}
+
+function publicView(db: DB, id: string) {
+  const inv = getInvoiceRow(db, id);
+  if (!inv) throw new ApiError(404, "not_found", "Invoice not found");
+  const api = invoiceToApi(db, id);
+  const explorer = (network: NetworkId) =>
+    (TOKEN_NETWORKS as NetworkId[]).includes(network) ? tokenChain(db, network as TokenChain["network"]).explorerTx : null;
+  return {
+    id: api.id,
+    status: api.status,
+    amount: api.amount,
+    currency: api.currency,
+    received: api.received,
+    overpaid_amount: api.overpaid_amount,
+    late: api.late,
+    description: api.description,
+    expires_at: api.expires_at,
+    late_until: new Date(inv.late_until).toISOString(),
+    success_url: api.success_url,
+    cancel_url: api.cancel_url,
+    networks: api.networks.map((n) => ({
+      id: n,
+      title: NETWORKS[n].title,
+      asset: NETWORKS[n].asset,
+      network_fee: formatCents(customerFeeCents(db, n)),
+    })),
+    addresses: api.addresses.map((a) => ({
+      network: a.network,
+      address: a.address,
+      network_fee: a.network_fee,
+      total: a.total,
+      amount_due: a.amount_due,
+    })),
+    payments: api.payments
+      .filter((p) => p.status !== "dropped")
+      .map((p) => ({
+        network: p.network,
+        amount: p.amount,
+        value_usd: p.value_usd,
+        status: p.status,
+        tx_hash: p.tx_hash,
+        explorer_url: explorer(p.network) ? `${explorer(p.network)}${p.tx_hash}` : null,
+      })),
+  };
+}

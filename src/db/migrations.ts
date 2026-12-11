@@ -124,6 +124,54 @@ export const MIGRATIONS: Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 3,
+    name: "chain",
+    sql: `
+      -- How far each network has been read. Mode = mainnet | testnet, so switching the
+      -- testnet toggle never mixes block numbers of two chains.
+      CREATE TABLE chain_cursors (
+        network    TEXT NOT NULL,
+        mode       TEXT NOT NULL,
+        block      INTEGER NOT NULL,  -- last finalized block fully processed
+        block_time INTEGER NOT NULL,  -- its chain time, ms
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (network, mode)
+      ) STRICT;
+
+      -- Next derivation index per key family (tron, evm). Only moves forward.
+      CREATE TABLE key_counters (
+        family     TEXT PRIMARY KEY,
+        next_index INTEGER NOT NULL
+      ) STRICT;
+
+      -- USDT collection from receiving addresses to the merchant's address. Every step is
+      -- recorded before it is sent: signed bytes are kept and re-broadcast as they are.
+      CREATE TABLE sweeps (
+        id               TEXT PRIMARY KEY,
+        network          TEXT NOT NULL,
+        address          TEXT NOT NULL,
+        derivation_index INTEGER NOT NULL,
+        destination      TEXT NOT NULL,
+        amount           TEXT NOT NULL,   -- token base units
+        status           TEXT NOT NULL,   -- gas | transfer | done | skipped | review
+        gas_tx           TEXT,
+        gas_raw          TEXT,
+        transfer_tx      TEXT,
+        transfer_raw     TEXT,
+        expires_at       INTEGER,         -- TRON: when the stored tx can no longer be included
+        gas_spent        TEXT,            -- in the gas coin, decimal string
+        error            TEXT,
+        created_at       INTEGER NOT NULL,
+        updated_at       INTEGER NOT NULL,
+        finished_at      INTEGER
+      ) STRICT;
+      CREATE INDEX sweeps_open ON sweeps(network, status);
+
+      ALTER TABLE payments ADD COLUMN from_address TEXT;
+      CREATE INDEX payments_status ON payments(network, status);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

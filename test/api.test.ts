@@ -8,6 +8,7 @@ import { backupNow, listBackups, DAILY_KEEP } from "../src/db/backup.js";
 import { setPassword } from "../src/auth/owner.js";
 import { setSetting } from "../src/db/settings.js";
 import { buildApp, SESSION_COOKIE } from "../src/http/app.js";
+import { Keyring } from "../src/chain/keys.js";
 import { recomputeInvoice } from "../src/invoices/service.js";
 import { deliverDue, SIGNATURE_HEADER, verifySignature } from "../src/webhooks/outbox.js";
 
@@ -18,7 +19,7 @@ const SETUP_CODE = "install-code-123";
 beforeEach(async () => {
   db = openDb(":memory:");
   migrate(db);
-  app = await buildApp({ db, publicUrl: "https://pay.example.com", setupCode: SETUP_CODE });
+  app = await buildApp({ db, keyring: KEYRING, publicUrl: "https://pay.example.com", setupCode: SETUP_CODE });
 });
 afterEach(async () => {
   await app.close();
@@ -40,6 +41,8 @@ async function apiKey(): Promise<string> {
   const res = await app.inject({ method: "POST", url: "/api/admin/api-key", cookies: { [SESSION_COOKIE]: session } });
   return res.json().api_key as string;
 }
+
+const KEYRING = new Keyring("test test test test test test test test test test test junk");
 
 describe("first run and login", () => {
   it("requires the install code and a strong password, only once", async () => {

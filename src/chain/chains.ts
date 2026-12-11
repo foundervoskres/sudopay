@@ -1,0 +1,90 @@
+import type { DB } from "../db/index.js";
+import { getSetting } from "../db/settings.js";
+import type { NetworkId } from "../money/networks.js";
+import type { Endpoint } from "./rpc.js";
+
+/**
+ * Where each USDT network is read from. TRON and BSC are both read through the Ethereum-style
+ * JSON-RPC (`eth_getLogs`, `eth_getBlockByNumber("finalized")`): TRON's "finalized" is its
+ * solidified block, BSC's is fast finality. One watcher serves both.
+ */
+
+export interface TokenChain {
+  network: Extract<NetworkId, "usdt_trc20" | "usdt_bep20">;
+  family: "tron" | "evm";
+  /** USDT contract as 0x-hex (TRON addresses converted from base58). */
+  token: string;
+  decimals: number;
+  endpoints: Endpoint[];
+  /** Largest block range per eth_getLogs every listed source accepts. */
+  logRange: number;
+  /** Seconds per block, for the poll pace. */
+  blockTimeSec: number;
+  explorerTx: string;
+}
+
+const MAINNET: Record<TokenChain["network"], TokenChain> = {
+  usdt_trc20: {
+    network: "usdt_trc20",
+    family: "tron",
+    token: "0xa614f803b6fd780986a42c78ec9c7f77e6ded13c", // TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
+    decimals: 6,
+    endpoints: [
+      { name: "publicnode", url: "https://tron-rpc.publicnode.com/jsonrpc", minIntervalMs: 200 },
+      { name: "trongrid", url: "https://api.trongrid.io/jsonrpc", minIntervalMs: 1_500 },
+      { name: "sentio", url: "https://tron.rpc.sentio.xyz", minIntervalMs: 200 },
+    ],
+    logRange: 1_000, // sentio's cap
+    blockTimeSec: 3,
+    explorerTx: "https://tronscan.org/#/transaction/",
+  },
+  usdt_bep20: {
+    network: "usdt_bep20",
+    family: "evm",
+    token: "0x55d398326f99059ff775485246999027b3197955",
+    decimals: 18,
+    endpoints: [
+      { name: "publicnode", url: "https://bsc-rpc.publicnode.com", minIntervalMs: 100 },
+      { name: "nownodes", url: "https://public-bsc.nownodes.io", minIntervalMs: 500 },
+    ],
+    logRange: 2_000,
+    blockTimeSec: 0.45,
+    explorerTx: "https://bscscan.com/tx/",
+  },
+};
+
+const TESTNET: Record<TokenChain["network"], TokenChain> = {
+  usdt_trc20: {
+    network: "usdt_trc20",
+    family: "tron",
+    token: "0xeca9bc828a3005b9a3b909f2cc5c2a54794de05f", // Nile USDT TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf
+    decimals: 6,
+    endpoints: [{ name: "nile-trongrid", url: "https://nile.trongrid.io/jsonrpc", minIntervalMs: 1_000 }],
+    logRange: 1_000,
+    blockTimeSec: 3,
+    explorerTx: "https://nile.tronscan.org/#/transaction/",
+  },
+  usdt_bep20: {
+    network: "usdt_bep20",
+    family: "evm",
+    token: "0x337610d27c682e347c9cd60bd4b3b107c9d34ddd", // BSC testnet USDT (faucet token)
+    decimals: 18,
+    endpoints: [
+      { name: "publicnode", url: "https://bsc-testnet-rpc.publicnode.com", minIntervalMs: 100 },
+      { name: "bnbchain", url: "https://data-seed-prebsc-1-s1.bnbchain.org:8545", minIntervalMs: 200 },
+    ],
+    logRange: 2_000,
+    blockTimeSec: 0.45,
+    explorerTx: "https://testnet.bscscan.com/tx/",
+  },
+};
+
+export function isTestnet(db: DB): boolean {
+  return getSetting<boolean>(db, "testnet") ?? false;
+}
+
+export function tokenChain(db: DB, network: TokenChain["network"]): TokenChain {
+  return (isTestnet(db) ? TESTNET : MAINNET)[network];
+}
+
+export const TOKEN_NETWORKS: TokenChain["network"][] = ["usdt_trc20", "usdt_bep20"];

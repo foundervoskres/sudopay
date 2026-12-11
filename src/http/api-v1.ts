@@ -3,9 +3,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { checkApiKey } from "../auth/owner.js";
 import type { DB } from "../db/index.js";
-import { parseUsdCents } from "../money/decimal.js";
+import { formatCents, parseUsdCents } from "../money/decimal.js";
 import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
 import { getRules } from "../invoices/rules.js";
+import { customerFeeCents } from "../invoices/network-fee.js";
 import {
   InvoiceError,
   cancelInvoice,
@@ -112,7 +113,7 @@ export async function registerApiV1(api: FastifyInstance, ctx: AppContext): Prom
         title: NETWORKS[id].title,
         asset: NETWORKS[id].asset,
         min_amount: (rules.minAmountCents[id] / 100).toFixed(2),
-        network_fee: rules.clientPaysNetworkFee ? (rules.networkFeeCents[id] / 100).toFixed(2) : "0.00",
+        network_fee: formatCents(customerFeeCents(db, id)),
       })),
     };
   });

@@ -11,3 +11,4 @@ data/
 research/keys.json
 research/keys-*.json
 research/*.jsonl
+data-testnet

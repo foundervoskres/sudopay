@@ -15,12 +15,16 @@ import {
 } from "../auth/owner.js";
 import { safeEqual } from "../auth/tokens.js";
 import { registerApiV1 } from "./api-v1.js";
+import { registerCheckout } from "./checkout.js";
+import type { Keyring } from "../chain/keys.js";
+import { InvoiceError } from "../invoices/service.js";
 import { ApiError } from "./errors.js";
 
 export const SESSION_COOKIE = "sudopay_session";
 
 export interface AppContext {
   db: DB;
+  keyring: Keyring;
   publicUrl: string;
   trustProxy?: boolean;
   /** One-time install code; present only until the owner is created. */
@@ -35,6 +39,9 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ApiError) return reply.status(err.status).send({ error: { code: err.code, message: err.message } });
+    if (err instanceof InvoiceError) {
+      return reply.status(err.code === "not_found" ? 404 : 400).send({ error: { code: err.code, message: err.message } });
+    }
     if (err instanceof z.ZodError) {
       return reply.status(400).send({ error: { code: "invalid_request", message: z.prettifyError(err) } });
     }
@@ -99,6 +106,9 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   app.get("/api/me", { preHandler: requireOwner }, async () => ({ username: getOwner(ctx.db)!.username }));
 
   app.post("/api/admin/api-key", { preHandler: requireOwner }, async () => ({ api_key: rotateApiKey(ctx.db) }));
+
+  // ---- checkout (public) ------------------------------------------------------
+  registerCheckout(app, ctx);
 
   // ---- merchant API -----------------------------------------------------------
   await app.register(async (api) => registerApiV1(api, ctx), { prefix: "/v1" });

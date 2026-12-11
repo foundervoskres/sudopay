@@ -1,0 +1,76 @@
+import type { DB } from "../db/index.js";
+import type { Keyring, Family } from "../chain/keys.js";
+import { centsToUnits } from "../money/decimal.js";
+import { NETWORKS, type NetworkId } from "../money/networks.js";
+import { getRate } from "../rates/rates.js";
+import { customerFeeCents } from "./network-fee.js";
+import { getInvoiceRow, InvoiceError, recomputeInvoice } from "./service.js";
+import { observedUntilFor } from "../chain/watcher.js";
+
+const RATE_MAX_AGE_MS = 10 * 60_000;
+
+export function familyOf(network: NetworkId): Family | null {
+  const chain = NETWORKS[network].chain;
+  return chain === "tron" ? "tron" : chain === "bsc" ? "evm" : null;
+}
+
+/** Next derivation index for a key family. Never reused, never moves back. */
+export function nextIndex(db: DB, family: Family): number {
+  const row = db
+    .prepare(
+      `INSERT INTO key_counters (family, next_index) VALUES (?, 1)
+       ON CONFLICT(family) DO UPDATE SET next_index = next_index + 1
+       RETURNING next_index - 1 AS idx`,
+    )
+    .get(family) as { idx: number };
+  return row.idx;
+}
+
+/**
+ * The customer picked a network: give the invoice its address there (or the one already given,
+ * so switching back and forth never creates more than one address per network).
+ */
+export function issueAddress(db: DB, keyring: Keyring, invoiceId: string, network: NetworkId, now = Date.now()) {
+  return db.transaction(() => {
+    const inv = getInvoiceRow(db, invoiceId);
+    if (!inv) throw new InvoiceError("not_found", "Invoice not found");
+    const existing = db
+      .prepare("SELECT address FROM invoice_addresses WHERE invoice_id = ? AND network = ?")
+      .get(invoiceId, network) as { address: string } | undefined;
+    if (existing) return existing.address;
+
+    if (!["new", "pending"].includes(inv.status)) {
+      throw new InvoiceError("invoice_closed", `Invoice is ${inv.status}`);
+    }
+    if (now >= inv.expires_at) throw new InvoiceError("invoice_expired", "Invoice has expired");
+    const allowed = JSON.parse(inv.networks) as NetworkId[];
+    if (!allowed.includes(network)) throw new InvoiceError("network_not_allowed", `Network ${network} is not offered`);
+    const family = familyOf(network);
+    if (!family) throw new InvoiceError("network_unavailable", `Network ${network} is not available yet`);
+
+    const info = NETWORKS[network];
+    const rate = info.rateAsset ? getRate(db, info.rateAsset, RATE_MAX_AGE_MS, now) : "1";
+    if (!rate) throw new InvoiceError("rate_unavailable", "Exchange rate is temporarily unavailable");
+    const feeCents = customerFeeCents(db, network);
+    const totalCents = inv.amount_cents + feeCents;
+    const index = nextIndex(db, family);
+    const address = keyring.receiving(family, index).address;
+
+    db.prepare(
+      `INSERT INTO invoice_addresses (invoice_id, network, address, derivation_index, rate, network_fee_cents,
+         total_cents, amount_due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      invoiceId,
+      network,
+      address,
+      index,
+      rate,
+      feeCents,
+      totalCents,
+      centsToUnits(totalCents, rate, info.decimals).toString(),
+      now,
+    );
+    recomputeInvoice(db, invoiceId, observedUntilFor(db, invoiceId, now), now);
+    return address;
+  })();
+}

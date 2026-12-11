@@ -1,0 +1,264 @@
+import type { DB } from "../db/index.js";
+import { fromUnits, unitsToCents } from "../money/decimal.js";
+import { tokenChain, type TokenChain } from "../chain/chains.js";
+import { tronAddressFromEvmBytes, type Keyring } from "../chain/keys.js";
+import { trc20Transfer, trxTransfer, transferCallData, bytesToHex, type RefBlock, type SignedTx } from "../chain/tron-tx.js";
+import { getRules, sweepThresholdCents } from "../invoices/rules.js";
+import {
+  createSweep,
+  getCollectAddress,
+  noteBelowThreshold,
+  openSweeps,
+  sweepCandidates,
+  updateSweep,
+  type SweepRow,
+} from "./common.js";
+
+/**
+ * USDT collection on TRON:
+ *   1. the gas wallet sends the receiving address the TRX its transfer will burn for energy
+ *      (this also activates the address);
+ *   2. the receiving address sends all its USDT to the merchant's address.
+ * Transactions are built and signed locally (tron-tx.ts), stored, then broadcast. A stored
+ * transaction is re-signed only once it has provably expired and is in no block.
+ */
+
+
+const FEE_MARGIN_PCT = 120n; // energy estimate × 1.2
+const REBROADCAST_AFTER_MS = 2 * 60_000;
+const EXPIRY_GRACE_MS = 2 * 60_000;
+
+interface Endpoint {
+  name: string;
+  base: string;
+}
+
+export class TronSweeper {
+  private readonly chain: TokenChain;
+  private readonly endpoints: Endpoint[];
+  private readonly tokenBase58: string;
+
+  constructor(
+    private readonly db: DB,
+    private readonly keyring: Keyring,
+    private readonly log: (m: string) => void = () => {},
+  ) {
+    this.chain = tokenChain(db, "usdt_trc20");
+    // Sources with the native /wallet HTTP API (JSON-RPC can't send transactions on TRON).
+    this.endpoints = this.chain.endpoints
+      .filter((e) => e.url.endsWith("/jsonrpc"))
+      .map((e) => ({ name: e.name, base: e.url.slice(0, -"/jsonrpc".length) }));
+    this.tokenBase58 = tronAddressFromEvmBytes(Buffer.from(this.chain.token.slice(2), "hex"));
+  }
+
+  async tick(now = Date.now()): Promise<void> {
+    const destination = getCollectAddress(this.db, "usdt_trc20");
+    if (destination) await this.startNew(destination, now);
+    for (const s of openSweeps(this.db, "usdt_trc20")) {
+      try {
+        await this.advance(s, Date.now());
+      } catch (err) {
+        updateSweep(this.db, s.id, { error: (err as Error).message });
+        this.log(`usdt_trc20 sweep ${s.id}: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  private async startNew(destination: string, now: number): Promise<void> {
+    const threshold = sweepThresholdCents(getRules(this.db), "usdt_trc20");
+    for (const c of sweepCandidates(this.db, "usdt_trc20")) {
+      const balance = await this.tokenBalance(c.address);
+      if (balance === 0n) continue;
+      const base = { network: "usdt_trc20" as const, address: c.address, derivation_index: c.derivation_index, amount: balance.toString() };
+      if (unitsToCents(balance, "1", this.chain.decimals) < threshold) {
+        noteBelowThreshold(this.db, base, now);
+        continue;
+      }
+      createSweep(this.db, { ...base, destination, status: "gas" }, now);
+      this.log(`usdt_trc20: sweeping ${fromUnits(balance, this.chain.decimals)} USDT from ${c.address}`);
+    }
+  }
+
+  async advance(s: SweepRow, now: number): Promise<void> {
+    if (s.status === "gas") {
+      if (!s.gas_raw) {
+        const tx = await this.prepareGas(s);
+        if (!tx) {
+          updateSweep(this.db, s.id, { status: "transfer", error: null }, now);
+          return this.advance({ ...s, status: "transfer" }, now);
+        }
+        updateSweep(this.db, s.id, { gas_raw: tx.hex, gas_tx: tx.txid, expires_at: tx.expiration, error: null }, now);
+        s = { ...s, gas_raw: tx.hex, gas_tx: tx.txid, expires_at: tx.expiration, updated_at: now };
+        await this.broadcast(tx.hex);
+      }
+      const state = await this.txState(s.gas_tx!, s, now);
+      if (state === "pending") return;
+      if (state === "expired") return void updateSweep(this.db, s.id, { gas_raw: null, gas_tx: null, expires_at: null }, now);
+      if (state === "failed") return this.toReview(s, "gas top-up failed", now);
+      updateSweep(this.db, s.id, { status: "transfer", expires_at: null, error: null }, now);
+      return this.advance({ ...s, status: "transfer", expires_at: null, updated_at: now }, now);
+    }
+
+    if (s.status === "transfer") {
+      if (!s.transfer_raw) {
+        const tx = await this.prepareTransfer(s);
+        updateSweep(this.db, s.id, { transfer_raw: tx.hex, transfer_tx: tx.txid, expires_at: tx.expiration, error: null }, now);
+        s = { ...s, transfer_raw: tx.hex, transfer_tx: tx.txid, expires_at: tx.expiration, updated_at: now };
+        await this.broadcast(tx.hex);
+      }
+      const state = await this.txState(s.transfer_tx!, s, now);
+      if (state === "pending") return;
+      if (state === "expired") {
+        return void updateSweep(this.db, s.id, { transfer_raw: null, transfer_tx: null, expires_at: null }, now);
+      }
+      if (state === "failed") return this.toReview(s, "USDT transfer failed (out of energy or reverted)", now);
+      const spent = await this.gasSpent(s);
+      updateSweep(this.db, s.id, { status: "done", gas_spent: spent, finished_at: now, error: null }, now);
+      this.log(`usdt_trc20: swept ${fromUnits(BigInt(s.amount), this.chain.decimals)} USDT from ${s.address}, gas ${spent} TRX`);
+    }
+  }
+
+  // ---- building ---------------------------------------------------------------
+
+  /** TRX the transfer will burn, from the energy estimate and the current energy price. */
+  private async transferCostSun(s: SweepRow): Promise<bigint> {
+    const param = bytesToHex(transferCallData(s.destination, BigInt(s.amount)).subarray(4));
+    const est = await this.wallet<{ energy_used?: number; result?: { result?: boolean; message?: string } }>(
+      "/wallet/triggerconstantcontract",
+      {
+        owner_address: s.address,
+        contract_address: this.tokenBase58,
+        function_selector: "transfer(address,uint256)",
+        parameter: param,
+        visible: true,
+      },
+    );
+    if (!est.result?.result || !est.energy_used) throw new Error(`energy estimate failed: ${JSON.stringify(est.result)}`);
+    const params = await this.wallet<{ chainParameter: { key: string; value?: number }[] }>("/wallet/getchainparameters", {});
+    const energyFee = BigInt(params.chainParameter.find((p) => p.key === "getEnergyFee")?.value ?? 100);
+    return (BigInt(est.energy_used) * energyFee * FEE_MARGIN_PCT) / 100n;
+  }
+
+  private async prepareGas(s: SweepRow): Promise<SignedTx | null> {
+    const need = await this.transferCostSun(s);
+    const have = await this.trxBalance(s.address);
+    if (have >= need) return null;
+    const gas = this.keyring.gas("tron");
+    return trxTransfer({ from: gas.address, to: s.address, sun: need - have, ref: await this.refBlock(), key: gas.privateKey });
+  }
+
+  private async prepareTransfer(s: SweepRow): Promise<SignedTx> {
+    const key = this.keyring.receiving("tron", s.derivation_index);
+    if (key.address !== s.address) throw new Error(`key ${s.derivation_index} does not match ${s.address}`);
+    const have = await this.trxBalance(s.address);
+    if (have === 0n) throw new Error("receiving address has no TRX for energy");
+    return trc20Transfer({
+      from: s.address,
+      token: this.tokenBase58,
+      to: s.destination,
+      amount: BigInt(s.amount),
+      feeLimitSun: have, // never burn more than the address holds
+      ref: await this.refBlock(),
+      key: key.privateKey,
+    });
+  }
+
+  // ---- chain I/O --------------------------------------------------------------
+
+  private async refBlock(): Promise<RefBlock> {
+    const b = await this.wallet<{ blockID: string; block_header: { raw_data: { number: number; timestamp: number } } }>(
+      "/wallet/getnowblock",
+      {},
+    );
+    return { number: b.block_header.raw_data.number, id: b.blockID, timestamp: b.block_header.raw_data.timestamp };
+  }
+
+  private async broadcast(hex: string): Promise<void> {
+    const r = await this.wallet<{ result?: boolean; code?: string; message?: string }>("/wallet/broadcasthex", { transaction: hex });
+    if (r.result || r.code === "DUP_TRANSACTION_ERROR") return;
+    const msg = r.message ? Buffer.from(r.message, "hex").toString("utf8") : "";
+    throw new Error(`broadcast rejected: ${r.code ?? "?"} ${msg}`.trim());
+  }
+
+  /**
+   * success / failed: in a solidified block. expired: past its expiration and in no block, so it
+   * can never be included and may be rebuilt. pending: anything else (re-broadcast meanwhile).
+   */
+  private async txState(txid: string, s: SweepRow, now: number): Promise<"success" | "failed" | "expired" | "pending"> {
+    const info = await this.wallet<{ blockNumber?: number; receipt?: { result?: string } }>(
+      "/walletsolidity/gettransactioninfobyid",
+      { value: txid },
+    );
+    if (info.blockNumber) {
+      const tx = await this.wallet<{ ret?: { contractRet?: string }[] }>("/walletsolidity/gettransactionbyid", { value: txid });
+      const ok = tx.ret?.[0]?.contractRet === "SUCCESS" && (!info.receipt?.result || info.receipt.result === "SUCCESS");
+      return ok ? "success" : "failed";
+    }
+    if (s.expires_at && now > s.expires_at + EXPIRY_GRACE_MS) {
+      const seen = await this.wallet<{ blockNumber?: number }>("/wallet/gettransactioninfobyid", { value: txid });
+      if (!seen.blockNumber) return "expired";
+      return "pending"; // in a block, not solid yet
+    }
+    if (now - s.updated_at > REBROADCAST_AFTER_MS) {
+      const raw = s.status === "gas" ? s.gas_raw : s.transfer_raw;
+      if (raw) await this.broadcast(raw).catch(() => undefined);
+    }
+    return "pending";
+  }
+
+  private toReview(s: SweepRow, reason: string, now: number): void {
+    updateSweep(this.db, s.id, { status: "review", error: reason }, now);
+    this.log(`usdt_trc20 sweep ${s.id} needs review: ${reason}`);
+  }
+
+  private async gasSpent(s: SweepRow): Promise<string> {
+    let sun = 0n;
+    for (const txid of [s.gas_tx, s.transfer_tx]) {
+      if (!txid) continue;
+      const info = await this.wallet<{ fee?: number }>("/walletsolidity/gettransactioninfobyid", { value: txid });
+      sun += BigInt(info.fee ?? 0);
+    }
+    return fromUnits(sun, 6, 0);
+  }
+
+  async trxBalance(address: string): Promise<bigint> {
+    const a = await this.wallet<{ balance?: number }>("/wallet/getaccount", { address, visible: true });
+    return BigInt(a.balance ?? 0);
+  }
+
+  async tokenBalance(address: string): Promise<bigint> {
+    const param = Buffer.from(transferCallData(address, 0n).subarray(4, 36)).toString("hex");
+    const r = await this.wallet<{ constant_result?: string[] }>("/wallet/triggerconstantcontract", {
+      owner_address: address,
+      contract_address: this.tokenBase58,
+      function_selector: "balanceOf(address)",
+      parameter: param,
+      visible: true,
+    });
+    const out = r.constant_result?.[0];
+    if (out === undefined) throw new Error("balanceOf returned nothing");
+    return BigInt(`0x${out || "0"}`);
+  }
+
+  /** POST to the first source that answers. */
+  private async wallet<T>(path: string, body: unknown): Promise<T> {
+    const errors: string[] = [];
+    for (const ep of this.endpoints) {
+      try {
+        const res = await fetch(`${ep.base}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "user-agent": "SudoPay" },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return (await res.json()) as T;
+      } catch (err) {
+        errors.push(`${ep.name}: ${(err as Error).message}`);
+      }
+    }
+    throw new Error(`${path} failed on every source: ${errors.join("; ")}`);
+  }
+}
+
+
