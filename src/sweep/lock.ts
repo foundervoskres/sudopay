@@ -1,0 +1,44 @@
+import type { DB } from "../db/index.js";
+import { getSetting, setSetting } from "../db/settings.js";
+
+/**
+ * One sweeper at a time. The server and `docker exec sudopay rescue` both send transactions
+ * from the same addresses; two of them signing the same step would create conflicting
+ * transactions. A short lease in the database keeps them apart.
+ */
+
+const LEASE_MS = 2 * 60_000;
+
+interface Lease {
+  owner: string;
+  until: number;
+}
+
+export function tryLock(db: DB, owner: string, now = Date.now()): boolean {
+  return db
+    .transaction(() => {
+      const cur = getSetting<Lease>(db, "sweep_lock");
+      if (cur && cur.owner !== owner && cur.until > now) return false;
+      setSetting(db, "sweep_lock", { owner, until: now + LEASE_MS });
+      return true;
+    })
+    .immediate();
+}
+
+export function unlock(db: DB, owner: string): void {
+  db.transaction(() => {
+    const cur = getSetting<Lease>(db, "sweep_lock");
+    if (cur?.owner === owner) db.prepare("DELETE FROM settings WHERE key = 'sweep_lock'").run();
+  }).immediate();
+}
+
+/** Runs fn holding the lock; returns false without running when someone else holds it. */
+export async function withSweepLock(db: DB, owner: string, fn: () => Promise<void>): Promise<boolean> {
+  if (!tryLock(db, owner)) return false;
+  try {
+    await fn();
+  } finally {
+    unlock(db, owner);
+  }
+  return true;
+}

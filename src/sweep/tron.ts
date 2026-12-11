@@ -64,6 +64,46 @@ export class TronSweeper {
     }
   }
 
+  /**
+   * Rescue: sweep every address we ever issued that still holds USDT, ignoring the spam
+   * threshold and AML holds. Returns how many sweeps were started.
+   */
+  async startAll(destination: string, now = Date.now()): Promise<number> {
+    const rows = this.db
+      .prepare(
+        `SELECT address, derivation_index FROM invoice_addresses a WHERE network = 'usdt_trc20'
+         AND NOT EXISTS (SELECT 1 FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.status IN ('gas', 'transfer'))`,
+      )
+      .all() as { address: string; derivation_index: number }[];
+    let started = 0;
+    for (const c of rows) {
+      const balance = await this.tokenBalance(c.address);
+      if (balance === 0n) continue;
+      createSweep(
+        this.db,
+        { network: "usdt_trc20", address: c.address, derivation_index: c.derivation_index, amount: balance.toString(), destination, status: "gas" },
+        now,
+      );
+      this.log(`usdt_trc20: rescue ${fromUnits(balance, this.chain.decimals)} USDT from ${c.address}`);
+      started++;
+    }
+    return started;
+  }
+
+  /** Advances open sweeps only (no new ones). */
+  async advanceOpen(): Promise<number> {
+    const open = openSweeps(this.db, "usdt_trc20");
+    for (const s of open) {
+      try {
+        await this.advance(s, Date.now());
+      } catch (err) {
+        updateSweep(this.db, s.id, { error: (err as Error).message });
+        this.log(`usdt_trc20 sweep ${s.id}: ${(err as Error).message}`);
+      }
+    }
+    return openSweeps(this.db, "usdt_trc20").length;
+  }
+
   private async startNew(destination: string, now: number): Promise<void> {
     const threshold = sweepThresholdCents(getRules(this.db), "usdt_trc20");
     for (const c of sweepCandidates(this.db, "usdt_trc20")) {

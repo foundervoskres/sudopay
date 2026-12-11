@@ -16,7 +16,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 RUN printf '#!/bin/sh\nexec node /app/dist/cli.js reset-password "$@"\n' > /usr/local/bin/reset-password \
- && chmod +x /usr/local/bin/reset-password \
+ && printf '#!/bin/sh\nexec node /app/dist/cli.js rescue "$@"\n' > /usr/local/bin/rescue \
+ && chmod +x /usr/local/bin/reset-password /usr/local/bin/rescue \
  && mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data

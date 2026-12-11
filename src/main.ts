@@ -11,6 +11,7 @@ import { isTestnet, TOKEN_NETWORKS } from "./chain/chains.js";
 import { TokenWatcher } from "./chain/watcher.js";
 import { EvmSweeper } from "./sweep/evm.js";
 import { TronSweeper } from "./sweep/tron.js";
+import { withSweepLock } from "./sweep/lock.js";
 import type { Keyring as KeyringT } from "./chain/keys.js";
 import { getRules } from "./invoices/rules.js";
 import { recomputeInvoice } from "./invoices/service.js";
@@ -102,8 +103,10 @@ async function sweepNetworks(db: DB, keyring: KeyringT): Promise<void> {
       s = network === "usdt_trc20" ? new TronSweeper(db, keyring, log) : new EvmSweeper(db, keyring, log);
       sweepers.set(key, s);
     }
+    const sweeper = s;
     try {
-      await s.tick();
+      // Skips this round while `rescue` runs from the console.
+      await withSweepLock(db, "server", () => sweeper.tick());
     } catch (err) {
       log(`${network} sweep: ${(err as Error).message}`);
     }
