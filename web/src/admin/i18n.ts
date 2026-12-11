@@ -138,6 +138,7 @@ const ru = {
     wrong_code: "Код не подошёл — введите следующий из приложения.",
     setup_first: "Начните настройку 2FA заново.",
     already_enabled: "2FA уже включена.",
+    demo_disabled: "В демо это выключено.",
     api_key_required: "Сначала вставьте API-ключ (и секрет, если он нужен).",
     provider_mainnet_only: "Этот сервис аренды работает только в основной сети.",
     telegram_rejected: "Telegram не принял токен. Скопируйте его из @BotFather целиком.",
@@ -625,6 +626,10 @@ const ru = {
     forgot: "Забыли пароль?",
     forgotText: "Сбросить можно только на сервере — так никто не сменит пароль через интернет. Выполните и задайте новый:",
     passwordChanged: "Пароль изменён. Войдите с новым паролем.",
+    demoTitle: "Демо SudoPay",
+    demoSub: "Тестовый магазин на тестовых сетях. Пароль не нужен; опасные действия выключены, данные сбрасываются раз в сутки.",
+    demoEnter: "Войти в демо",
+    demoPay: "Оплатить тестовый счёт",
   },
 
   setup: {
@@ -844,6 +849,7 @@ const en: ADict = {
     wrong_code: "Wrong code — enter the next one from the app.",
     setup_first: "Start the 2FA setup again.",
     already_enabled: "2FA is already on.",
+    demo_disabled: "This is turned off in the demo.",
     api_key_required: "Paste the API key (and the secret, if needed) first.",
     provider_mainnet_only: "This rental service works on mainnet only.",
     telegram_rejected: "Telegram didn't accept the token. Copy it from @BotFather in full.",
@@ -1330,6 +1336,10 @@ const en: ADict = {
     forgot: "Forgot the password?",
     forgotText: "It can be reset only on the server — so nobody can change it over the internet. Run this and set a new one:",
     passwordChanged: "Password changed. Log in with the new one.",
+    demoTitle: "SudoPay demo",
+    demoSub: "A test shop on testnets. No password needed; dangerous actions are off, data resets once a day.",
+    demoEnter: "Enter the demo",
+    demoPay: "Pay a test invoice",
   },
 
   setup: {

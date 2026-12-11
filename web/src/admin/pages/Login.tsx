@@ -12,15 +12,57 @@ export function Login() {
   const [code, setCode] = useState("");
   const [needCode, setNeedCode] = useState(false);
   const [forgot, setForgot] = useState(false);
+  const [demo, setDemo] = useState(false);
   const act = useAction();
 
   useEffect(() => {
     document.title = `${t.login.title} — SudoPay`;
-    api.setupNeeded().then((r) => r.needed && navigate("/setup", { replace: true }), () => undefined);
+    api.setupNeeded().then(
+      (r) => {
+        if (r.needed) navigate("/setup", { replace: true });
+        if (r.demo) setDemo(true);
+      },
+      () => undefined,
+    );
   }, [t]);
 
   const next = loc.query.get("next");
   const target = next && next.startsWith("/admin") ? next : "/admin";
+
+  if (demo)
+    return (
+      <AuthFrame>
+        <div className="a-auth-card">
+          <div className="a-auth-head">
+            <span className="a-brand-logo" aria-hidden="true">
+              S
+            </span>
+            <div>
+              <h1 className="a-h1 a-h1-sm">{t.login.demoTitle}</h1>
+              <p className="a-sec">{t.login.demoSub}</p>
+            </div>
+          </div>
+          <div className="a-stack">
+            <FormError error={act.error} />
+            <button
+              type="button"
+              className="a-btn primary a-full"
+              disabled={act.busy}
+              autoFocus
+              onClick={async () => {
+                if (await act.run(() => api.demoLogin())) navigate(target, { replace: true });
+              }}
+            >
+              {act.busy && <Spinner />}
+              {t.login.demoEnter}
+            </button>
+            <a className="a-btn a-full" href="/demo/pay">
+              {t.login.demoPay}
+            </a>
+          </div>
+        </div>
+      </AuthFrame>
+    );
 
   return (
     <AuthFrame>

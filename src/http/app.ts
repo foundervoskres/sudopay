@@ -25,6 +25,9 @@ import { BackupError, stageRestore, unpackBackup } from "../db/archive.js";
 import path from "node:path";
 import fs from "node:fs";
 import fastifyStatic from "@fastify/static";
+import { getSetting } from "../db/settings.js";
+import { createInvoice } from "../invoices/service.js";
+import { DEMO_PRODUCTS } from "../demo.js";
 
 export const SESSION_COOKIE = "sudopay_session";
 
@@ -46,7 +49,17 @@ export interface AppContext {
   /** Stops the process so Docker starts it again (used after a restore). */
   restart?: () => void;
   now?: () => number;
+  /** Public live demo (SUDOPAY_DEMO=1): open login, dangerous actions off, a fresh invoice at /demo/pay. */
+  demo?: boolean;
 }
+
+/** In the demo only these admin changes are allowed; everything else that writes is refused. */
+const DEMO_ALLOWED = [
+  /^POST \/api\/admin\/invoices$/,
+  /^POST \/api\/admin\/invoices\/[^/]+\/(accept|refund)$/,
+  /^POST \/api\/admin\/webhooks\/[^/]+\/resend$/,
+  /^DELETE \/api\/admin\/attention\/chain-gaps\/[^/]+$/,
+];
 
 export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, trustProxy: ctx.trustProxy ?? false, bodyLimit: 256 * 1024 });
@@ -90,7 +103,31 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   }
 
   // ---- first-run setup ------------------------------------------------------
-  app.get("/api/setup", async () => ({ needed: !getOwner(ctx.db) }));
+  app.get("/api/setup", async () => ({ needed: !getOwner(ctx.db), ...(ctx.demo ? { demo: true } : {}) }));
+
+  // ---- live demo ----------------------------------------------------------------
+  if (ctx.demo) {
+    app.post("/api/demo/login", async (req, reply) => {
+      if (!getOwner(ctx.db)) throw new ApiError(409, "not_set_up", "The demo is starting, try again in a moment");
+      setSessionCookie(req, reply, createSession(ctx.db));
+      return { ok: true };
+    });
+    // A new invoice for each visitor, so nobody lands on someone else's half-paid one.
+    app.get("/demo/pay", async (_req, reply) => {
+      const lang = getSetting<{ language?: string }>(ctx.db, "shop")?.language === "ru" ? "ru" : "en";
+      const list = DEMO_PRODUCTS[lang];
+      const [description, amountCents] = list[Math.floor(Math.random() * list.length)]!;
+      const inv = createInvoice(ctx.db, { amountCents, description, expiresInSec: 30 * 60 }, ctx.now?.() ?? Date.now());
+      return reply.redirect(`/pay/${inv.id}`);
+    });
+    app.addHook("preHandler", async (req) => {
+      if (req.method === "GET" || req.method === "HEAD") return;
+      const url = req.url.split("?")[0]!;
+      if (!url.startsWith("/api/admin")) return;
+      if (DEMO_ALLOWED.some((re) => re.test(`${req.method} ${url}`))) return;
+      throw new ApiError(403, "demo_disabled", "Turned off in the demo");
+    });
+  }
 
   const SetupBody = z.object({
     code: z.string().min(1),

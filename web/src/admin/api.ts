@@ -221,7 +221,8 @@ export interface Webhooks {
 // ---- calls ----------------------------------------------------------------------
 
 export const api = {
-  setupNeeded: () => get<{ needed: boolean }>("/api/setup"),
+  setupNeeded: () => get<{ needed: boolean; demo?: boolean }>("/api/setup"),
+  demoLogin: () => post<{ ok: true }>("/api/demo/login"),
   setup: (b: { code: string; username: string; password: string }) => post<{ ok: true }>("/api/setup", b),
   restore: (b: { code: string; password: string; file: string }) => post<{ ok: true; restarting: boolean }>("/api/setup/restore", b),
   login: (b: { username: string; password: string; code?: string }) => post<{ ok: true }>("/api/login", b),

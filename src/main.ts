@@ -2,7 +2,9 @@ import { loadConfig } from "./config.js";
 import { migrate, openDb } from "./db/index.js";
 import { scheduleBackups } from "./db/backup.js";
 import { applyPendingRestore, skipAddressIndexes } from "./db/archive.js";
-import { getOwner } from "./auth/owner.js";
+import fs from "node:fs";
+import { createOwner, getOwner } from "./auth/owner.js";
+import { seedDemo } from "./demo.js";
 import { randomToken } from "./auth/tokens.js";
 import { buildApp } from "./http/app.js";
 import { refreshRates } from "./rates/rates.js";
@@ -29,6 +31,8 @@ const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
 async function main() {
   const cfg = loadConfig();
+  // The live demo starts from scratch every time: a fresh database with the demo shop.
+  if (cfg.demo) for (const f of ["", "-wal", "-shm"]) fs.rmSync(cfg.dbFile + f, { force: true });
   const restored = applyPendingRestore(cfg.dataDir, cfg.dbFile, cfg.backupDir);
   const db = openDb(cfg.dbFile);
   const m = migrate(db, { snapshotDir: cfg.backupDir });
@@ -36,6 +40,13 @@ async function main() {
   if (restored) {
     skipAddressIndexes(db);
     log("restored from backup (previous files kept in the backups folder)");
+  }
+
+  const keyring = new Keyring(loadOrCreateMnemonic(cfg.dataDir));
+  if (cfg.demo) {
+    await createOwner(db, "demo", randomToken(24));
+    const counts = seedDemo(db, keyring, { lang: process.env.SUDOPAY_DEMO_LANG === "ru" ? "ru" : "en", testnet: true });
+    log(`demo mode: ${Object.values(counts).reduce((a, b) => a + b, 0)} demo invoices, testnets, open login`);
   }
 
   let setupCode: string | undefined;
@@ -47,7 +58,6 @@ async function main() {
     log("=".repeat(60));
   }
 
-  const keyring = new Keyring(loadOrCreateMnemonic(cfg.dataDir));
   const withdrawAll = () => withdrawEverything(db, keyring);
   const app = await buildApp({
     db,
@@ -59,21 +69,29 @@ async function main() {
     setupCode,
     trustProxy: process.env.SUDOPAY_TRUST_PROXY === "1",
     restart: () => void shutdown("restore"),
+    demo: cfg.demo,
   });
   await app.listen({ port: cfg.port, host: cfg.host });
   log(`SudoPay listening on ${cfg.host}:${cfg.port}`);
 
-  const stopBackups = scheduleBackups(db, cfg.backupDir, log);
+  // The demo has no gas, no Telegram and nothing worth backing up: it only watches the testnets.
+  const stopBackups = cfg.demo ? () => undefined : scheduleBackups(db, cfg.backupDir, log);
   const loops = [
     every(60_000, () => refreshRates(db, { log })),
     every(2_000, () => deliverDue(db)),
     every(5_000, () => watchNetworks(db)),
-    every(15_000, () => sweepNetworks(db, keyring)),
-    every(5_000, () => telegramTick(db, fetch, log)),
-    every(30_000, () => amlTick(db, { log })),
-    every(10 * 60_000, () => checkGas(db, keyring)),
     every(60_000, async () => expireUnopened(db)),
+    ...(cfg.demo
+      ? []
+      : [
+          every(15_000, () => sweepNetworks(db, keyring)),
+          every(5_000, () => telegramTick(db, fetch, log)),
+          every(30_000, () => amlTick(db, { log })),
+          every(10 * 60_000, () => checkGas(db, keyring)),
+        ]),
   ];
+  // Once a day the demo exits; the host starts it again with fresh data.
+  if (cfg.demo) setTimeout(() => void shutdown("daily demo reset"), 24 * 60 * 60_000).unref();
 
   const shutdown = async (signal: string) => {
     log(`${signal} received, shutting down`);

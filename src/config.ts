@@ -8,6 +8,8 @@ export interface Config {
   backupDir: string;
   /** Public base URL used in checkout links, e.g. https://pay.example.com */
   publicUrl: string;
+  /** Public live demo: fresh demo data on every start, open login, dangerous actions off. */
+  demo: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -22,6 +24,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataDir,
     dbFile: path.join(dataDir, "sudopay.db"),
     backupDir: path.join(dataDir, "backups"),
-    publicUrl: (env.SUDOPAY_PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/+$/, ""),
+    publicUrl: (env.SUDOPAY_PUBLIC_URL ?? env.RENDER_EXTERNAL_URL ?? `http://localhost:${port}`).replace(/\/+$/, ""),
+    demo: env.SUDOPAY_DEMO === "1",
   };
 }
