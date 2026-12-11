@@ -169,6 +169,8 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX sweeps_open ON sweeps(network, status);
 
       ALTER TABLE payments ADD COLUMN from_address TEXT;
+      ALTER TABLE invoices ADD COLUMN refund_tx TEXT;
+      ALTER TABLE invoices ADD COLUMN accepted_manually INTEGER NOT NULL DEFAULT 0;
       CREATE INDEX payments_status ON payments(network, status);
     `,
   },

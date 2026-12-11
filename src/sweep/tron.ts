@@ -4,6 +4,7 @@ import { tokenChain, type TokenChain } from "../chain/chains.js";
 import { tronAddressFromEvmBytes, type Keyring } from "../chain/keys.js";
 import { trc20Transfer, trxTransfer, transferCallData, bytesToHex, type RefBlock, type SignedTx } from "../chain/tron-tx.js";
 import { getRules, sweepThresholdCents } from "../invoices/rules.js";
+import { notify, say } from "../notify/telegram.js";
 import {
   createSweep,
   getCollectAddress,
@@ -249,6 +250,10 @@ export class TronSweeper {
   private toReview(s: SweepRow, reason: string, now: number): void {
     updateSweep(this.db, s.id, { status: "review", error: reason }, now);
     this.log(`usdt_trc20 sweep ${s.id} needs review: ${reason}`);
+    notify(this.db, "attention", say(this.db, {
+      en: `Collection from ${s.address} needs a look: ${reason}. See Wallet, collection journal.`,
+      ru: `Сбор с ${s.address} требует проверки: ${reason}. Кошелёк, журнал сборов.`,
+    }));
   }
 
   private async gasSpent(s: SweepRow): Promise<string> {

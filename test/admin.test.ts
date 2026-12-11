@@ -1,0 +1,111 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { FastifyInstance } from "fastify";
+import { migrate, openDb, type DB } from "../src/db/index.js";
+import { buildApp, SESSION_COOKIE } from "../src/http/app.js";
+import { Keyring, seedPath } from "../src/chain/keys.js";
+import { totpCode } from "../src/auth/totp.js";
+import { getCollectAddress } from "../src/sweep/common.js";
+
+const WORDS = "test test test test test test test test test test test junk";
+const PASSWORD = "correct horse battery";
+let db: DB;
+let app: FastifyInstance;
+let cookies: Record<string, string>;
+
+beforeEach(async () => {
+  db = openDb(":memory:");
+  migrate(db);
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sudopay-admin-"));
+  fs.writeFileSync(seedPath(dataDir), `${WORDS}\n`);
+  app = await buildApp({ db, keyring: new Keyring(WORDS), dataDir, publicUrl: "https://pay.example.com", setupCode: "CODE" });
+  const res = await app.inject({ method: "POST", url: "/api/setup", payload: { code: "CODE", username: "owner", password: PASSWORD } });
+  cookies = { [SESSION_COOKIE]: res.cookies.find((c) => c.name === SESSION_COOKIE)!.value };
+});
+afterEach(async () => {
+  await app.close();
+  db.close();
+});
+
+const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object) =>
+  app.inject({ method, url: `/api/admin${url}`, cookies, ...(payload ? { payload } : {}) });
+
+describe("admin", () => {
+  it("requires a session", async () => {
+    expect((await app.inject({ method: "GET", url: "/api/admin/overview" })).statusCode).toBe(401);
+    expect((await call("GET", "/overview")).statusCode).toBe(200);
+  });
+
+  it("changes the collection address only with the password, and validates it", async () => {
+    const tron = "TW9NatR1VLiQaZJHFh2JG8E9RjexWRrxRp";
+    expect((await call("PUT", "/wallet/collect", { network: "usdt_trc20", address: tron })).statusCode).toBe(403);
+    expect((await call("PUT", "/wallet/collect", { network: "usdt_trc20", address: tron, password: "wrong one!!" })).statusCode).toBe(403);
+    const bad = await call("PUT", "/wallet/collect", { network: "usdt_trc20", address: "0x934abdD6314f273FACFBf90F5c0df028C51D5952", password: PASSWORD });
+    expect(bad.json().error.code).toBe("invalid_address");
+    expect((await call("PUT", "/wallet/collect", { network: "usdt_trc20", address: tron, password: PASSWORD })).statusCode).toBe(200);
+    expect(getCollectAddress(db, "usdt_trc20")).toBe(tron);
+    const bsc = await call("PUT", "/wallet/collect", { network: "usdt_bep20", address: "0x934abdd6314f273facfbf90f5c0df028c51d5952", password: PASSWORD });
+    expect(bsc.json().address).toBe("0x934abdD6314f273FACFBf90F5c0df028C51D5952"); // checksummed
+  });
+
+  it("shows the backup key with the password and confirms it by three words", async () => {
+    expect((await call("POST", "/wallet/backup-key", {})).statusCode).toBe(403);
+    const shown = (await call("POST", "/wallet/backup-key", { password: PASSWORD })).json();
+    expect(shown.words.join(" ")).toBe(WORDS);
+    const words = WORDS.split(" ");
+    const wrong = Object.fromEntries(shown.confirm_positions.map((p: number) => [p, "nope"]));
+    expect((await call("POST", "/wallet/backup-key/confirm", { answers: wrong })).statusCode).toBe(400);
+    const right = Object.fromEntries(shown.confirm_positions.map((p: number) => [p, words[p - 1]]));
+    expect((await call("POST", "/wallet/backup-key/confirm", { answers: right })).statusCode).toBe(200);
+    expect((await call("GET", "/overview")).json().checklist.backup_key).toBe(true);
+  });
+
+  it("turns 2FA on; then login and dangerous actions need the code", async () => {
+    const setup = (await call("POST", "/2fa/setup")).json();
+    expect(setup.otpauth_url).toContain("otpauth://totp/");
+    expect((await call("POST", "/2fa/enable", { code: "000000" })).statusCode).toBe(400);
+    expect((await call("POST", "/2fa/enable", { code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(200);
+
+    const noCode = await app.inject({ method: "POST", url: "/api/login", payload: { username: "owner", password: PASSWORD } });
+    expect(noCode.json().error.code).toBe("totp_required");
+    const withCode = await app.inject({
+      method: "POST",
+      url: "/api/login",
+      payload: { username: "owner", password: PASSWORD, code: totpCode(setup.secret, Date.now()) },
+    });
+    expect(withCode.statusCode).toBe(200);
+
+    // With 2FA on, the password alone no longer unlocks the backup key.
+    expect((await call("POST", "/wallet/backup-key", { password: PASSWORD })).statusCode).toBe(403);
+    expect((await call("POST", "/wallet/backup-key", { code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(200);
+  });
+
+  it("edits rules and shows the network fee in coin and USD", async () => {
+    db.prepare("INSERT INTO rates (asset, usd, sources, updated_at) VALUES ('TRX', '0.25', '{}', ?)").run(Date.now());
+    const put = await call("PUT", "/rules", { clientPaysNetworkFee: true, sweepMinCents: { usdt_trc20: 1000 } });
+    expect(put.statusCode).toBe(200);
+    const r = (await call("GET", "/rules")).json();
+    expect(r.network_fees.usdt_trc20).toMatchObject({ gas: "8", gas_asset: "TRX", usd: "2.00", source: "start" });
+    expect(r.sweep_thresholds).toMatchObject({ usdt_trc20: "10.00", usdt_bep20: "1.00" });
+    await call("PUT", "/rules", { networkFeeOverride: { usdt_trc20: "10" } });
+    expect((await call("GET", "/rules")).json().network_fees.usdt_trc20).toMatchObject({ usd: "2.50", source: "override" });
+    expect((await call("PUT", "/rules", { bogus: 1 })).statusCode).toBe(400);
+  });
+
+  it("creates an invoice from the admin and refuses unreleased networks", async () => {
+    const inv = (await call("POST", "/invoices", { amount: "25.00", description: "Logo design" })).json();
+    expect(inv).toMatchObject({ status: "new", amount: "25.00", checkout_url: `https://pay.example.com/pay/${inv.id}` });
+    expect((await call("PUT", "/networks", { enabled: ["btc"] })).json().error.code).toBe("network_unavailable");
+    expect((await call("PUT", "/networks", { testnet: true })).json().testnet).toBe(true);
+  });
+
+  it("accepts an underpaid invoice and records a refund", async () => {
+    const inv = (await call("POST", "/invoices", { amount: "25.00" })).json();
+    db.prepare("UPDATE invoices SET status = 'underpaid', received_cents = 2000 WHERE id = ?").run(inv.id);
+    expect((await call("POST", `/invoices/${inv.id}/accept`)).json().status).toBe("paid");
+    expect((await call("POST", `/invoices/${inv.id}/refund`, { tx_hash: "abcdef0123456789" })).json().status).toBe("refunded");
+    expect((await call("POST", `/invoices/${inv.id}/accept`)).statusCode).toBe(400);
+  });
+});

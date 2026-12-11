@@ -14,6 +14,8 @@ import {
   validatePassword,
 } from "../auth/owner.js";
 import { safeEqual } from "../auth/tokens.js";
+import { verifyTotp } from "../auth/totp.js";
+import { registerAdmin } from "./admin.js";
 import { registerApiV1 } from "./api-v1.js";
 import { registerCheckout } from "./checkout.js";
 import type { Keyring } from "../chain/keys.js";
@@ -25,6 +27,10 @@ export const SESSION_COOKIE = "sudopay_session";
 export interface AppContext {
   db: DB;
   keyring: Keyring;
+  /** Starts "withdraw everything" in the background. */
+  withdrawAll?: () => Promise<void>;
+  /** Data volume: the receiving seed file lives here. */
+  dataDir: string;
   publicUrl: string;
   trustProxy?: boolean;
   /** One-time install code; present only until the owner is created. */
@@ -80,13 +86,18 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   });
 
   // ---- owner session --------------------------------------------------------
-  const LoginBody = z.object({ username: z.string().max(64), password: z.string().max(256) });
+  const LoginBody = z.object({ username: z.string().max(64), password: z.string().max(256), code: z.string().max(10).optional() });
   app.post("/api/login", async (req, reply) => {
     const body = LoginBody.parse(req.body);
     if (limiter.blocked(req.ip)) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again later");
     if (!(await checkPassword(ctx.db, body.username, body.password))) {
       limiter.fail(req.ip);
       throw new ApiError(401, "invalid_credentials", "Wrong username or password");
+    }
+    const totp = getOwner(ctx.db)!.totpSecret;
+    if (totp && !(body.code && verifyTotp(totp, body.code))) {
+      if (body.code) limiter.fail(req.ip);
+      throw new ApiError(401, "totp_required", "Enter the code from your authenticator app");
     }
     limiter.succeed(req.ip);
     setSessionCookie(req, reply, createSession(ctx.db));
@@ -106,6 +117,10 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   app.get("/api/me", { preHandler: requireOwner }, async () => ({ username: getOwner(ctx.db)!.username }));
 
   app.post("/api/admin/api-key", { preHandler: requireOwner }, async () => ({ api_key: rotateApiKey(ctx.db) }));
+  await app.register(async (admin) => {
+    admin.addHook("preHandler", requireOwner);
+    registerAdmin(admin, ctx);
+  }, { prefix: "/api/admin" });
 
   // ---- checkout (public) ------------------------------------------------------
   registerCheckout(app, ctx);

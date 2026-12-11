@@ -1,0 +1,355 @@
+import fs from "node:fs";
+import crypto from "node:crypto";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { getAddress, isAddress } from "viem";
+import type { DB } from "../db/index.js";
+import { getSetting, setSetting } from "../db/settings.js";
+import { checkReauth, getOwner, setPassword, setTotpSecret, validatePassword } from "../auth/owner.js";
+import { generateTotpSecret, otpauthUrl, verifyTotp } from "../auth/totp.js";
+import { isTronAddress, seedPath, type Keyring } from "../chain/keys.js";
+import { isTestnet, TOKEN_NETWORKS } from "../chain/chains.js";
+import { formatCents, fromUnits, parseUsdCents } from "../money/decimal.js";
+import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
+import { getRules, saveRules, sweepThresholdCents, type Rules } from "../invoices/rules.js";
+import { networkFee } from "../invoices/network-fee.js";
+import { acceptInvoice, createInvoice, invoiceToApi, listInvoiceRows, markRefunded } from "../invoices/service.js";
+import { listRates } from "../rates/rates.js";
+import { getCollectAddress, setCollectAddress } from "../sweep/common.js";
+import { connectBot, disconnectBot, getTelegram, notify } from "../notify/telegram.js";
+import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
+import { ApiError } from "./errors.js";
+
+/**
+ * Admin API (owner session required; registered under /api/admin). Dangerous actions
+ * (collection address, backup key, withdraw all, 2FA off) need the 2FA code, or the password
+ * when 2FA is off.
+ */
+
+interface AdminCtx {
+  db: DB;
+  keyring: Keyring;
+  dataDir: string;
+  publicUrl: string;
+  now?: () => number;
+  /** Starts "withdraw everything" in the background (set by main). */
+  withdrawAll?: () => Promise<void>;
+}
+
+const Reauth = z.object({ password: z.string().max(256).optional(), code: z.string().max(10).optional() });
+const Network = z.enum(NETWORK_IDS as [NetworkId, ...NetworkId[]]);
+
+export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
+  const { db } = ctx;
+  const now = () => (ctx.now ?? Date.now)();
+
+  const reauth = async (body: unknown) => {
+    if (!(await checkReauth(db, Reauth.parse(body ?? {})))) {
+      const twoFa = !!getOwner(db)?.totpSecret;
+      throw new ApiError(403, "reauth_failed", twoFa ? "Wrong 2FA code" : "Wrong password");
+    }
+  };
+
+  // ---- overview -----------------------------------------------------------------
+
+  app.get("/overview", async () => {
+    const count = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { n: number }).n;
+    const tg = getTelegram(db);
+    const rules = getRules(db);
+    const checklist = {
+      telegram: !!tg?.chatId,
+      backup_key: getSetting<boolean>(db, "backup_key_confirmed") ?? false,
+      two_fa: !!getOwner(db)?.totpSecret,
+      domain: ctx.publicUrl.startsWith("https://"),
+      shop: !!getSetting<{ name?: string }>(db, "shop")?.name,
+      collect_addresses: rules.enabledNetworks.filter((n) => familyOk(n)).every((n) => !!getCollectAddress(db, n)),
+    };
+    const attention = [
+      ...(db
+        .prepare("SELECT id, network, address, error FROM sweeps WHERE status = 'review' ORDER BY updated_at DESC")
+        .all() as { id: string; network: string; address: string; error: string }[]).map((s) => ({
+        kind: "sweep_review",
+        ...s,
+      })),
+      ...(db.prepare("SELECT id, status FROM invoices WHERE status IN ('review', 'underpaid') ORDER BY updated_at DESC LIMIT 50").all() as {
+        id: string;
+        status: string;
+      }[]).map((i) => ({ kind: `invoice_${i.status}`, id: i.id })),
+      ...(db
+        .prepare(
+          `SELECT p.id, p.network, p.address, p.amount, p.tx_hash FROM payments p JOIN invoices i ON i.id = p.invoice_id
+           WHERE p.status = 'confirmed' AND p.seen_at > i.late_until ORDER BY p.created_at DESC LIMIT 50`,
+        )
+        .all() as { id: string }[]).map((p) => ({ kind: "payment_without_invoice", ...p })),
+    ];
+    return {
+      testnet: isTestnet(db),
+      checklist,
+      attention,
+      counts: {
+        paid_today: count("SELECT COUNT(*) AS n FROM invoices WHERE status = 'paid' AND paid_at > ?", now() - 86_400_000),
+        open: count("SELECT COUNT(*) AS n FROM invoices WHERE status IN ('new', 'pending', 'detected')"),
+      },
+      volume_today: formatCents(
+        (db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM invoices WHERE status = 'paid' AND paid_at > ?").get(
+          now() - 86_400_000,
+        ) as { n: number }).n,
+      ),
+    };
+  });
+
+  // ---- invoices -------------------------------------------------------------------
+
+  app.get("/invoices", async (req) => {
+    const q = z
+      .object({ status: z.string().optional(), order_id: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50), before: z.string().optional() })
+      .parse(req.query);
+    const rows = listInvoiceRows(db, { status: q.status as never, orderId: q.order_id, limit: q.limit, before: q.before });
+    return { data: rows.map((r) => invoiceToApi(db, r.id, ctx.publicUrl)), next: rows.length === q.limit ? rows.at(-1)!.id : null };
+  });
+
+  app.get("/invoices/:id", async (req) => invoiceToApi(db, (req.params as { id: string }).id, ctx.publicUrl));
+
+  /** "Create invoice" in the admin: the main scenario for merchants without an integration. */
+  app.post("/invoices", async (req) => {
+    const b = z.object({ amount: z.string(), description: z.string().max(500).optional() }).parse(req.body);
+    const inv = createInvoice(db, { amountCents: parseUsdCents(b.amount), description: b.description }, now());
+    return invoiceToApi(db, inv.id, ctx.publicUrl);
+  });
+
+  app.post("/invoices/:id/refund", async (req) => {
+    const { id } = req.params as { id: string };
+    const b = z.object({ tx_hash: z.string().min(10).max(100) }).parse(req.body);
+    markRefunded(db, id, b.tx_hash, now());
+    return invoiceToApi(db, id, ctx.publicUrl);
+  });
+
+  /** "Accept as paid" for an underpaid invoice (or one held by AML). Otherwise the merchant refunds. */
+  app.post("/invoices/:id/accept", async (req) => {
+    const { id } = req.params as { id: string };
+    acceptInvoice(db, id, now());
+    return invoiceToApi(db, id, ctx.publicUrl);
+  });
+
+  // ---- rules ----------------------------------------------------------------------
+
+  app.get("/rules", async () => {
+    const rules = getRules(db);
+    return {
+      rules,
+      network_fees: Object.fromEntries(
+        rules.enabledNetworks.map((n) => {
+          const f = networkFee(db, n);
+          return [n, { usd: formatCents(f.cents), gas: f.gas, gas_asset: f.gasAsset, rate: f.rate, source: f.source }];
+        }),
+      ),
+      sweep_thresholds: Object.fromEntries(rules.enabledNetworks.map((n) => [n, formatCents(sweepThresholdCents(rules, n))])),
+    };
+  });
+
+  const RulesPatch = z
+    .object({
+      timerMinutes: z.number().int().min(5).max(7 * 24 * 60),
+      lateWindowHours: z.number().int().min(0).max(24 * 7),
+      underpayTolerance: z.object({ percent: z.number().min(0).max(10), maxCents: z.number().int().min(0).max(100_00) }),
+      minAmountCents: z.partialRecord(Network, z.number().int().min(1)),
+      clientPaysNetworkFee: z.boolean(),
+      networkFeeOverride: z.partialRecord(Network, z.string().regex(/^\d+(\.\d+)?$/)),
+      sweepMinCents: z.partialRecord(Network, z.number().int().min(0)),
+    })
+    .partial()
+    .strict();
+  app.put("/rules", async (req) => {
+    const patch = RulesPatch.parse(req.body) as Partial<Rules>;
+    const cur = getRules(db);
+    if (patch.minAmountCents) patch.minAmountCents = { ...cur.minAmountCents, ...patch.minAmountCents };
+    return { rules: saveRules(db, patch) };
+  });
+
+  // ---- networks -------------------------------------------------------------------
+
+  app.get("/networks", async () => ({
+    testnet: isTestnet(db),
+    enabled: getRules(db).enabledNetworks,
+    available: NETWORK_IDS.map((id) => ({ id, title: NETWORKS[id].title, released: familyOk(id) })),
+    rates: listRates(db),
+  }));
+
+  app.put("/networks", async (req) => {
+    const b = z.object({ enabled: z.array(Network).min(1).optional(), testnet: z.boolean().optional() }).strict().parse(req.body);
+    if (b.enabled) {
+      const unreleased = b.enabled.filter((n) => !familyOk(n));
+      if (unreleased.length) throw new ApiError(400, "network_unavailable", `Not available yet: ${unreleased.join(", ")}`);
+      saveRules(db, { enabledNetworks: b.enabled });
+    }
+    if (b.testnet !== undefined) setSetting(db, "testnet", b.testnet);
+    return { testnet: isTestnet(db), enabled: getRules(db).enabledNetworks };
+  });
+
+  // ---- wallet ---------------------------------------------------------------------
+
+  app.get("/wallet", async () => ({
+    collect: Object.fromEntries(TOKEN_NETWORKS.map((n) => [n, getCollectAddress(db, n)])),
+    gas: { tron: ctx.keyring.gas("tron").address, evm: ctx.keyring.gas("evm").address },
+    backup_key_confirmed: getSetting<boolean>(db, "backup_key_confirmed") ?? false,
+    sweeps: (db
+      .prepare(
+        `SELECT id, network, address, destination, amount, status, gas_tx, transfer_tx, gas_spent, error, created_at, finished_at
+         FROM sweeps ORDER BY created_at DESC LIMIT 100`,
+      )
+      .all() as { network: NetworkId; amount: string }[]).map((s) => ({ ...s, amount: fromUnits(BigInt(s.amount), NETWORKS[s.network].decimals) })),
+  }));
+
+  app.put("/wallet/collect", async (req) => {
+    const b = Reauth.extend({ network: z.enum(TOKEN_NETWORKS as [string, ...string[]]), address: z.string().trim() }).parse(req.body);
+    await reauth(b);
+    const network = b.network as NetworkId;
+    let address = b.address;
+    if (network === "usdt_trc20") {
+      if (!isTronAddress(address)) throw new ApiError(400, "invalid_address", "Not a TRON address (starts with T)");
+    } else {
+      if (!isAddress(address, { strict: false })) throw new ApiError(400, "invalid_address", "Not a BSC address (starts with 0x)");
+      address = getAddress(address);
+    }
+    const prev = getCollectAddress(db, network);
+    setCollectAddress(db, network, address);
+    notify(
+      db,
+      "address_changed",
+      `SudoPay: collection address for ${NETWORKS[network].title} changed.\nNew: ${address}${prev ? `\nWas: ${prev}` : ""}\nIf this wasn't you, change your password and turn on 2FA now.`,
+    );
+    return { network, address };
+  });
+
+  // Words to confirm are chosen when the key is shown and checked on confirmation.
+  let pendingCheck: number[] | null = null;
+  app.post("/wallet/backup-key", async (req) => {
+    await reauth(req.body);
+    const words = fs.readFileSync(seedPath(ctx.dataDir), "utf8").trim().split(/\s+/);
+    pendingCheck = pickPositions(words.length, 3);
+    return { words, confirm_positions: pendingCheck.map((i) => i + 1) };
+  });
+
+  app.post("/wallet/backup-key/confirm", async (req) => {
+    const b = z.object({ answers: z.record(z.string(), z.string()) }).parse(req.body);
+    if (!pendingCheck) throw new ApiError(400, "show_first", "Show the backup key first");
+    const words = fs.readFileSync(seedPath(ctx.dataDir), "utf8").trim().split(/\s+/);
+    const ok = pendingCheck.every((i) => (b.answers[String(i + 1)] ?? "").trim().toLowerCase() === words[i]);
+    if (!ok) throw new ApiError(400, "wrong_words", "The words don't match. Check your copy of the key.");
+    pendingCheck = null;
+    setSetting(db, "backup_key_confirmed", true);
+    return { ok: true };
+  });
+
+  app.post("/wallet/withdraw-all", async (req) => {
+    await reauth(req.body);
+    if (!ctx.withdrawAll) throw new ApiError(503, "unavailable", "Withdraw is not available in this mode");
+    void ctx.withdrawAll();
+    return { started: true };
+  });
+
+  // ---- access ---------------------------------------------------------------------
+
+  app.post("/password", async (req) => {
+    const b = z.object({ current: z.string().max(256), password: z.string().max(256) }).parse(req.body);
+    await reauth({ password: b.current, code: undefined });
+    const weak = validatePassword(b.password);
+    if (weak) throw new ApiError(400, "weak_password", weak);
+    await setPassword(db, b.password);
+    return { ok: true, logged_out: true };
+  });
+
+  let pendingTotp: string | null = null;
+  app.post("/2fa/setup", async () => {
+    const owner = getOwner(db)!;
+    if (owner.totpSecret) throw new ApiError(409, "already_enabled", "2FA is already on");
+    pendingTotp = generateTotpSecret();
+    return { secret: pendingTotp, otpauth_url: otpauthUrl(pendingTotp, owner.username) };
+  });
+
+  app.post("/2fa/enable", async (req) => {
+    const b = z.object({ code: z.string() }).parse(req.body);
+    if (!pendingTotp) throw new ApiError(400, "setup_first", "Start 2FA setup first");
+    if (!verifyTotp(pendingTotp, b.code, now())) throw new ApiError(400, "wrong_code", "Wrong code, try the next one");
+    setTotpSecret(db, pendingTotp);
+    pendingTotp = null;
+    return { enabled: true };
+  });
+
+  app.post("/2fa/disable", async (req) => {
+    await reauth(req.body);
+    setTotpSecret(db, null);
+    return { enabled: false };
+  });
+
+  // ---- shop -----------------------------------------------------------------------
+
+  const Shop = z.object({
+    name: z.string().trim().max(80).optional(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+    logo: z.string().max(200_000).optional(), // data URL
+    language: z.enum(["en", "ru"]).optional(),
+  });
+  app.get("/shop", async () => getSetting(db, "shop") ?? {});
+  app.put("/shop", async (req) => {
+    const b = Shop.parse(req.body);
+    const next = { ...(getSetting<object>(db, "shop") ?? {}), ...b };
+    setSetting(db, "shop", next);
+    return next;
+  });
+
+  // ---- telegram -------------------------------------------------------------------
+
+  app.get("/telegram", async () => {
+    const tg = getTelegram(db);
+    return tg ? { connected: true, bot: tg.botUsername, linked: !!tg.chatId } : { connected: false };
+  });
+  app.post("/telegram", async (req) => {
+    const b = z.object({ bot_token: z.string().trim().regex(/^\d+:[\w-]+$/, "Looks like not a bot token") }).parse(req.body);
+    try {
+      return { link: await connectBot(db, b.bot_token) };
+    } catch (err) {
+      throw new ApiError(400, "telegram_rejected", (err as Error).message);
+    }
+  });
+  app.delete("/telegram", async () => {
+    disconnectBot(db);
+    return { connected: false };
+  });
+
+  // ---- webhooks -------------------------------------------------------------------
+
+  app.get("/webhooks", async () => {
+    const cfg = getWebhookConfig(db);
+    return {
+      url: cfg.url,
+      secret: cfg.secret,
+      events: db
+        .prepare(
+          "SELECT id, invoice_id, type, status, attempts, last_status, last_error, created_at, delivered_at FROM webhook_events ORDER BY rowid DESC LIMIT 100",
+        )
+        .all(),
+    };
+  });
+  app.put("/webhooks", async (req) => {
+    const b = z.object({ url: z.url({ protocol: /^https?$/ }).max(2048).nullable() }).parse(req.body);
+    setSetting(db, "webhook_url", b.url);
+    return { url: b.url };
+  });
+  app.post("/webhooks/:id/resend", async (req) => {
+    if (!resendEvent(db, (req.params as { id: string }).id, now())) throw new ApiError(404, "not_found", "Event not found");
+    return { ok: true };
+  });
+}
+
+/** Networks this build can actually serve (BTC and LTC come later). */
+function familyOk(n: NetworkId): boolean {
+  return (TOKEN_NETWORKS as NetworkId[]).includes(n);
+}
+
+function pickPositions(total: number, count: number): number[] {
+  const set = new Set<number>();
+  while (set.size < count) set.add(crypto.randomInt(total));
+  return [...set].sort((a, b) => a - b);
+}
+

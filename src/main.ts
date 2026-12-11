@@ -12,6 +12,10 @@ import { TokenWatcher } from "./chain/watcher.js";
 import { EvmSweeper } from "./sweep/evm.js";
 import { TronSweeper } from "./sweep/tron.js";
 import { withSweepLock } from "./sweep/lock.js";
+import { getCollectAddress } from "./sweep/common.js";
+import { notify, say, telegramTick } from "./notify/telegram.js";
+import { getSetting, setSetting } from "./db/settings.js";
+import { fromUnits } from "./money/decimal.js";
 import type { Keyring as KeyringT } from "./chain/keys.js";
 import { getRules } from "./invoices/rules.js";
 import { recomputeInvoice } from "./invoices/service.js";
@@ -35,7 +39,8 @@ async function main() {
   }
 
   const keyring = new Keyring(loadOrCreateMnemonic(cfg.dataDir));
-  const app = await buildApp({ db, keyring, publicUrl: cfg.publicUrl, setupCode, trustProxy: process.env.SUDOPAY_TRUST_PROXY === "1" });
+  const withdrawAll = () => withdrawEverything(db, keyring);
+  const app = await buildApp({ db, keyring, withdrawAll, dataDir: cfg.dataDir, publicUrl: cfg.publicUrl, setupCode, trustProxy: process.env.SUDOPAY_TRUST_PROXY === "1" });
   await app.listen({ port: cfg.port, host: cfg.host });
   log(`SudoPay listening on ${cfg.host}:${cfg.port}`);
 
@@ -45,6 +50,8 @@ async function main() {
     every(2_000, () => deliverDue(db)),
     every(5_000, () => watchNetworks(db)),
     every(15_000, () => sweepNetworks(db, keyring)),
+    every(5_000, () => telegramTick(db, fetch, log)),
+    every(10 * 60_000, () => checkGas(db, keyring)),
     every(60_000, async () => expireUnopened(db)),
   ];
 
@@ -97,19 +104,67 @@ async function sweepNetworks(db: DB, keyring: KeyringT): Promise<void> {
   const enabled = getRules(db).enabledNetworks;
   for (const network of TOKEN_NETWORKS) {
     if (!enabled.includes(network)) continue;
-    const key = `${network}:${mode}`;
-    let s = sweepers.get(key);
-    if (!s) {
-      s = network === "usdt_trc20" ? new TronSweeper(db, keyring, log) : new EvmSweeper(db, keyring, log);
-      sweepers.set(key, s);
-    }
-    const sweeper = s;
+    const sweeper = sweeperFor(db, keyring, network);
     try {
       // Skips this round while `rescue` runs from the console.
       await withSweepLock(db, "server", () => sweeper.tick());
     } catch (err) {
       log(`${network} sweep: ${(err as Error).message}`);
     }
+  }
+}
+
+function sweeperFor(db: DB, keyring: KeyringT, network: (typeof TOKEN_NETWORKS)[number]): EvmSweeper | TronSweeper {
+  const key = `${network}:${isTestnet(db) ? "testnet" : "mainnet"}`;
+  let s = sweepers.get(key);
+  if (!s) {
+    s = network === "usdt_trc20" ? new TronSweeper(db, keyring, log) : new EvmSweeper(db, keyring, log);
+    sweepers.set(key, s);
+  }
+  return s;
+}
+
+/** "Withdraw everything" from the admin: start sweeps for every address; the sweep loop finishes them. */
+async function withdrawEverything(db: DB, keyring: KeyringT): Promise<void> {
+  for (const network of TOKEN_NETWORKS) {
+    const destination = getCollectAddress(db, network);
+    if (!destination) continue;
+    const sweeper = sweeperFor(db, keyring, network);
+    try {
+      await withSweepLock(db, "server", async () => {
+        const n = await sweeper.startAll(destination);
+        log(`${network}: withdraw all started for ${n} address(es)`);
+      });
+    } catch (err) {
+      log(`${network} withdraw all: ${(err as Error).message}`);
+    }
+  }
+}
+
+/** Gas wallet running low: one Telegram message a day per network. */
+const LOW_GAS: Record<string, { min: bigint; decimals: number; coin: string }> = {
+  usdt_trc20: { min: 30_000_000n, decimals: 6, coin: "TRX" },
+  usdt_bep20: { min: 2_000_000_000_000_000n, decimals: 18, coin: "BNB" },
+};
+
+async function checkGas(db: DB, keyring: KeyringT): Promise<void> {
+  const enabled = getRules(db).enabledNetworks;
+  for (const network of TOKEN_NETWORKS) {
+    if (!enabled.includes(network)) continue;
+    const s = sweeperFor(db, keyring, network);
+    const address = keyring.gas(network === "usdt_trc20" ? "tron" : "evm").address;
+    const balance = s instanceof TronSweeper ? await s.trxBalance(address) : await s.nativeBalance(address);
+    const cfg = LOW_GAS[network]!;
+    const key = `low_gas_notified_${network}`;
+    if (balance >= cfg.min) continue;
+    const last = getSetting<number>(db, key) ?? 0;
+    if (Date.now() - last < 86_400_000) continue;
+    setSetting(db, key, Date.now());
+    const have = `${fromUnits(balance, cfg.decimals, 0)} ${cfg.coin}`;
+    notify(db, "low_gas", say(db, {
+      en: `Gas wallet is low: ${have}. Top up ${address} or collections will stop.`,
+      ru: `Мало газа: ${have}. Пополните ${address}, иначе сбор остановится.`,
+    }));
   }
 }
 

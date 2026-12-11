@@ -2,6 +2,7 @@ import { hash, verify } from "@node-rs/argon2";
 import type { DB } from "../db/index.js";
 import { getSetting, setSetting } from "../db/settings.js";
 import { randomToken, safeEqual, sha256 } from "./tokens.js";
+import { verifyTotp } from "./totp.js";
 
 export const MIN_PASSWORD_LENGTH = 10;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -38,6 +39,18 @@ export async function setPassword(db: DB, password: string, now = Date.now()): P
   if (res.changes !== 1) throw new Error("Owner does not exist yet");
   // A password reset must log out every existing session.
   db.prepare("DELETE FROM sessions").run();
+}
+
+/** Re-confirmation for dangerous actions: the 2FA code when 2FA is on, else the password. */
+export async function checkReauth(db: DB, input: { password?: string; code?: string }): Promise<boolean> {
+  const owner = getOwner(db);
+  if (!owner) return false;
+  if (owner.totpSecret) return !!input.code && verifyTotp(owner.totpSecret, input.code);
+  return !!input.password && (await verify(owner.passwordHash, input.password));
+}
+
+export function setTotpSecret(db: DB, secret: string | null, now = Date.now()): void {
+  db.prepare("UPDATE owner SET totp_secret = ?, updated_at = ? WHERE id = 1").run(secret, now);
 }
 
 export async function checkPassword(db: DB, username: string, password: string): Promise<boolean> {

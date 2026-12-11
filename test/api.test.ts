@@ -19,7 +19,7 @@ const SETUP_CODE = "install-code-123";
 beforeEach(async () => {
   db = openDb(":memory:");
   migrate(db);
-  app = await buildApp({ db, keyring: KEYRING, publicUrl: "https://pay.example.com", setupCode: SETUP_CODE });
+  app = await buildApp({ db, keyring: KEYRING, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), "sudopay-data-")), publicUrl: "https://pay.example.com", setupCode: SETUP_CODE });
 });
 afterEach(async () => {
   await app.close();

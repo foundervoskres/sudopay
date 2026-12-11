@@ -6,6 +6,7 @@ import { isTestnet, tokenChain } from "../chain/chains.js";
 import type { Keyring } from "../chain/keys.js";
 import { RpcPool } from "../chain/rpc.js";
 import { getRules, sweepThresholdCents } from "../invoices/rules.js";
+import { notify, say } from "../notify/telegram.js";
 import {
   createSweep,
   getCollectAddress,
@@ -255,6 +256,10 @@ export class EvmSweeper {
   private toReview(s: SweepRow, reason: string, now: number): void {
     updateSweep(this.db, s.id, { status: "review", error: reason }, now);
     this.log(`usdt_bep20 sweep ${s.id} needs review: ${reason}`);
+    notify(this.db, "attention", say(this.db, {
+      en: `Collection from ${s.address} needs a look: ${reason}. See Wallet, collection journal.`,
+      ru: `Сбор с ${s.address} требует проверки: ${reason}. Кошелёк, журнал сборов.`,
+    }));
   }
 
   private async gasSpent(s: SweepRow, transfer: Receipt): Promise<string> {
@@ -264,6 +269,10 @@ export class EvmSweeper {
       if (top) wei += BigInt(top.gasUsed) * BigInt(top.effectiveGasPrice ?? "0");
     }
     return fromUnits(wei, 18, 0);
+  }
+
+  async nativeBalance(address: string): Promise<bigint> {
+    return BigInt(await this.rpc<string>("eth_getBalance", [address, "latest"]));
   }
 
   async tokenBalance(address: string): Promise<bigint> {

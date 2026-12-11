@@ -3,6 +3,7 @@ import { randomToken } from "../auth/tokens.js";
 import { formatCents, fromUnits } from "../money/decimal.js";
 import { NETWORKS, type NetworkId } from "../money/networks.js";
 import { enqueueEvent } from "../webhooks/outbox.js";
+import { notify, say } from "../notify/telegram.js";
 import { EVENT_STATUSES, evaluate, type InvoiceStatus, type PaymentFact } from "./lifecycle.js";
 import { getRules } from "./rules.js";
 
@@ -22,6 +23,8 @@ export interface InvoiceRow {
   paid_at: number | null;
   late: number;
   received_cents: number;
+  refund_tx: string | null;
+  accepted_manually: number;
   updated_at: number;
 }
 
@@ -97,6 +100,8 @@ export function createInvoice(db: DB, input: CreateInvoiceInput, now = Date.now(
     paid_at: null,
     late: 0,
     received_cents: 0,
+    refund_tx: null,
+    accepted_manually: 0,
     updated_at: now,
   };
   db.prepare(
@@ -153,6 +158,34 @@ export function cancelInvoice(db: DB, id: string, now = Date.now()): InvoiceRow 
   })();
 }
 
+/** The merchant returned the money from their own wallet and records it here. */
+export function markRefunded(db: DB, id: string, txHash: string, now = Date.now()): InvoiceRow {
+  return db.transaction(() => {
+    const inv = getInvoiceRow(db, id);
+    if (!inv) throw new InvoiceError("not_found", "Invoice not found");
+    if (!["paid", "underpaid", "review"].includes(inv.status)) {
+      throw new InvoiceError("not_refundable", `Invoice is ${inv.status}; only paid, underpaid or held invoices can be refunded`);
+    }
+    db.prepare("UPDATE invoices SET refund_tx = ? WHERE id = ?").run(txHash, id);
+    setStatus(db, inv, { status: "refunded", receivedCents: inv.received_cents, late: inv.late === 1, paidAt: inv.paid_at }, now);
+    return getInvoiceRow(db, id)!;
+  })();
+}
+
+/** The merchant accepts an underpaid (or AML-held) invoice as paid. */
+export function acceptInvoice(db: DB, id: string, now = Date.now()): InvoiceRow {
+  return db.transaction(() => {
+    const inv = getInvoiceRow(db, id);
+    if (!inv) throw new InvoiceError("not_found", "Invoice not found");
+    if (!["underpaid", "review"].includes(inv.status)) {
+      throw new InvoiceError("not_acceptable", `Invoice is ${inv.status}; only underpaid or held invoices can be accepted`);
+    }
+    db.prepare("UPDATE invoices SET accepted_manually = 1 WHERE id = ?").run(id);
+    setStatus(db, inv, { status: "paid", receivedCents: inv.received_cents, late: inv.late === 1, paidAt: now }, now);
+    return getInvoiceRow(db, id)!;
+  })();
+}
+
 /**
  * Re-evaluates an invoice from its payments and the chain time the watchers have reached.
  * Writes the new status and its webhook event in one transaction.
@@ -200,12 +233,30 @@ function setStatus(
   if (r.status !== inv.status && EVENT_STATUSES.has(r.status)) {
     enqueueEvent(db, { type: `invoice.${r.status}`, invoiceId: inv.id, data: { invoice: invoiceToApi(db, inv.id) } }, now);
   }
+  if (r.status !== inv.status) notifyStatus(db, inv, r);
 }
 
 /** The address whose total the customer owes: the network of the first payment, else the first address issued. */
 function dueAddress(addresses: AddressRow[], payments: PaymentRow[]): AddressRow | undefined {
   const first = payments.filter((p) => p.status !== "dropped").sort((a, b) => a.seen_at - b.seen_at)[0];
   return first ? addresses.find((a) => a.network === first.network) : addresses[0];
+}
+
+function notifyStatus(db: DB, inv: InvoiceRow, r: { status: InvoiceStatus; receivedCents: number; late: boolean }): void {
+  const amount = formatCents(inv.amount_cents);
+  const ref = inv.order_id ? ` (${inv.order_id})` : "";
+  if (r.status === "paid") {
+    notify(db, "paid", say(db, {
+      en: `Paid $${amount}${ref}${r.late ? ", late" : ""}\n${inv.id}`,
+      ru: `Оплачено $${amount}${ref}${r.late ? ", с опозданием" : ""}\n${inv.id}`,
+    }));
+  } else if (r.status === "underpaid") {
+    const got = formatCents(r.receivedCents);
+    notify(db, "attention", say(db, {
+      en: `Underpaid: got $${got} of $${amount}${ref}. Decide in the admin.\n${inv.id}`,
+      ru: `Недоплата: пришло $${got} из $${amount}${ref}. Решите в админке.\n${inv.id}`,
+    }));
+  }
 }
 
 function addressesOf(db: DB, id: string): AddressRow[] {

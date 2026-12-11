@@ -7,6 +7,7 @@ export type InvoiceStatus =
   | "paid" // overpayment is still paid; the difference is reported as overpaid_amount
   | "underpaid" // timer and late window are over, less than due arrived
   | "expired" // nothing arrived (a late payment can still revive it inside the late window)
+  | "review" // held by the AML check until the merchant decides
   | "refunded" // merchant marked a manual refund
   | "cancelled"; // cancelled via API before any money arrived
 
@@ -14,6 +15,7 @@ export type InvoiceStatus =
 export const FINAL_STATUSES: ReadonlySet<InvoiceStatus> = new Set([
   "paid",
   "underpaid",
+  "review",
   "refunded",
   "cancelled",
 ]);
@@ -24,6 +26,7 @@ export const EVENT_STATUSES: ReadonlySet<InvoiceStatus> = new Set([
   "paid",
   "underpaid",
   "expired",
+  "review",
   "refunded",
   "cancelled",
 ]);
