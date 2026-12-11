@@ -83,8 +83,14 @@ export function isTestnet(db: DB): boolean {
   return getSetting<boolean>(db, "testnet") ?? false;
 }
 
+/**
+ * Testnet token contracts can be replaced (a self-deployed test USDT when the faucet has none):
+ * SUDOPAY_TESTNET_BSC_TOKEN, SUDOPAY_TESTNET_TRON_TOKEN (0x-hex). Mainnet contracts are fixed.
+ */
 export function tokenChain(db: DB, network: TokenChain["network"]): TokenChain {
-  return (isTestnet(db) ? TESTNET : MAINNET)[network];
+  if (!isTestnet(db)) return MAINNET[network];
+  const override = network === "usdt_bep20" ? process.env.SUDOPAY_TESTNET_BSC_TOKEN : process.env.SUDOPAY_TESTNET_TRON_TOKEN;
+  return override ? { ...TESTNET[network], token: override.toLowerCase() } : TESTNET[network];
 }
 
 export const TOKEN_NETWORKS: TokenChain["network"][] = ["usdt_trc20", "usdt_bep20"];

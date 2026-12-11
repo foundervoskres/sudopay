@@ -5,3 +5,5 @@ data
 research
 *.md
 test
+scripts
+data-testnet
