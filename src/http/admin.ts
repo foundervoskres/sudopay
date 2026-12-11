@@ -316,6 +316,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
     logo: z.string().max(200_000).optional(), // data URL
     language: z.enum(["en", "ru"]).optional(),
+    /** Where customers ask for help: a link, @telegram or an email. Shown on the checkout. */
+    support: z.string().trim().max(200).optional(),
   });
   app.get("/shop", async () => getSetting(db, "shop") ?? {});
   app.put("/shop", async (req) => {

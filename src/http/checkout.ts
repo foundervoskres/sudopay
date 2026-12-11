@@ -9,6 +9,15 @@ import { issueAddress } from "../invoices/addresses.js";
 import { customerFeeCents } from "../invoices/network-fee.js";
 import { getInvoiceRow, invoiceToApi } from "../invoices/service.js";
 import { ApiError } from "./errors.js";
+import { getSetting } from "../db/settings.js";
+
+interface ShopSettings {
+  name?: string;
+  color?: string;
+  logo?: string;
+  language?: "en" | "ru";
+  support?: string;
+}
 
 /**
  * Public checkout API used by the payment page (/pay/:id). No auth: the invoice id is the
@@ -35,8 +44,11 @@ function publicView(db: DB, id: string) {
   const api = invoiceToApi(db, id);
   const explorer = (network: NetworkId) =>
     (TOKEN_NETWORKS as NetworkId[]).includes(network) ? tokenChain(db, network as TokenChain["network"]).explorerTx : null;
+  const shop = getSetting<ShopSettings>(db, "shop") ?? {};
   return {
     id: api.id,
+    shop: { name: shop.name ?? "", color: shop.color ?? null, logo: shop.logo ?? null, language: shop.language ?? "en", support: shop.support ?? null },
+    order_id: api.order_id,
     status: api.status,
     amount: api.amount,
     currency: api.currency,

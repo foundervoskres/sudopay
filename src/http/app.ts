@@ -23,6 +23,8 @@ import { InvoiceError } from "../invoices/service.js";
 import { ApiError } from "./errors.js";
 import { BackupError, stageRestore, unpackBackup } from "../db/archive.js";
 import path from "node:path";
+import fs from "node:fs";
+import fastifyStatic from "@fastify/static";
 
 export const SESSION_COOKIE = "sudopay_session";
 
@@ -39,6 +41,8 @@ export interface AppContext {
   setupCode?: string;
   /** Database file (default: <dataDir>/sudopay.db); a restore is staged next to it. */
   dbFile?: string;
+  /** Built web pages; default web/dist next to the code. */
+  webDir?: string;
   /** Stops the process so Docker starts it again (used after a restore). */
   restart?: () => void;
   now?: () => number;
@@ -67,6 +71,18 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   });
 
   app.get("/healthz", async () => ({ ok: true }));
+
+  // Built web pages (web/dist): the checkout at /pay/:id. Absent in API-only runs and tests.
+  const webDir = ctx.webDir ?? path.resolve(import.meta.dirname, "../../web/dist");
+  if (fs.existsSync(path.join(webDir, "index.html"))) {
+    await app.register(fastifyStatic, { root: webDir, prefix: "/", index: false, wildcard: false });
+    const csp =
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+      "connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    app.get("/pay/:id", (_req, reply) =>
+      reply.header("cache-control", "no-store").header("content-security-policy", csp).header("referrer-policy", "no-referrer").sendFile("index.html"),
+    );
+  }
 
   // ---- first-run setup ------------------------------------------------------
   app.get("/api/setup", async () => ({ needed: !getOwner(ctx.db) }));
