@@ -1,6 +1,7 @@
 import { loadConfig } from "./config.js";
 import { migrate, openDb } from "./db/index.js";
 import { scheduleBackups } from "./db/backup.js";
+import { applyPendingRestore, skipAddressIndexes } from "./db/archive.js";
 import { getOwner } from "./auth/owner.js";
 import { randomToken } from "./auth/tokens.js";
 import { buildApp } from "./http/app.js";
@@ -26,9 +27,14 @@ const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
 async function main() {
   const cfg = loadConfig();
+  const restored = applyPendingRestore(cfg.dataDir, cfg.dbFile, cfg.backupDir);
   const db = openDb(cfg.dbFile);
   const m = migrate(db, { snapshotDir: cfg.backupDir });
   if (m.from !== m.to) log(`database migrated v${m.from} -> v${m.to}${m.snapshot ? ` (snapshot: ${m.snapshot})` : ""}`);
+  if (restored) {
+    skipAddressIndexes(db);
+    log("restored from backup (previous files kept in the backups folder)");
+  }
 
   let setupCode: string | undefined;
   if (!getOwner(db)) {
@@ -41,7 +47,17 @@ async function main() {
 
   const keyring = new Keyring(loadOrCreateMnemonic(cfg.dataDir));
   const withdrawAll = () => withdrawEverything(db, keyring);
-  const app = await buildApp({ db, keyring, withdrawAll, dataDir: cfg.dataDir, publicUrl: cfg.publicUrl, setupCode, trustProxy: process.env.SUDOPAY_TRUST_PROXY === "1" });
+  const app = await buildApp({
+    db,
+    keyring,
+    withdrawAll,
+    dataDir: cfg.dataDir,
+    dbFile: cfg.dbFile,
+    publicUrl: cfg.publicUrl,
+    setupCode,
+    trustProxy: process.env.SUDOPAY_TRUST_PROXY === "1",
+    restart: () => void shutdown("restore"),
+  });
   await app.listen({ port: cfg.port, host: cfg.host });
   log(`SudoPay listening on ${cfg.host}:${cfg.port}`);
 

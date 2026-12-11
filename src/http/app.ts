@@ -21,6 +21,8 @@ import { registerCheckout } from "./checkout.js";
 import type { Keyring } from "../chain/keys.js";
 import { InvoiceError } from "../invoices/service.js";
 import { ApiError } from "./errors.js";
+import { BackupError, stageRestore, unpackBackup } from "../db/archive.js";
+import path from "node:path";
 
 export const SESSION_COOKIE = "sudopay_session";
 
@@ -35,6 +37,10 @@ export interface AppContext {
   trustProxy?: boolean;
   /** One-time install code; present only until the owner is created. */
   setupCode?: string;
+  /** Database file (default: <dataDir>/sudopay.db); a restore is staged next to it. */
+  dbFile?: string;
+  /** Stops the process so Docker starts it again (used after a restore). */
+  restart?: () => void;
   now?: () => number;
 }
 
@@ -45,6 +51,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ApiError) return reply.status(err.status).send({ error: { code: err.code, message: err.message } });
+    if (err instanceof BackupError) return reply.status(400).send({ error: { code: err.code, message: err.message } });
     if (err instanceof InvoiceError) {
       return reply.status(err.code === "not_found" ? 404 : 400).send({ error: { code: err.code, message: err.message } });
     }
@@ -83,6 +90,29 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     ctx.setupCode = undefined;
     setSessionCookie(req, reply, createSession(ctx.db));
     return { ok: true };
+  });
+
+  // Restore from a downloaded backup instead of setting up from scratch (moving to a new server).
+  const RestoreBody = z.object({ code: z.string().min(1), password: z.string().min(1).max(256), file: z.string().min(1) });
+  app.post("/api/setup/restore", { bodyLimit: 512 * 1024 * 1024 }, async (req) => {
+    const body = RestoreBody.parse(req.body);
+    if (getOwner(ctx.db) || !ctx.setupCode) throw new ApiError(409, "already_set_up", "SudoPay is already set up");
+    if (limiter.blocked(req.ip)) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again later");
+    if (!safeEqual(body.code.trim(), ctx.setupCode)) {
+      limiter.fail(req.ip);
+      throw new ApiError(403, "invalid_setup_code", "Wrong install code. It is printed in the server logs.");
+    }
+    let parts;
+    try {
+      parts = unpackBackup(Buffer.from(body.file, "base64"), body.password);
+    } catch (err) {
+      if (err instanceof BackupError && err.code === "wrong_password") limiter.fail(req.ip);
+      throw err;
+    }
+    stageRestore(ctx.dataDir, ctx.dbFile ?? path.join(ctx.dataDir, "sudopay.db"), parts);
+    ctx.setupCode = undefined;
+    if (ctx.restart) setTimeout(ctx.restart, 300);
+    return { ok: true, restarting: !!ctx.restart };
   });
 
   // ---- owner session --------------------------------------------------------

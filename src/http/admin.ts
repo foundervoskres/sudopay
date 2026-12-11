@@ -20,6 +20,7 @@ import { connectBot, disconnectBot, getTelegram, notify } from "../notify/telegr
 import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
 import { saveAml, type AmlSettings } from "../aml/didit.js";
+import { packBackup } from "../db/archive.js";
 
 /**
  * Admin API (owner session required; registered under /api/admin). Dangerous actions
@@ -240,6 +241,19 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     pendingCheck = null;
     setSetting(db, "backup_key_confirmed", true);
     return { ok: true };
+  });
+
+  // "Download backup": database + receiving seed file, encrypted with a password typed now.
+  app.post("/backup", async (req, reply) => {
+    const b = Reauth.extend({ backup_password: z.string().max(256) }).parse(req.body);
+    await reauth(b);
+    if (b.backup_password.length < 10) throw new ApiError(400, "weak_password", "Backup password: at least 10 characters");
+    const file = packBackup(db, ctx.dataDir, b.backup_password);
+    const day = new Date(now()).toISOString().slice(0, 10);
+    return reply
+      .header("content-type", "application/octet-stream")
+      .header("content-disposition", `attachment; filename="sudopay-backup-${day}.sudopay"`)
+      .send(file);
   });
 
   app.post("/wallet/withdraw-all", async (req) => {
