@@ -21,6 +21,7 @@ import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
 import { saveAml, type AmlSettings } from "../aml/didit.js";
 import { packBackup } from "../db/archive.js";
+import type { ChainGap } from "../chain/watcher.js";
 
 /**
  * Admin API (owner session required; registered under /api/admin). Dangerous actions
@@ -83,6 +84,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
            WHERE p.status = 'confirmed' AND p.seen_at > i.late_until ORDER BY p.created_at DESC LIMIT 50`,
         )
         .all() as { id: string }[]).map((p) => ({ kind: "payment_without_invoice", ...p })),
+      ...(getSetting<ChainGap[]>(db, "chain_gaps") ?? []).map((g, i) => ({ kind: "chain_gap", index: i, ...g })),
     ];
     return {
       testnet: isTestnet(db),
@@ -98,6 +100,15 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
         ) as { n: number }).n,
       ),
     };
+  });
+
+  // «Проверил» on a skipped-period notice.
+  app.delete("/attention/chain-gaps/:index", async (req) => {
+    const i = Number((req.params as { index: string }).index);
+    const gaps = getSetting<ChainGap[]>(db, "chain_gaps") ?? [];
+    gaps.splice(i, 1);
+    setSetting(db, "chain_gaps", gaps);
+    return { ok: true };
   });
 
   // ---- invoices -------------------------------------------------------------------

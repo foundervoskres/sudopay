@@ -9,6 +9,11 @@ export interface Endpoint {
   url: string;
   /** Minimum gap between two requests to this source. */
   minIntervalMs: number;
+  /**
+   * How far back this source keeps logs, seconds. Older ranges come back as an empty list
+   * with no error, so they are never sent to it. Unset: full history.
+   */
+  logDepthSec?: number;
 }
 
 export class RpcError extends Error {
@@ -45,8 +50,12 @@ export class RpcPool {
   }
 
   /** Calls the first healthy source, falling through the list on failure. */
-  async call<T>(method: string, params: unknown[], opts: { exclude?: string } = {}): Promise<{ result: T; source: string }> {
-    const candidates = this.endpoints.filter((e) => e.name !== opts.exclude);
+  async call<T>(
+    method: string,
+    params: unknown[],
+    opts: { exclude?: string; only?: (e: Endpoint) => boolean } = {},
+  ): Promise<{ result: T; source: string }> {
+    const candidates = this.endpoints.filter((e) => e.name !== opts.exclude && (!opts.only || opts.only(e)));
     if (!candidates.length) throw new RpcError("no other source configured", opts.exclude ?? "");
     const now = Date.now();
     // Healthy sources first, in list order; paused ones only as a last resort.

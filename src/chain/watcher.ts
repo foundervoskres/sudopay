@@ -3,7 +3,9 @@ import { unitsToCents } from "../money/decimal.js";
 import { recomputeInvoice } from "../invoices/service.js";
 import { isTestnet, tokenChain, type TokenChain } from "./chains.js";
 import { tronAddressFromEvmBytes, tronToEvmBytes } from "./keys.js";
-import { RpcPool } from "./rpc.js";
+import { RpcPool, type Endpoint } from "./rpc.js";
+import { getSetting, setSetting } from "../db/settings.js";
+import { notify, say } from "../notify/telegram.js";
 import { initialAml } from "../aml/didit.js";
 import { getAddress } from "viem";
 
@@ -96,10 +98,25 @@ export class TokenWatcher {
     let dropped = 0;
     let scannedTo = cursor.block;
 
+    const headTime = Number(head.timestamp) * 1000;
     while (scannedTo < finalized) {
+      // Only sources that still keep logs this old. If none does (the server was off longer
+      // than they keep history), skip ahead and tell the merchant which invoices to check.
+      const age = headTime - cursor.block_time;
+      const keeps = (e: Endpoint) => !e.logDepthSec || e.logDepthSec * 1000 >= age;
+      if (watched.size && !this.pool.endpoints.some(keeps)) {
+        const depth = Math.max(...this.pool.endpoints.map((e) => e.logDepthSec ?? 0));
+        const jump = Math.max(scannedTo + 1, finalized - Math.floor(depth / this.chain.blockTimeSec) + 100);
+        const jumpTime = await this.blockTime(jump);
+        this.recordGap(cursor.block_time, jumpTime, now);
+        this.saveCursor(jump, jumpTime, now);
+        cursor = { block: jump, block_time: jumpTime };
+        scannedTo = jump;
+        continue;
+      }
       const from = scannedTo + 1;
       const to = Math.min(finalized, from + this.chain.logRange - 1);
-      const transfers = watched.size ? await this.transfers(from, to, watched) : [];
+      const transfers = watched.size ? await this.transfers(from, to, watched, keeps) : [];
       for (const t of transfers) await this.recheck(t);
       const toTime = to === finalized ? Number(head.timestamp) * 1000 : await this.blockTime(to);
       const touched = this.db.transaction(() => {
@@ -126,6 +143,7 @@ export class TokenWatcher {
       })();
       this.recompute(touched, now);
       scannedTo = to;
+      cursor = { block: to, block_time: toTime };
     }
 
     // Unfinalized tail: only worth it while someone may be paying right now.
@@ -160,19 +178,23 @@ export class TokenWatcher {
 
   // ---- reading ----------------------------------------------------------------
 
-  async transfers(from: number, to: number, watched: Map<string, string>): Promise<Transfer[]> {
+  async transfers(from: number, to: number, watched: Map<string, string>, only?: (e: Endpoint) => boolean): Promise<Transfer[]> {
     const hexes = [...watched.keys()];
     const out: Transfer[] = [];
     for (let i = 0; i < hexes.length; i += ADDRESS_CHUNK) {
       const chunk = hexes.slice(i, i + ADDRESS_CHUNK).map((h) => `0x${h.slice(2).padStart(64, "0")}`);
-      const logs = await this.rpc<Log[]>("eth_getLogs", [
-        {
-          address: this.chain.token,
-          fromBlock: `0x${from.toString(16)}`,
-          toBlock: `0x${to.toString(16)}`,
-          topics: [TRANSFER_TOPIC, null, chunk],
-        },
-      ]);
+      const { result: logs } = await this.pool.call<Log[]>(
+        "eth_getLogs",
+        [
+          {
+            address: this.chain.token,
+            fromBlock: `0x${from.toString(16)}`,
+            toBlock: `0x${to.toString(16)}`,
+            topics: [TRANSFER_TOPIC, null, chunk],
+          },
+        ],
+        { only },
+      );
       for (const l of logs) {
         const t = this.parse(l, watched);
         if (t) out.push(t);
@@ -247,6 +269,25 @@ export class TokenWatcher {
   }
 
   // ---- storage ----------------------------------------------------------------
+
+  /** A period no source could read: shown in «Внимание» with the invoices to check by hand. */
+  private recordGap(fromTime: number, toTime: number, now: number): void {
+    const invoices = (this.db
+      .prepare(
+        `SELECT DISTINCT i.id FROM invoices i JOIN invoice_addresses a ON a.invoice_id = i.id
+         WHERE a.network = ? AND a.created_at <= ? AND i.late_until >= ?`,
+      )
+      .all(this.chain.network, toTime, fromTime) as { id: string }[]).map((r) => r.id);
+    const gaps = getSetting<ChainGap[]>(this.db, "chain_gaps") ?? [];
+    gaps.push({ network: this.chain.network, from: fromTime, to: toTime, invoices, at: now });
+    setSetting(this.db, "chain_gaps", gaps);
+    const hours = Math.round((toTime - fromTime) / 3_600_000);
+    this.log(`${this.chain.network}: no source keeps logs that old, skipped ${hours} h; check ${invoices.length} invoice(s) by hand`);
+    notify(this.db, "attention", say(this.db, {
+      en: `${this.chain.network}: ${hours} h could not be read (the server was off too long). Check ${invoices.length} invoice(s) in the admin.`,
+      ru: `${this.chain.network}: ${hours} ч не удалось прочитать (сервер был выключен слишком долго). Проверьте счета в админке: ${invoices.length}.`,
+    }));
+  }
 
   private cursor(): { block: number; block_time: number } | undefined {
     return this.db
@@ -372,12 +413,22 @@ export class TokenWatcher {
 export function observedUntilFor(db: DB, invoiceId: string, now: number): number {
   const row = db
     .prepare(
-      `SELECT MIN(c.block_time) AS t, COUNT(a.network) AS n FROM invoice_addresses a
+      `SELECT MIN(c.block_time) AS t, COUNT(c.block_time) AS seen, COUNT(a.network) AS n FROM invoice_addresses a
        LEFT JOIN chain_cursors c ON c.network = a.network AND c.mode = ?
        WHERE a.invoice_id = ?`,
     )
-    .get(isTestnet(db) ? "testnet" : "mainnet", invoiceId) as { t: number | null; n: number };
+    .get(isTestnet(db) ? "testnet" : "mainnet", invoiceId) as { t: number | null; seen: number; n: number };
   if (row.n === 0) return now;
+  // A network not read yet holds the whole invoice: nothing is known about it.
+  if (row.seen < row.n) return 0;
   return row.t ?? 0;
+}
+
+export interface ChainGap {
+  network: string;
+  from: number;
+  to: number;
+  invoices: string[];
+  at: number;
 }
 

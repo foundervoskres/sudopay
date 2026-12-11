@@ -44,7 +44,8 @@ const MAINNET: Record<TokenChain["network"], TokenChain> = {
     token: "0x55d398326f99059ff775485246999027b3197955",
     decimals: 18,
     endpoints: [
-      { name: "publicnode", url: "https://bsc-rpc.publicnode.com", minIntervalMs: 100 },
+      // Keeps logs ~24-30 h (measured 2026-12-11); 20 h leaves a margin.
+      { name: "publicnode", url: "https://bsc-rpc.publicnode.com", minIntervalMs: 100, logDepthSec: 20 * 3600 },
       { name: "nownodes", url: "https://public-bsc.nownodes.io", minIntervalMs: 500 },
     ],
     logRange: 2_000,
