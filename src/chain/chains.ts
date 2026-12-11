@@ -46,9 +46,10 @@ const MAINNET: Record<TokenChain["network"], TokenChain> = {
     endpoints: [
       // Keeps logs ~24-30 h (measured 2026-12-11); 20 h leaves a margin.
       { name: "publicnode", url: "https://bsc-rpc.publicnode.com", minIntervalMs: 100, logDepthSec: 20 * 3600 },
-      { name: "nownodes", url: "https://public-bsc.nownodes.io", minIntervalMs: 500 },
+      // Full log history without a key (measured 180+ days); caps eth_getLogs at 1000 blocks.
+      { name: "sentio", url: "https://bsc.rpc.sentio.xyz", minIntervalMs: 1_500 },
     ],
-    logRange: 2_000,
+    logRange: 1_000, // sentio's cap
     blockTimeSec: 0.45,
     explorerTx: "https://bscscan.com/tx/",
   },
