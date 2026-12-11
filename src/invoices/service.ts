@@ -246,7 +246,8 @@ function setStatus(
 /** The address whose total the customer owes: the network of the first payment, else the first address issued. */
 function dueAddress(addresses: AddressRow[], payments: PaymentRow[]): AddressRow | undefined {
   const first = payments.filter((p) => p.status !== "dropped").sort((a, b) => a.seen_at - b.seen_at)[0];
-  return first ? addresses.find((a) => a.network === first.network) : addresses[0];
+  // Nothing paid yet: the network the customer picked last (addresses are ordered by issue time).
+  return first ? addresses.find((a) => a.network === first.network) : addresses.at(-1);
 }
 
 function notifyStatus(db: DB, inv: InvoiceRow, r: { status: InvoiceStatus; receivedCents: number; late: boolean }): void {

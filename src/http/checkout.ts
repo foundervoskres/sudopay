@@ -71,6 +71,8 @@ function publicView(db: DB, id: string) {
     description: api.description,
     expires_at: api.expires_at,
     late_until: new Date(inv.late_until).toISOString(),
+    created_at: new Date(inv.created_at).toISOString(),
+    paid_at: inv.paid_at ? new Date(inv.paid_at).toISOString() : null,
     success_url: api.success_url,
     cancel_url: api.cancel_url,
     networks: api.networks.map((n) => ({

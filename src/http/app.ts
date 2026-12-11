@@ -80,7 +80,11 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
       "connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     app.get("/pay/:id", (_req, reply) =>
-      reply.header("cache-control", "no-store").header("content-security-policy", csp).header("referrer-policy", "no-referrer").sendFile("index.html"),
+      reply
+        .header("cache-control", "no-store")
+        .header("content-security-policy", csp)
+        .header("referrer-policy", "no-referrer")
+        .sendFile("index.html", { cacheControl: false }),
     );
   }
 
