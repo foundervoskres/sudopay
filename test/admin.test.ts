@@ -117,6 +117,10 @@ describe("admin", () => {
     const ok = (await call("PUT", "/wallet/xpub", { network: "btc", xpub: zpub, password: PASSWORD })).json();
     expect(ok.first_addresses[0]).toBe("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
     expect((await call("PUT", "/networks", { enabled: ["usdt_trc20", "btc"] })).statusCode).toBe(200);
+    // BTC needs no collection address: the checklist item is about USDT only.
+    expect((await call("GET", "/overview")).json().checklist.collect_addresses).toBe(false);
+    await call("PUT", "/wallet/collect", { network: "usdt_trc20", address: "TW9NatR1VLiQaZJHFh2JG8E9RjexWRrxRp", password: PASSWORD });
+    expect((await call("GET", "/overview")).json().checklist.collect_addresses).toBe(true);
     db.prepare("INSERT INTO rates (asset, usd, sources, updated_at) VALUES ('BTC', '100000', '{}', ?)").run(Date.now());
     const pick = async () => {
       const inv = (await call("POST", "/invoices", { amount: "50.00", networks: ["btc"] })).json();
@@ -126,5 +130,54 @@ describe("admin", () => {
     const b = await pick();
     expect(a.addresses[0]).toMatchObject({ address: "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", amount_due: "0.0005" });
     expect(b.addresses[0].address).toBe("bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g");
+  });
+
+  it("admin invoice: order number, time to pay, bad amount; list by several statuses", async () => {
+    const inv = (await call("POST", "/invoices", { amount: "49", description: "Starter", order_id: "1042", expires_in: 3600 })).json();
+    expect(inv).toMatchObject({ amount: "49.00", order_id: "1042", description: "Starter" });
+    expect(Date.parse(inv.expires_at) - Date.parse(inv.created_at)).toBe(3_600_000);
+    const bad = await call("POST", "/invoices", { amount: "abc" });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error.code).toBe("invalid_amount");
+    db.prepare("UPDATE invoices SET status = 'underpaid' WHERE id = ?").run(inv.id);
+    const other = (await call("POST", "/invoices", { amount: "10" })).json();
+    db.prepare("UPDATE invoices SET status = 'review' WHERE id = ?").run(other.id);
+    await call("POST", "/invoices", { amount: "11" });
+    const list = (await call("GET", "/invoices?status=underpaid,review")).json();
+    expect(list.data.map((i: { id: string }) => i.id).sort()).toEqual([inv.id, other.id].sort());
+  });
+
+  it("networks: token contracts, explorers and gas addresses for the current mode", async () => {
+    const main = (await call("GET", "/networks")).json();
+    expect(main.tokens).toEqual({ usdt_trc20: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", usdt_bep20: "0x55d398326f99059fF775485246999027B3197955" });
+    expect(main.explorer_tx.usdt_bep20).toBe("https://bscscan.com/tx/");
+    expect(main.gas.tron).toMatch(/^T/);
+    expect(main.gas.evm).toMatch(/^0x/);
+    await call("PUT", "/networks", { testnet: true });
+    const test = (await call("GET", "/networks")).json();
+    expect(test.tokens.usdt_trc20).toBe("TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf");
+    expect(test.explorer_tx.btc).toBe("https://mempool.space/testnet4/tx/");
+  });
+
+  it("does not turn AML or energy rental on without keys", async () => {
+    expect((await call("PUT", "/aml", { enabled: true })).json().error.code).toBe("api_key_required");
+    expect((await call("GET", "/aml")).json().enabled).toBe(false);
+    expect((await call("PUT", "/aml", { enabled: true, api_key: "dk_test" })).json()).toMatchObject({ enabled: true, has_key: true });
+    expect((await call("PUT", "/energy", { enabled: true, api_key: "k" })).json().error.code).toBe("api_key_required");
+    expect((await call("GET", "/energy")).json().enabled).toBe(false);
+  });
+
+  it("serves the web app for the admin pages with the strict CSP", async () => {
+    const webDir = fs.mkdtempSync(path.join(os.tmpdir(), "sudopay-web-"));
+    fs.writeFileSync(path.join(webDir, "index.html"), "<!doctype html><div id=root></div>");
+    const web = await buildApp({ db, keyring: new Keyring(WORDS), dataDir: webDir, publicUrl: "https://pay.example.com", webDir });
+    for (const url of ["/", "/login", "/setup", "/admin", "/admin/invoices/inv_1", "/admin/settings/wallet", "/pay/inv_1"]) {
+      const res = await web.inject({ method: "GET", url });
+      expect(res.statusCode, url).toBe(200);
+      expect(res.headers["content-security-policy"]).toContain("default-src 'self'");
+      expect(res.headers["cache-control"]).toBe("no-store");
+    }
+    expect((await web.inject({ method: "GET", url: "/nope" })).statusCode).toBe(404);
+    await web.close();
   });
 });

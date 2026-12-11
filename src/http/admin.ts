@@ -7,8 +7,8 @@ import type { DB } from "../db/index.js";
 import { getSetting, setSetting } from "../db/settings.js";
 import { checkReauth, getOwner, setPassword, setTotpSecret, validatePassword } from "../auth/owner.js";
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "../auth/totp.js";
-import { isTronAddress, seedPath, type Keyring } from "../chain/keys.js";
-import { isTestnet, TOKEN_NETWORKS } from "../chain/chains.js";
+import { isTronAddress, seedPath, tronAddressFromEvmBytes, type Keyring } from "../chain/keys.js";
+import { isTestnet, tokenChain, TOKEN_NETWORKS } from "../chain/chains.js";
 import { formatCents, fromUnits, parseUsdCents } from "../money/decimal.js";
 import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
 import { getRules, saveRules, sweepThresholdCents, type Rules } from "../invoices/rules.js";
@@ -24,7 +24,7 @@ import { packBackup } from "../db/archive.js";
 import { getXpubText, setXpub } from "../chain/merchant-xpub.js";
 import { XpubError } from "../chain/xpub.js";
 import { utxoChain } from "../chain/utxo-sources.js";
-import { CatFee, getEnergy, saveEnergy, type EnergySettings } from "../sweep/energy.js";
+import { ENERGY_PROVIDERS, energyProvider, getEnergy, providerAvailable, providerOf, saveEnergy, type EnergySettings } from "../sweep/energy.js";
 import type { ChainGap } from "../chain/watcher.js";
 
 /**
@@ -69,7 +69,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       two_fa: !!getOwner(db)?.totpSecret,
       domain: ctx.publicUrl.startsWith("https://"),
       shop: !!getSetting<{ name?: string }>(db, "shop")?.name,
-      collect_addresses: rules.enabledNetworks.filter((n) => familyOk(n)).every((n) => !!getCollectAddress(db, n)),
+      collect_addresses: rules.enabledNetworks.filter((n) => (TOKEN_NETWORKS as NetworkId[]).includes(n)).every((n) => !!getCollectAddress(db, n)),
     };
     const attention = [
       ...(db
@@ -129,8 +129,26 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
 
   /** "Create invoice" in the admin: the main scenario for merchants without an integration. */
   app.post("/invoices", async (req) => {
-    const b = z.object({ amount: z.string(), description: z.string().max(500).optional() }).parse(req.body);
-    const inv = createInvoice(db, { amountCents: parseUsdCents(b.amount), description: b.description }, now());
+    const b = z
+      .object({
+        amount: z.string(),
+        description: z.string().trim().max(500).optional(),
+        order_id: z.string().trim().max(128).optional(),
+        /** Time to pay, seconds; the rules' timer when absent. */
+        expires_in: z.number().int().min(300).max(7 * 24 * 3600).optional(),
+      })
+      .parse(req.body);
+    let amountCents: number;
+    try {
+      amountCents = parseUsdCents(b.amount);
+    } catch (err) {
+      throw new ApiError(400, "invalid_amount", (err as Error).message);
+    }
+    const inv = createInvoice(
+      db,
+      { amountCents, description: b.description || undefined, orderId: b.order_id || undefined, expiresInSec: b.expires_in },
+      now(),
+    );
     return invoiceToApi(db, inv.id, ctx.publicUrl);
   });
 
@@ -187,12 +205,29 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
 
   // ---- networks -------------------------------------------------------------------
 
-  app.get("/networks", async () => ({
-    testnet: isTestnet(db),
-    enabled: getRules(db).enabledNetworks,
-    available: NETWORK_IDS.map((id) => ({ id, title: NETWORKS[id].title, released: familyOk(id), ready: networkReady(id) })),
-    rates: listRates(db),
-  }));
+  app.get("/networks", async () => {
+    const testnet = isTestnet(db);
+    const tokens = Object.fromEntries(
+      TOKEN_NETWORKS.map((n) => {
+        const hex = tokenChain(db, n).token;
+        const bytes = Uint8Array.from(Buffer.from(hex.replace(/^0x/, ""), "hex"));
+        return [n, n === "usdt_trc20" ? tronAddressFromEvmBytes(bytes) : getAddress(hex)];
+      }),
+    );
+    const explorer = (n: NetworkId) =>
+      n === "btc" || n === "ltc" ? (utxoChain(n, testnet)?.explorerTx ?? null) : tokenChain(db, n).explorerTx;
+    return {
+      testnet,
+      enabled: getRules(db).enabledNetworks,
+      available: NETWORK_IDS.map((id) => ({ id, title: NETWORKS[id].title, released: familyOk(id), ready: networkReady(id) })),
+      rates: listRates(db),
+      /** USDT contract per network in the current mode (testnet ones can be overridden by env). */
+      tokens,
+      /** Explorer prefix for a transaction hash, per network in the current mode. */
+      explorer_tx: Object.fromEntries(NETWORK_IDS.map((n) => [n, explorer(n)])),
+      gas: { tron: ctx.keyring.gas("tron").address, evm: ctx.keyring.gas("evm").address },
+    };
+  });
 
   app.put("/networks", async (req) => {
     const b = z.object({ enabled: z.array(Network).min(1).optional(), testnet: z.boolean().optional() }).strict().parse(req.body);
@@ -373,42 +408,57 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       .object({ enabled: z.boolean().optional(), api_key: z.string().trim().max(200).optional(), threshold: z.number().int().min(1).max(100).optional() })
       .strict()
       .parse(req.body);
+    const cur = getSetting<AmlSettings>(db, "aml");
+    const willEnable = b.enabled ?? !!cur?.enabled;
+    if (willEnable && !(b.api_key ?? cur?.apiKey)) throw new ApiError(400, "api_key_required", "Paste your Didit API key first");
     const next = saveAml(db, {
       ...(b.enabled !== undefined ? { enabled: b.enabled } : {}),
       ...(b.api_key !== undefined ? { apiKey: b.api_key } : {}),
       ...(b.threshold !== undefined ? { threshold: b.threshold } : {}),
     });
-    if (next.enabled && !next.apiKey) throw new ApiError(400, "api_key_required", "Paste your Didit API key first");
     return { enabled: next.enabled, has_key: !!next.apiKey, threshold: next.threshold };
   });
 
-  // ---- TRON energy rental (CatFee) ----------------------------------------------------
+  // ---- TRON energy rental (CatFee or TronPool) ----------------------------------------------------
 
   app.get("/energy", async () => {
     const s = getSetting<EnergySettings>(db, "energy_rental");
     let balance: string | null = null;
     const on = getEnergy(db);
-    if (on) balance = await new CatFee(db, on).balanceSun().then((b) => fromUnits(b, 6), () => null);
-    return { enabled: !!s?.enabled, has_key: !!(s?.apiKey && s?.apiSecret), max_trx: s?.maxTrx ?? "5", balance_trx: balance };
+    if (on) balance = await energyProvider(db, on).balanceSun().then((b) => fromUnits(b, 6), () => null);
+    return {
+      provider: s ? providerOf(s) : "catfee",
+      providers: ENERGY_PROVIDERS.map((id) => ({ id, available: providerAvailable(db, id) })),
+      enabled: !!s?.enabled, has_key: !!(s?.apiKey && s?.apiSecret), max_trx: s?.maxTrx ?? "5", balance_trx: balance };
   });
   app.put("/energy", async (req) => {
     const b = z
       .object({
         enabled: z.boolean().optional(),
+        provider: z.enum(ENERGY_PROVIDERS as ["catfee", "tronpool"]).optional(),
         api_key: z.string().trim().max(200).optional(),
         api_secret: z.string().trim().max(200).optional(),
         max_trx: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
       })
       .strict()
       .parse(req.body);
+    const cur = getSetting<EnergySettings>(db, "energy_rental");
+    const willEnable = b.enabled ?? !!cur?.enabled;
+    if (willEnable && !((b.api_key ?? cur?.apiKey) && (b.api_secret ?? cur?.apiSecret))) {
+      throw new ApiError(400, "api_key_required", "Paste the rental service's API key and secret first");
+    }
+    const provider = b.provider ?? (cur ? providerOf(cur) : "catfee");
+    if (willEnable && !providerAvailable(db, provider)) {
+      throw new ApiError(400, "provider_mainnet_only", "TronPool works on mainnet only; use CatFee on testnet");
+    }
     const next = saveEnergy(db, {
       ...(b.enabled !== undefined ? { enabled: b.enabled } : {}),
+      ...(b.provider !== undefined ? { provider: b.provider } : {}),
       ...(b.api_key !== undefined ? { apiKey: b.api_key } : {}),
       ...(b.api_secret !== undefined ? { apiSecret: b.api_secret } : {}),
       ...(b.max_trx !== undefined ? { maxTrx: b.max_trx } : {}),
     });
-    if (next.enabled && !(next.apiKey && next.apiSecret)) throw new ApiError(400, "api_key_required", "Paste your CatFee API key and secret first");
-    return { enabled: next.enabled, has_key: !!(next.apiKey && next.apiSecret), max_trx: next.maxTrx };
+    return { provider: providerOf(next), enabled: next.enabled, has_key: !!(next.apiKey && next.apiSecret), max_trx: next.maxTrx };
   });
 
   // ---- telegram -------------------------------------------------------------------

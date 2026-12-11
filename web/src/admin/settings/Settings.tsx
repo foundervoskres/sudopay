@@ -1,0 +1,66 @@
+import { useEffect } from "react";
+import { Link, type Loc } from "../router";
+import { Page } from "../Shell";
+import { useT } from "../ui";
+import { ShopSettings } from "./Shop";
+import { WalletSettings } from "./Wallet";
+import { NetworksSettings } from "./Networks";
+import { RulesSettings } from "./Rules";
+import { TelegramSettings } from "./Telegram";
+import { ApiSettings } from "./Api";
+import { AccessSettings } from "./Access";
+
+const SECTIONS = ["shop", "wallet", "networks", "rules", "telegram", "api", "access"] as const;
+type Section = (typeof SECTIONS)[number];
+
+export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
+  const t = useT();
+  const cur: Section = (SECTIONS as readonly string[]).includes(section) ? (section as Section) : "shop";
+  const label: Record<Section, string> = {
+    shop: t.settings.shop,
+    wallet: t.settings.wallet,
+    networks: t.settings.networks,
+    rules: t.settings.rules,
+    telegram: t.settings.telegram,
+    api: t.settings.api,
+    access: t.settings.access,
+  };
+
+  // "#backup", "#twofa", "#testnet": scroll to that block once it is on the page.
+  useEffect(() => {
+    if (!loc.hash) return;
+    let tries = 0;
+    const id = setInterval(() => {
+      const el = document.getElementById(loc.hash);
+      if (el || ++tries > 50) {
+        clearInterval(id);
+        el?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 100);
+    return () => clearInterval(id);
+  }, [loc.hash, cur]);
+
+  return (
+    <Page title={t.nav.settings}>
+      <div className="a-settings">
+        <nav className="a-subnav" aria-label={t.nav.settings}>
+          {SECTIONS.map((s) => (
+            <Link key={s} to={`/admin/settings/${s}`} className={`a-subnav-item${s === cur ? " is-active" : ""}`} aria-current={s === cur ? "page" : undefined}>
+              {label[s]}
+            </Link>
+          ))}
+        </nav>
+        <div className="a-settings-body">
+          <h2 className="a-h2 a-settings-title">{label[cur]}</h2>
+          {cur === "shop" && <ShopSettings />}
+          {cur === "wallet" && <WalletSettings />}
+          {cur === "networks" && <NetworksSettings />}
+          {cur === "rules" && <RulesSettings />}
+          {cur === "telegram" && <TelegramSettings />}
+          {cur === "api" && <ApiSettings />}
+          {cur === "access" && <AccessSettings />}
+        </div>
+      </div>
+    </Page>
+  );
+}

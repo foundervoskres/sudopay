@@ -1,0 +1,213 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { api, type Attention, type Checklist } from "../api";
+import { usd } from "../fmt";
+import { Link } from "../router";
+import { Page } from "../Shell";
+import { useSession } from "../session";
+import { Card, Cmd, Empty, Loading, useLoad, useT } from "../ui";
+import { IcCheck } from "../icons";
+import { AttentionDecision, GapNotice, InvoiceDecision } from "./Decisions";
+import { InvoiceTable } from "./InvoiceTable";
+
+export function OverviewPage() {
+  const t = useT();
+  const s = useSession();
+  const o = s.overview;
+  const decisions = useLoad(() => api.invoices({ status: "underpaid,review", limit: 20 }), []);
+  const recent = useLoad(() => api.invoices({ limit: 8 }), []);
+
+  // A new invoice from the header shows up here right away.
+  useEffect(() => {
+    const on = () => void recent.reload();
+    window.addEventListener("sudopay:invoices-changed", on);
+    return () => window.removeEventListener("sudopay:invoices-changed", on);
+  }, [recent]);
+
+  if (!o) {
+    return (
+      <Page title={t.nav.overview}>
+        <Loading />
+      </Page>
+    );
+  }
+
+  const other = o.attention.filter((a) => a.kind === "payment_without_invoice" || a.kind === "sweep_review");
+  const gaps = o.attention.filter((a): a is Extract<Attention, { kind: "chain_gap" }> => a.kind === "chain_gap");
+  const invoiceDecisions = decisions.data?.data ?? [];
+  const decisionCount = invoiceDecisions.length + other.length;
+  const reloadAll = () => {
+    s.refresh();
+    void decisions.reload();
+    void recent.reload();
+  };
+  const checklistDone = Object.values(o.checklist).every(Boolean);
+  const noInvoices = recent.data !== null && recent.data.data.length === 0;
+
+  return (
+    <Page title={t.nav.overview}>
+      <div className={checklistDone ? "a-col" : "a-grid-overview"}>
+        <div className="a-col">
+          {decisionCount > 0 && (
+            <Card
+              title={t.ov.decisions(decisionCount)}
+              aside={
+                <Link to="/admin/invoices?tab=decide" className="a-link">
+                  {t.ov.allInInvoices}
+                </Link>
+              }
+            >
+              {invoiceDecisions.map((inv) => (
+                <InvoiceDecision key={inv.id} inv={inv} onDone={reloadAll} />
+              ))}
+              {other.map((a) => (
+                <AttentionDecision key={`${a.kind}:${"id" in a ? a.id : ""}`} item={a} />
+              ))}
+            </Card>
+          )}
+
+          {gaps.length > 0 && (
+            <Card
+              title={t.ov.attention}
+              aside={
+                <Link to="/admin/health" className="a-link">
+                  {t.nav.health}
+                </Link>
+              }
+            >
+              {gaps.map((g) => (
+                <GapNotice key={`${g.index}:${g.at}`} item={g} onDone={reloadAll} />
+              ))}
+            </Card>
+          )}
+
+          <div className="a-stats">
+            <Stat label={t.ov.volumeToday} value={usd(o.volume_today)} />
+            <Stat label={t.ov.paidToday} value={String(o.counts.paid_today)} />
+            <Stat label={t.ov.open} value={String(o.counts.open)} />
+          </div>
+
+        </div>
+
+        {!checklistDone && (
+          <div className="a-col">
+            <SetupChecklist checklist={o.checklist} />
+          </div>
+        )}
+      </div>
+
+        {noInvoices ? (
+          <Card>
+            <Empty title={t.ov.emptyTitle} text={t.ov.emptyText}>
+              <div className="a-row a-center-row">
+                <button type="button" className="a-btn primary" onClick={s.createInvoice}>
+                  {t.createInvoice}
+                </button>
+                <Link to="/admin/settings/api" className="a-link">
+                  {t.ov.howApi}
+                </Link>
+              </div>
+            </Empty>
+          </Card>
+        ) : (
+          <Card
+            className="is-flush"
+            title={t.ov.recent}
+            aside={
+              <Link to="/admin/invoices" className="a-link">
+                {t.ov.allInvoices}
+              </Link>
+            }
+          >
+            {recent.data ? <InvoiceTable rows={recent.data.data} /> : <Loading />}
+          </Card>
+        )}
+    </Page>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="a-card a-stat">
+      <span className="a-lbl">{label}</span>
+      <span className="a-big">{value}</span>
+    </div>
+  );
+}
+
+function SetupChecklist({ checklist }: { checklist: Checklist }) {
+  const t = useT();
+  const [domainOpen, setDomainOpen] = useState(() => window.location.hash === "#domain");
+  useEffect(() => {
+    const on = () => window.location.hash === "#domain" && setDomainOpen(true);
+    window.addEventListener("sudopay:navigate", on);
+    return () => window.removeEventListener("sudopay:navigate", on);
+  }, []);
+  const items: { key: string; done: boolean; title: string; sub: string; action?: ReactNode; extra?: ReactNode }[] = [
+    { key: "telegram", done: checklist.telegram, title: t.ck.telegram, sub: checklist.telegram ? t.ck.telegramDone : t.ck.telegramSub, action: <Link to="/admin/settings/telegram" className="a-btn sm">{t.ck.connect}</Link> },
+    { key: "backup", done: checklist.backup_key, title: t.ck.backup, sub: checklist.backup_key ? t.ck.backupDone : t.ck.backupSub, action: <Link to="/admin/settings/wallet#backup" className="a-btn sm">{t.ck.write}</Link> },
+    { key: "2fa", done: checklist.two_fa, title: t.ck.twoFa, sub: checklist.two_fa ? t.ck.twoFaDone : t.ck.twoFaSub, action: <Link to="/admin/settings/access#twofa" className="a-btn sm">{t.ck.enable}</Link> },
+    {
+      key: "domain",
+      done: checklist.domain,
+      title: t.ck.domain,
+      sub: checklist.domain ? window.location.host : t.ck.domainSub(window.location.origin),
+      action: (
+        <button type="button" className="a-btn sm" onClick={() => setDomainOpen(!domainOpen)} aria-expanded={domainOpen}>
+          {t.ck.howTo}
+        </button>
+      ),
+      extra: domainOpen && !checklist.domain ? <DomainSteps /> : null,
+    },
+    { key: "wallet", done: checklist.collect_addresses, title: t.ck.wallet, sub: checklist.collect_addresses ? t.ck.walletDone : t.ck.walletSub, action: <Link to="/admin/settings/wallet" className="a-btn sm">{t.ck.fill}</Link> },
+    { key: "shop", done: checklist.shop, title: t.ck.shop, sub: t.ck.shopSub, action: <Link to="/admin/settings/shop" className="a-btn sm">{t.ck.fill}</Link> },
+    { key: "rules", done: true, title: t.ck.rules, sub: t.ck.rulesSub },
+  ];
+  const done = items.filter((i) => i.done).length;
+  if (done === items.length) return null;
+  return (
+    <Card title={t.ck.title(done, items.length)} aside={<span className="a-hint">{t.ck.disappears}</span>} id="domain">
+      <div className="a-checklist">
+        {items.map((i) => (
+          <div key={i.key} className="a-chk">
+            <div className="a-chk-row">
+              <span className={`a-chk-mark${i.done ? " is-done" : ""}`} aria-label={i.done ? t.ck.doneLabel : t.ck.todoLabel}>
+                {i.done && <IcCheck />}
+              </span>
+              <span className="a-chk-text">
+                <span className="a-strong">{i.title}</span>
+                <span className="a-sub">{i.sub}</span>
+              </span>
+              {!i.done && i.action}
+            </div>
+            {i.extra}
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/** Domain: an A record and the install command with that domain (it is set by reinstalling). */
+function DomainSteps() {
+  const t = useT();
+  const [domain, setDomain] = useState("");
+  const d = domain.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "") || "pay.example.com";
+  const ip = /^\d+\.\d+\.\d+\.\d+$/.test(window.location.hostname) ? window.location.hostname : t.ck.serverIp;
+  return (
+    <div className="a-inset a-stack a-domain">
+      <label className="a-field">
+        <span className="a-label">{t.ck.yourDomain}</span>
+        <input className="a-input a-mono" placeholder="pay.example.com" value={domain} onChange={(e) => setDomain(e.target.value)} />
+        <span className="a-hint">{t.ck.domainHint}</span>
+      </label>
+      <p className="a-text">
+        {t.ck.step1}{" "}
+        <span className="a-mono">
+          {d} → {ip}
+        </span>
+      </p>
+      <p className="a-text">{t.ck.step2}</p>
+      <Cmd cmd={`curl -fsSL https://raw.githubusercontent.com/foundervoskres/sudopay/main/install.sh | sh -s -- --domain ${d}`} />
+    </div>
+  );
+}

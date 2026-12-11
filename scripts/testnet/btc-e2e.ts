@@ -3,6 +3,7 @@
  * payment signed here -> seen (mempool) -> 2 confirmations + paid.
  *   npx tsx scripts/testnet/btc-e2e.ts address     # payer address to fund from a faucet
  *   npx tsx scripts/testnet/btc-e2e.ts 1.00        # pay a $1.00 invoice
+ *   npx tsx scripts/testnet/btc-e2e.ts inv_…       # keep watching an invoice paid earlier
  * Payer: m/84'/1'/0'/0/0 of the data-testnet seed. Merchant: m/84'/1'/1' (its tpub).
  */
 import path from "node:path";
@@ -38,23 +39,29 @@ if (process.argv[2] === "address") {
   process.exit(0);
 }
 
-const usd = Number(process.argv[2] ?? "1");
 const { db, keyring } = setup();
-saveRules(db, { enabledNetworks: ["usdt_trc20", "usdt_bep20", "btc"] });
-setXpub(db, "btc", root.derive("m/84'/1'/1'").publicExtendedKey, "p2wpkh");
-await refreshRates(db, { log });
+let inv: { id: string };
+if (process.argv[2]?.startsWith("inv_")) {
+  inv = { id: process.argv[2] }; // testnet4 can go hours without a non-empty block
+  log(`watching ${inv.id}`);
+} else {
+  const usd = Number(process.argv[2] ?? "1");
+  saveRules(db, { enabledNetworks: ["usdt_trc20", "usdt_bep20", "btc"] });
+  setXpub(db, "btc", root.derive("m/84'/1'/1'").publicExtendedKey, "p2wpkh");
+  await refreshRates(db, { log });
 
-const inv = createInvoice(db, { amountCents: Math.round(usd * 100), networks: ["btc"] });
-issueAddress(db, keyring, inv.id, "btc");
-const due = db.prepare("SELECT address, amount_due FROM invoice_addresses WHERE invoice_id = ?").get(inv.id) as { address: string; amount_due: string };
-log(`invoice ${inv.id}: pay ${due.amount_due} sat to ${due.address}`);
+  inv = createInvoice(db, { amountCents: Math.round(usd * 100), networks: ["btc"] });
+  issueAddress(db, keyring, inv.id, "btc");
+  const due = db.prepare("SELECT address, amount_due FROM invoice_addresses WHERE invoice_id = ?").get(inv.id) as { address: string; amount_due: string };
+  log(`invoice ${inv.id}: pay ${due.amount_due} sat to ${due.address}`);
 
-const txid = await pay(due.address, BigInt(due.amount_due));
-log(`paid: https://mempool.space/testnet4/tx/${txid}`);
+  const txid = await pay(due.address, BigInt(due.amount_due));
+  log(`paid: https://mempool.space/testnet4/tx/${txid}`);
+}
 
 const watcher = new UtxoWatcher(db, "btc", log);
 let last = "";
-for (let i = 0; i < 240; i++) {
+for (let i = 0; i < 1440; i++) {
   markCheckoutOpen(inv.id); // the customer keeps the checkout open
   await watcher.tick();
   const st = getInvoiceRow(db, inv.id)!.status;
@@ -66,7 +73,7 @@ for (let i = 0; i < 240; i++) {
   }
   await sleep(30_000);
 }
-throw new Error("not paid within 2 hours");
+throw new Error("not paid within 12 hours");
 
 /** P2WPKH payment from the payer's outputs (BIP143 signatures), change back to the payer. */
 async function pay(to: string, sats: bigint): Promise<string> {

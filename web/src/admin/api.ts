@@ -1,0 +1,304 @@
+// Owner API (src/http/app.ts, src/http/admin.ts). Session cookie; JSON in and out.
+
+export type NetworkId = "usdt_trc20" | "usdt_bep20" | "btc" | "ltc";
+export type InvoiceStatus = "new" | "pending" | "detected" | "paid" | "underpaid" | "expired" | "review" | "refunded" | "cancelled";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Fired when the session is gone; the root sends the owner to /login. */
+export const UNAUTHORIZED_EVENT = "sudopay:unauthorized";
+
+async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: { accept: "application/json", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "offline", "No connection to the server");
+  }
+  const data = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
+  if (!res.ok) {
+    const err = data?.error ?? { code: `http_${res.status}`, message: res.statusText };
+    if (res.status === 401 && err.code === "unauthorized") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    throw new ApiError(res.status, err.code, err.message);
+  }
+  return data as T;
+}
+
+const get = <T>(url: string) => call<T>("GET", url);
+const post = <T>(url: string, body: unknown = {}) => call<T>("POST", url, body);
+const put = <T>(url: string, body: unknown) => call<T>("PUT", url, body);
+const del = <T>(url: string) => call<T>("DELETE", url);
+
+/** Dangerous actions: the 2FA code when 2FA is on, the password otherwise. */
+export interface Reauth {
+  password?: string;
+  code?: string;
+}
+
+// ---- types ----------------------------------------------------------------------
+
+export interface Checklist {
+  telegram: boolean;
+  backup_key: boolean;
+  two_fa: boolean;
+  domain: boolean;
+  shop: boolean;
+  collect_addresses: boolean;
+}
+
+export type Attention =
+  | { kind: "sweep_review"; id: string; network: NetworkId; address: string; error: string | null }
+  | { kind: "invoice_review" | "invoice_underpaid"; id: string }
+  | { kind: "payment_without_invoice"; id: string; network: NetworkId; address: string; amount: string; tx_hash: string }
+  | { kind: "chain_gap"; index: number; network: string; from: number; to: number; invoices: string[]; at: number };
+
+export interface Overview {
+  testnet: boolean;
+  checklist: Checklist;
+  attention: Attention[];
+  counts: { paid_today: number; open: number };
+  volume_today: string;
+}
+
+export interface InvoiceAddress {
+  network: NetworkId;
+  address: string;
+  rate: string | null;
+  network_fee: string;
+  total: string;
+  amount_due: string;
+}
+
+export interface InvoicePayment {
+  payment_id: string;
+  network: NetworkId;
+  tx_hash: string;
+  amount: string;
+  value_usd: string;
+  status: "detected" | "confirmed" | "dropped";
+  confirmations: number;
+  seen_at: string;
+}
+
+export interface Invoice {
+  id: string;
+  status: InvoiceStatus;
+  amount: string;
+  currency: string;
+  received: string;
+  overpaid_amount: string;
+  late: boolean;
+  order_id: string | null;
+  description: string | null;
+  metadata: Record<string, unknown> | null;
+  networks: NetworkId[];
+  checkout_url: string;
+  success_url: string | null;
+  cancel_url: string | null;
+  created_at: string;
+  expires_at: string;
+  paid_at: string | null;
+  addresses: InvoiceAddress[];
+  payments: InvoicePayment[];
+}
+
+export interface Rules {
+  enabledNetworks: NetworkId[];
+  timerMinutes: number;
+  lateWindowHours: number;
+  underpayTolerance: { percent: number; maxCents: number };
+  minAmountCents: Record<NetworkId, number>;
+  clientPaysNetworkFee: boolean;
+  networkFeeOverride: Partial<Record<NetworkId, string>>;
+  sweepMinCents: Partial<Record<NetworkId, number>>;
+  confirmations: Partial<Record<NetworkId, number>>;
+}
+
+export interface RulesResponse {
+  rules: Rules;
+  network_fees: Partial<Record<NetworkId, { usd: string; gas: string; gas_asset: string; rate: string | null; source: string }>>;
+  sweep_thresholds: Partial<Record<NetworkId, string>>;
+}
+
+export interface Rate {
+  asset: string;
+  usd: string;
+  sources: Record<string, string>;
+  updated_at: string;
+}
+
+export interface Networks {
+  testnet: boolean;
+  enabled: NetworkId[];
+  available: { id: NetworkId; title: string; released: boolean; ready: boolean }[];
+  rates: Rate[];
+  tokens: Partial<Record<NetworkId, string>>;
+  explorer_tx: Partial<Record<NetworkId, string | null>>;
+  gas: { tron: string; evm: string };
+}
+
+export interface Sweep {
+  id: string;
+  network: NetworkId;
+  address: string;
+  destination: string;
+  amount: string;
+  status: "gas" | "transfer" | "done" | "skipped" | "review";
+  gas_tx: string | null;
+  transfer_tx: string | null;
+  gas_spent: string | null;
+  error: string | null;
+  created_at: number;
+  finished_at: number | null;
+}
+
+export interface Wallet {
+  collect: Partial<Record<NetworkId, string | null>>;
+  gas: { tron: string; evm: string };
+  backup_key_confirmed: boolean;
+  xpubs: { btc: { xpub: string; type: string } | null; ltc: { xpub: string; type: string } | null };
+  sweeps: Sweep[];
+}
+
+export interface Shop {
+  name?: string;
+  color?: string;
+  logo?: string;
+  language?: "en" | "ru";
+  support?: string;
+}
+
+export interface Aml {
+  enabled: boolean;
+  has_key: boolean;
+  threshold: number;
+}
+
+export type EnergyProvider = "catfee" | "tronpool";
+export interface Energy {
+  provider: EnergyProvider;
+  providers: { id: EnergyProvider; available: boolean }[];
+  enabled: boolean;
+  has_key: boolean;
+  max_trx: string;
+  balance_trx?: string | null;
+}
+
+export type Telegram = { connected: false } | { connected: true; bot: string; linked: boolean };
+
+export interface WebhookEvent {
+  id: string;
+  invoice_id: string | null;
+  type: string;
+  status: "pending" | "delivered" | "failed";
+  attempts: number;
+  last_status: number | null;
+  last_error: string | null;
+  created_at: number;
+  delivered_at: number | null;
+}
+
+export interface Webhooks {
+  url: string | null;
+  secret: string;
+  events: WebhookEvent[];
+}
+
+// ---- calls ----------------------------------------------------------------------
+
+export const api = {
+  setupNeeded: () => get<{ needed: boolean }>("/api/setup"),
+  setup: (b: { code: string; username: string; password: string }) => post<{ ok: true }>("/api/setup", b),
+  restore: (b: { code: string; password: string; file: string }) => post<{ ok: true; restarting: boolean }>("/api/setup/restore", b),
+  login: (b: { username: string; password: string; code?: string }) => post<{ ok: true }>("/api/login", b),
+  logout: () => post<{ ok: true }>("/api/logout"),
+  me: () => get<{ username: string }>("/api/me"),
+  rotateApiKey: () => post<{ api_key: string }>("/api/admin/api-key"),
+
+  overview: () => get<Overview>("/api/admin/overview"),
+  dismissGap: (index: number) => del<{ ok: true }>(`/api/admin/attention/chain-gaps/${index}`),
+
+  invoices: (q: { status?: string; order_id?: string; limit?: number; before?: string }) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
+    return get<{ data: Invoice[]; next: string | null }>(`/api/admin/invoices?${p}`);
+  },
+  invoice: (id: string) => get<Invoice>(`/api/admin/invoices/${encodeURIComponent(id)}`),
+  createInvoice: (b: { amount: string; description?: string; order_id?: string; expires_in?: number }) =>
+    post<Invoice>("/api/admin/invoices", b),
+  refund: (id: string, tx_hash: string) => post<Invoice>(`/api/admin/invoices/${encodeURIComponent(id)}/refund`, { tx_hash }),
+  accept: (id: string) => post<Invoice>(`/api/admin/invoices/${encodeURIComponent(id)}/accept`),
+
+  rules: () => get<RulesResponse>("/api/admin/rules"),
+  saveRules: (patch: Partial<Rules>) => put<{ rules: Rules }>("/api/admin/rules", patch),
+
+  networks: () => get<Networks>("/api/admin/networks"),
+  saveNetworks: (b: { enabled?: NetworkId[]; testnet?: boolean }) => put<{ testnet: boolean; enabled: NetworkId[] }>("/api/admin/networks", b),
+
+  wallet: () => get<Wallet>("/api/admin/wallet"),
+  setXpub: (b: Reauth & { network: "btc" | "ltc"; xpub: string; type?: string }) =>
+    put<{ network: string; type: string; first_addresses: string[] }>("/api/admin/wallet/xpub", b),
+  setCollect: (b: Reauth & { network: NetworkId; address: string }) => put<{ network: string; address: string }>("/api/admin/wallet/collect", b),
+  showBackupKey: (b: Reauth) => post<{ words: string[]; confirm_positions: number[] }>("/api/admin/wallet/backup-key", b),
+  confirmBackupKey: (answers: Record<string, string>) => post<{ ok: true }>("/api/admin/wallet/backup-key/confirm", { answers }),
+  withdrawAll: (b: Reauth) => post<{ started: true }>("/api/admin/wallet/withdraw-all", b),
+
+  changePassword: (b: { current: string; password: string }) => post<{ ok: true; logged_out: boolean }>("/api/admin/password", b),
+  twoFaSetup: () => post<{ secret: string; otpauth_url: string }>("/api/admin/2fa/setup"),
+  twoFaEnable: (code: string) => post<{ enabled: true }>("/api/admin/2fa/enable", { code }),
+  twoFaDisable: (b: Reauth) => post<{ enabled: false }>("/api/admin/2fa/disable", b),
+
+  shop: () => get<Shop>("/api/admin/shop"),
+  saveShop: (b: Shop) => put<Shop>("/api/admin/shop", b),
+  aml: () => get<Aml>("/api/admin/aml"),
+  saveAml: (b: { enabled?: boolean; api_key?: string; threshold?: number }) => put<Aml>("/api/admin/aml", b),
+  energy: () => get<Energy>("/api/admin/energy"),
+  saveEnergy: (b: { provider?: EnergyProvider; enabled?: boolean; api_key?: string; api_secret?: string; max_trx?: string }) => put<Energy>("/api/admin/energy", b),
+  telegram: () => get<Telegram>("/api/admin/telegram"),
+  connectTelegram: (bot_token: string) => post<{ link: string }>("/api/admin/telegram", { bot_token }),
+  disconnectTelegram: () => del<{ connected: false }>("/api/admin/telegram"),
+  webhooks: () => get<Webhooks>("/api/admin/webhooks"),
+  saveWebhook: (url: string | null) => put<{ url: string | null }>("/api/admin/webhooks", { url }),
+  resendWebhook: (id: string) => post<{ ok: true }>(`/api/admin/webhooks/${encodeURIComponent(id)}/resend`),
+};
+
+/** "Download backup": an encrypted archive, saved through a temporary link. */
+export async function downloadBackup(b: Reauth & { backup_password: string }): Promise<void> {
+  const res = await fetch("/api/admin/backup", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(b),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
+    throw new ApiError(res.status, data?.error?.code ?? `http_${res.status}`, data?.error?.message ?? res.statusText);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "sudopay-backup.sudopay";
+  saveBlob(await res.blob(), name);
+}
+
+export function saveBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

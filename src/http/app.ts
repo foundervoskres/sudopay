@@ -79,13 +79,14 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     const csp =
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
       "connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-    app.get("/pay/:id", (_req, reply) =>
+    const page = (_req: FastifyRequest, reply: FastifyReply) =>
       reply
         .header("cache-control", "no-store")
         .header("content-security-policy", csp)
         .header("referrer-policy", "no-referrer")
-        .sendFile("index.html", { cacheControl: false }),
-    );
+        .sendFile("index.html", { cacheControl: false });
+    // One page app: the checkout, the owner's login, the setup wizard and the admin.
+    for (const route of ["/pay/:id", "/", "/login", "/setup", "/admin", "/admin/*"]) app.get(route, page);
   }
 
   // ---- first-run setup ------------------------------------------------------

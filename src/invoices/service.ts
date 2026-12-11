@@ -129,7 +129,12 @@ export interface ListFilter {
 export function listInvoiceRows(db: DB, f: ListFilter): InvoiceRow[] {
   const where: string[] = [];
   const args: (string | number)[] = [];
-  if (f.status) (where.push("status = ?"), args.push(f.status));
+  if (f.status) {
+    // "underpaid,review": several statuses at once (the admin's "needs a decision" tab).
+    const list = String(f.status).split(",").map((x) => x.trim()).filter(Boolean);
+    where.push(`status IN (${list.map(() => "?").join(", ")})`);
+    args.push(...list);
+  }
   if (f.orderId) (where.push("order_id = ?"), args.push(f.orderId));
   if (f.before) {
     const ref = getInvoiceRow(db, f.before);
