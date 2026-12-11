@@ -1,9 +1,11 @@
 /** Shared helpers for testnet scripts: one in-process SudoPay on data-testnet, real chains. */
+import fs from "node:fs";
 import path from "node:path";
 import { encodeFunctionData, keccak256, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { migrate, openDb, type DB } from "../../src/db/index.js";
 import { setSetting } from "../../src/db/settings.js";
+import { saveEnergy } from "../../src/sweep/energy.js";
 import { Keyring, loadOrCreateMnemonic, tronAddressFromEvmBytes } from "../../src/chain/keys.js";
 import { tokenChain, type TokenChain } from "../../src/chain/chains.js";
 import { RpcPool } from "../../src/chain/rpc.js";
@@ -26,6 +28,13 @@ export function setup(): { db: DB; keyring: Keyring; merchant: Record<Net, strin
   const merchant = { usdt_trc20: keyring.derive("tron", 2, 0).address, usdt_bep20: keyring.derive("evm", 2, 0).address };
   setCollectAddress(db, "usdt_trc20", merchant.usdt_trc20);
   setCollectAddress(db, "usdt_bep20", merchant.usdt_bep20);
+  // SUDOPAY_TEST_ENERGY=catfee: rent TRON energy from CatFee Nile (keys in research/keys-catfee-nile.json).
+  if (process.env.SUDOPAY_TEST_ENERGY === "catfee") {
+    const k = JSON.parse(fs.readFileSync(path.resolve("research/keys-catfee-nile.json"), "utf8")).catfee_nile;
+    saveEnergy(db, { enabled: true, provider: "catfee", apiKey: k.apiKey, apiSecret: k.apiSecret, maxTrx: "10" });
+  } else {
+    saveEnergy(db, { enabled: false });
+  }
   return { db, keyring, merchant };
 }
 

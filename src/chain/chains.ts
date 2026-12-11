@@ -18,6 +18,8 @@ export interface TokenChain {
   endpoints: Endpoint[];
   /** Largest block range per eth_getLogs every listed source accepts. */
   logRange: number;
+  /** Most addresses in one eth_getLogs topic list every listed source accepts (default 1000). */
+  addressChunk?: number;
   /** Seconds per block, for the poll pace. */
   blockTimeSec: number;
   explorerTx: string;
@@ -30,9 +32,10 @@ const MAINNET: Record<TokenChain["network"], TokenChain> = {
     token: "0xa614f803b6fd780986a42c78ec9c7f77e6ded13c", // TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
     decimals: 6,
     endpoints: [
-      { name: "publicnode", url: "https://tron-rpc.publicnode.com/jsonrpc", minIntervalMs: 200 },
+      // Pacing and depths: research/LIMITS.md (measured 2026-12-11).
+      { name: "publicnode", url: "https://tron-rpc.publicnode.com/jsonrpc", minIntervalMs: 500, logDepthSec: 9 * 86_400 },
       { name: "trongrid", url: "https://api.trongrid.io/jsonrpc", minIntervalMs: 1_500 },
-      { name: "sentio", url: "https://tron.rpc.sentio.xyz", minIntervalMs: 200 },
+      { name: "sentio", url: "https://tron.rpc.sentio.xyz", minIntervalMs: 1_000 },
     ],
     logRange: 1_000, // sentio's cap
     blockTimeSec: 3,
@@ -45,9 +48,9 @@ const MAINNET: Record<TokenChain["network"], TokenChain> = {
     decimals: 18,
     endpoints: [
       // Keeps logs ~24-30 h (measured 2026-12-11); 20 h leaves a margin.
-      { name: "publicnode", url: "https://bsc-rpc.publicnode.com", minIntervalMs: 100, logDepthSec: 20 * 3600 },
+      { name: "publicnode", url: "https://bsc-rpc.publicnode.com", minIntervalMs: 500, logDepthSec: 20 * 3600 },
       // Full log history without a key (measured 180+ days); caps eth_getLogs at 1000 blocks.
-      { name: "sentio", url: "https://bsc.rpc.sentio.xyz", minIntervalMs: 1_500 },
+      { name: "sentio", url: "https://bsc.rpc.sentio.xyz", minIntervalMs: 1_000 },
     ],
     logRange: 1_000, // sentio's cap
     blockTimeSec: 0.45,
@@ -61,8 +64,9 @@ const TESTNET: Record<TokenChain["network"], TokenChain> = {
     family: "tron",
     token: "0xeca9bc828a3005b9a3b909f2cc5c2a54794de05f", // Nile USDT TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf
     decimals: 6,
-    endpoints: [{ name: "nile-trongrid", url: "https://nile.trongrid.io/jsonrpc", minIntervalMs: 1_000 }],
+    endpoints: [{ name: "nile-trongrid", url: "https://nile.trongrid.io/jsonrpc", minIntervalMs: 1_500 }],
     logRange: 1_000,
+    addressChunk: 100, // Nile rejects more ("exceed max topics")
     blockTimeSec: 3,
     explorerTx: "https://nile.tronscan.org/#/transaction/",
   },
@@ -72,10 +76,10 @@ const TESTNET: Record<TokenChain["network"], TokenChain> = {
     token: "0x337610d27c682e347c9cd60bd4b3b107c9d34ddd", // BSC testnet USDT (faucet token)
     decimals: 18,
     endpoints: [
-      { name: "publicnode", url: "https://bsc-testnet-rpc.publicnode.com", minIntervalMs: 100 },
-      { name: "bnbchain", url: "https://data-seed-prebsc-1-s1.bnbchain.org:8545", minIntervalMs: 200 },
+      { name: "publicnode", url: "https://bsc-testnet-rpc.publicnode.com", minIntervalMs: 500, logDepthSec: 20 * 3600 },
+      { name: "sentio", url: "https://bsc-testnet.rpc.sentio.xyz", minIntervalMs: 1_000 },
     ],
-    logRange: 2_000,
+    logRange: 1_000, // sentio's cap
     blockTimeSec: 0.45,
     explorerTx: "https://testnet.bscscan.com/tx/",
   },

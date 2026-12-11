@@ -25,15 +25,20 @@ const CHAINS: Record<Coin, Record<"mainnet" | "testnet", UtxoChain | null>> = {
       coin: "btc",
       testnet: false,
       sources: [
-        { name: "mempool.space", base: "https://mempool.space/api", minIntervalMs: 600 },
-        { name: "blockstream", base: "https://blockstream.info/api", minIntervalMs: 1_000 },
+        // Pacing: research/LIMITS.md. blockstream allows ~700 requests an hour per IP.
+        { name: "mempool.space", base: "https://mempool.space/api", minIntervalMs: 1_000 },
+        { name: "blockstream", base: "https://blockstream.info/api", minIntervalMs: 6_000 },
+        { name: "emzy", base: "https://mempool.emzy.de/api", minIntervalMs: 1_000 },
       ],
       explorerTx: "https://mempool.space/tx/",
     },
     testnet: {
       coin: "btc",
       testnet: true,
-      sources: [{ name: "mempool.space", base: "https://mempool.space/testnet4/api", minIntervalMs: 600 }],
+      sources: [
+        { name: "mempool.space", base: "https://mempool.space/testnet4/api", minIntervalMs: 1_000 },
+        { name: "emzy", base: "https://mempool.emzy.de/testnet4/api", minIntervalMs: 1_000 },
+      ],
       explorerTx: "https://mempool.space/testnet4/tx/",
     },
   },
@@ -41,10 +46,10 @@ const CHAINS: Record<Coin, Record<"mainnet" | "testnet", UtxoChain | null>> = {
     mainnet: {
       coin: "ltc",
       testnet: false,
-      sources: [{ name: "litecoinspace", base: "https://litecoinspace.org/api", minIntervalMs: 200 }],
+      sources: [{ name: "litecoinspace", base: "https://litecoinspace.org/api", minIntervalMs: 500 }],
       explorerTx: "https://litecoinspace.org/tx/",
     },
-    testnet: null, // no public Esplora for Litecoin testnet found yet
+    testnet: null, // no public Esplora or Blockbook for Litecoin testnet (research/LIMITS.md)
   },
 };
 

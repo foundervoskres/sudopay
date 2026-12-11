@@ -22,8 +22,6 @@ import { getAddress } from "viem";
 export const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 /** Addresses stay watched this long after their invoice's late window ends ("payment without invoice"). */
 const WATCH_AFTER_LATE_MS = 30 * 24 * 3_600_000;
-/** Max addresses per eth_getLogs topic list (TronGrid's cap). */
-const ADDRESS_CHUNK = 1_000;
 
 interface Log {
   address: string;
@@ -181,8 +179,9 @@ export class TokenWatcher {
   async transfers(from: number, to: number, watched: Map<string, string>, only?: (e: Endpoint) => boolean): Promise<Transfer[]> {
     const hexes = [...watched.keys()];
     const out: Transfer[] = [];
-    for (let i = 0; i < hexes.length; i += ADDRESS_CHUNK) {
-      const chunk = hexes.slice(i, i + ADDRESS_CHUNK).map((h) => `0x${h.slice(2).padStart(64, "0")}`);
+    const size = this.chain.addressChunk ?? 1_000;
+    for (let i = 0; i < hexes.length; i += size) {
+      const chunk = hexes.slice(i, i + size).map((h) => `0x${h.slice(2).padStart(64, "0")}`);
       const { result: logs } = await this.pool.call<Log[]>(
         "eth_getLogs",
         [
