@@ -19,6 +19,7 @@ import { getCollectAddress, setCollectAddress } from "../sweep/common.js";
 import { connectBot, disconnectBot, getTelegram, notify } from "../notify/telegram.js";
 import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
+import { saveAml, type AmlSettings } from "../aml/didit.js";
 
 /**
  * Admin API (owner session required; registered under /api/admin). Dangerous actions
@@ -296,6 +297,26 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const next = { ...(getSetting<object>(db, "shop") ?? {}), ...b };
     setSetting(db, "shop", next);
     return next;
+  });
+
+  // ---- AML (Didit) ----------------------------------------------------------------
+
+  app.get("/aml", async () => {
+    const s = getSetting<AmlSettings>(db, "aml");
+    return { enabled: !!s?.enabled, has_key: !!s?.apiKey, threshold: s?.threshold ?? 70 };
+  });
+  app.put("/aml", async (req) => {
+    const b = z
+      .object({ enabled: z.boolean().optional(), api_key: z.string().trim().max(200).optional(), threshold: z.number().int().min(1).max(100).optional() })
+      .strict()
+      .parse(req.body);
+    const next = saveAml(db, {
+      ...(b.enabled !== undefined ? { enabled: b.enabled } : {}),
+      ...(b.api_key !== undefined ? { apiKey: b.api_key } : {}),
+      ...(b.threshold !== undefined ? { threshold: b.threshold } : {}),
+    });
+    if (next.enabled && !next.apiKey) throw new ApiError(400, "api_key_required", "Paste your Didit API key first");
+    return { enabled: next.enabled, has_key: !!next.apiKey, threshold: next.threshold };
   });
 
   // ---- telegram -------------------------------------------------------------------

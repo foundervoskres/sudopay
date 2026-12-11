@@ -1,0 +1,73 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { migrate, openDb, type DB } from "../src/db/index.js";
+import { amlTick, initialAml, saveAml } from "../src/aml/didit.js";
+import { acceptInvoice, createInvoice, getInvoiceRow, recomputeInvoice } from "../src/invoices/service.js";
+import { sweepCandidates } from "../src/sweep/common.js";
+
+let db: DB;
+const T0 = Date.parse("2026-12-11T12:00:00Z");
+
+beforeEach(() => {
+  db = openDb(":memory:");
+  migrate(db);
+});
+
+/** An invoice with a TRON address and one confirmed payment from `from`. */
+function paidInvoice(from: string): string {
+  const inv = createInvoice(db, { amountCents: 1000 }, T0);
+  db.prepare(
+    `INSERT INTO invoice_addresses (invoice_id, network, address, derivation_index, rate, network_fee_cents, total_cents, amount_due, created_at)
+     VALUES (?, 'usdt_trc20', ?, 0, '1', 0, 1000, '10000000', ?)`,
+  ).run(inv.id, `T${inv.id}`, T0);
+  db.prepare(
+    `INSERT INTO payments (id, invoice_id, network, address, from_address, tx_hash, output_index, amount, usd_cents, status,
+       seen_at, confirmations, confirmed_at, created_at, aml)
+     VALUES (?, ?, 'usdt_trc20', ?, ?, ?, 0, '10000000', 1000, 'confirmed', ?, 1, ?, ?, ?)`,
+  ).run(`p-${inv.id}`, inv.id, `T${inv.id}`, from, `tx-${inv.id}`, T0 + 1000, T0 + 1000, T0 + 1000, initialAml(db));
+  recomputeInvoice(db, inv.id, T0 + 2000, T0 + 2000);
+  return inv.id;
+}
+
+const didit = (score: number, sanctions = false) =>
+  (async () => new Response(JSON.stringify({ status: "SCREENED", risk_score: score, sanctions_hit: sanctions }))) as unknown as typeof fetch;
+
+describe("AML via Didit", () => {
+  it("is off by default: payments count right away", () => {
+    const id = paidInvoice("TClean");
+    expect(getInvoiceRow(db, id)!.status).toBe("paid");
+  });
+
+  it("holds the payment until the sender is screened, then credits a clean one", async () => {
+    saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
+    const id = paidInvoice("TClean");
+    expect(getInvoiceRow(db, id)!.status).toBe("detected");
+    expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(0);
+    await amlTick(db, { fetchImpl: didit(12), now: T0 + 3000 });
+    expect(getInvoiceRow(db, id)!.status).toBe("paid");
+    expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(1);
+  });
+
+  it("puts a risky sender on review, not collected until the merchant accepts", async () => {
+    saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
+    const id = paidInvoice("TDirty");
+    await amlTick(db, { fetchImpl: didit(10, true), now: T0 + 3000 });
+    expect(getInvoiceRow(db, id)!.status).toBe("review");
+    expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(0);
+    acceptInvoice(db, id, T0 + 4000);
+    expect(getInvoiceRow(db, id)!.status).toBe("paid");
+    expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(1);
+  });
+
+  it("checks a sender once a day (cache)", async () => {
+    saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
+    let calls = 0;
+    const counting = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ status: "SCREENED", risk_score: 5, sanctions_hit: false }));
+    }) as unknown as typeof fetch;
+    paidInvoice("TSame");
+    paidInvoice("TSame");
+    await amlTick(db, { fetchImpl: counting, now: T0 + 3000 });
+    expect(calls).toBe(1);
+  });
+});

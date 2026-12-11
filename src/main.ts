@@ -14,6 +14,7 @@ import { TronSweeper } from "./sweep/tron.js";
 import { withSweepLock } from "./sweep/lock.js";
 import { getCollectAddress } from "./sweep/common.js";
 import { notify, say, telegramTick } from "./notify/telegram.js";
+import { amlTick } from "./aml/didit.js";
 import { getSetting, setSetting } from "./db/settings.js";
 import { fromUnits } from "./money/decimal.js";
 import type { Keyring as KeyringT } from "./chain/keys.js";
@@ -51,6 +52,7 @@ async function main() {
     every(5_000, () => watchNetworks(db)),
     every(15_000, () => sweepNetworks(db, keyring)),
     every(5_000, () => telegramTick(db, fetch, log)),
+    every(30_000, () => amlTick(db, { log })),
     every(10 * 60_000, () => checkGas(db, keyring)),
     every(60_000, async () => expireUnopened(db)),
   ];

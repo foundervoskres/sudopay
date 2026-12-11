@@ -156,8 +156,8 @@ describe("webhooks", () => {
        VALUES (?, 'usdt_trc20', 'TXaddr', 0, '1', 0, 10000, '100000000', ?)`,
     ).run(inv.id, t0);
     db.prepare(
-      `INSERT INTO payments (id, invoice_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, confirmed_at, created_at)
-       VALUES ('usdt_trc20:abc:0', ?, 'usdt_trc20', 'TXaddr', 'abc', 0, '100000000', 10000, 'detected', ?, 0, NULL, ?)`,
+      `INSERT INTO payments (id, invoice_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, confirmed_at, created_at, aml)
+       VALUES ('usdt_trc20:abc:0', ?, 'usdt_trc20', 'TXaddr', 'abc', 0, '100000000', 10000, 'detected', ?, 0, NULL, ?, 'off')`,
     ).run(inv.id, t0 + 1000, t0 + 1000);
     expect(recomputeInvoice(db, inv.id, t0 + 2000).status).toBe("detected");
     db.prepare("UPDATE payments SET status = 'confirmed', confirmations = 19, confirmed_at = ?").run(t0 + 60_000);
@@ -187,8 +187,8 @@ describe("webhooks", () => {
     const get = async () => (await app.inject({ method: "GET", url: `/v1/invoices/${inv.id}`, headers: auth })).json();
     expect((await get()).overpaid_amount).toBe("0.00");
     db.prepare(
-      `INSERT INTO payments (id, invoice_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, confirmed_at, created_at)
-       VALUES ('usdt_trc20:def:0', ?, 'usdt_trc20', 'TXaddr', 'def', 0, '20000000', 2000, 'confirmed', ?, 19, ?, ?)`,
+      `INSERT INTO payments (id, invoice_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, confirmed_at, created_at, aml)
+       VALUES ('usdt_trc20:def:0', ?, 'usdt_trc20', 'TXaddr', 'def', 0, '20000000', 2000, 'confirmed', ?, 19, ?, ?, 'off')`,
     ).run(inv.id, t0 + 70_000, t0 + 70_000, t0 + 70_000);
     expect(recomputeInvoice(db, inv.id, t0 + 71_000).status).toBe("paid");
     expect(await get()).toMatchObject({ status: "paid", received: "120.00", overpaid_amount: "20.00" });

@@ -49,6 +49,7 @@ interface PaymentRow {
   seen_at: number;
   confirmations: number;
   confirmed_at: number | null;
+  aml: string | null;
 }
 
 export interface CreateInvoiceInput {
@@ -201,15 +202,21 @@ export function recomputeInvoice(db: DB, id: string, observedUntil: number, now 
       expiresAt: inv.expires_at,
       lateUntil: inv.late_until,
       totalCents: dueRow ? dueRow.total_cents : null,
+      // A payment waiting for its AML check counts as seen, not yet confirmed.
       payments: payments.map((p) => ({
         usdCents: p.usd_cents,
-        status: p.status,
+        status: p.status === "confirmed" && p.aml === null ? "detected" : p.status,
         seenAt: p.seen_at,
         confirmedAt: p.confirmed_at,
       })),
       observedUntil,
       rules: getRules(db),
     });
+    // A held sender (AML hit, or the check kept failing) puts the invoice on review until the merchant decides.
+    const held = payments.some((p) => p.status === "confirmed" && (p.aml === "hit" || p.aml === "error"));
+    if (held && !inv.accepted_manually && !["refunded", "cancelled"].includes(inv.status)) {
+      result.status = "review";
+    }
     if (
       result.status !== inv.status ||
       result.receivedCents !== inv.received_cents ||
@@ -270,7 +277,7 @@ function addressesOf(db: DB, id: string): AddressRow[] {
 function paymentsOf(db: DB, id: string): PaymentRow[] {
   return db
     .prepare(
-      "SELECT id, network, address, tx_hash, amount, usd_cents, status, seen_at, confirmations, confirmed_at FROM payments WHERE invoice_id = ? ORDER BY seen_at",
+      "SELECT id, network, address, tx_hash, amount, usd_cents, status, seen_at, confirmations, confirmed_at, aml FROM payments WHERE invoice_id = ? ORDER BY seen_at",
     )
     .all(id) as PaymentRow[];
 }

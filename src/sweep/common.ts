@@ -51,6 +51,9 @@ export function sweepCandidates(db: DB, network: NetworkId): { address: string; 
       `SELECT a.address, a.derivation_index FROM invoice_addresses a
        JOIN invoices i ON i.id = a.invoice_id
        WHERE a.network = ? AND i.status != 'review'
+         AND (i.accepted_manually = 1 OR NOT EXISTS (
+           SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address
+             AND p.status = 'confirmed' AND (p.aml IS NULL OR p.aml IN ('hit', 'error'))))
          AND EXISTS (
            SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address AND p.status = 'confirmed'
              AND p.created_at > COALESCE((SELECT MAX(s.created_at) FROM sweeps s WHERE s.network = a.network AND s.address = a.address), 0))
