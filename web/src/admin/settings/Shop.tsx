@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Shop } from "../api";
 import { useSession } from "../session";
-import { Async, Card, Field, FormError, How, Segmented, Spinner, useAction, useLoad, useT } from "../ui";
+import { Async, Card, Field, FormError, Segmented, Spinner, useAction, useLoad, useT } from "../ui";
 
 const MAX_LOGO = 200_000; // characters of the data URL the server accepts
 
@@ -56,7 +56,6 @@ function ShopForm({ shop, onSaved }: { shop: Shop; onSaved: (s: Shop) => void })
         }
       }}
     >
-      <How>{t.shop.how}</How>
       <Card title={t.shop.lookTitle}>
         <div className="a-form-grid">
           <Field label={t.shop.name} hint={t.shop.nameHint}>

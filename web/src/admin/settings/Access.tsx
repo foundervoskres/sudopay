@@ -2,13 +2,12 @@ import { useState } from "react";
 import { api } from "../api";
 import { navigate } from "../router";
 import { useSession } from "../session";
-import { Badge, Card, Cmd, Field, FormError, How, Modal, QrCode, ReauthModal, Spinner, useAction, useT } from "../ui";
+import { Badge, Card, Cmd, Field, FormError, Modal, QrCode, ReauthModal, Spinner, useAction, useT } from "../ui";
 
 export function AccessSettings() {
   const t = useT();
   return (
     <div className="a-col">
-      <How>{t.access.how}</How>
       <PasswordCard />
       <TwoFaCard />
     </div>

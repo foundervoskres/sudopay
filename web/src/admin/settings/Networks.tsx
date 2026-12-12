@@ -3,7 +3,7 @@ import { api, type NetworkId, type Networks, type RulesResponse } from "../api";
 import { ago, assetNet, NETWORK_ORDER, TOKEN_NETS } from "../fmt";
 import { Link } from "../router";
 import { useSession } from "../session";
-import { Addr, Async, Badge, Card, FormError, How, Loading, Modal, Spinner, ToggleRow, useAction, useLoad, useT } from "../ui";
+import { Addr, Async, Badge, Card, FormError, Loading, Modal, Spinner, ToggleRow, useAction, useLoad, useT } from "../ui";
 import { NetIcon } from "../../NetIcon";
 import { ModeSwitch, NetLabel, useNetSub } from "../NetworkMode";
 import { TestnetCoins } from "../TestnetCoins";
@@ -59,7 +59,6 @@ function NetworksBody({ nets, rules, reload }: { nets: Networks; rules: RulesRes
 
   return (
     <>
-      <How>{t.nets.how}</How>
       <Card title={t.nets.accept}>
         <ModeSwitch testnet={nets.testnet} disabled={pending !== null} onChange={(v) => setAsking(v ? "test" : "live")} />
         <div className="a-toggles">

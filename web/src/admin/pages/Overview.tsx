@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type Attention, type Checklist } from "../api";
+import { api, type Attention, type Overview } from "../api";
 import { usd } from "../fmt";
 import { Link } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
-import { Card, Cmd, Empty, Loading, useLoad, useT } from "../ui";
+import { Card, Cmd, Empty, FormError, Loading, Modal, Spinner, useAction, useLoad, useT } from "../ui";
 import { IcCheck } from "../icons";
 import { AttentionDecision, GapNotice, InvoiceDecision } from "./Decisions";
 import { InvoiceTable } from "./InvoiceTable";
@@ -41,7 +41,7 @@ export function OverviewPage() {
     void decisions.reload();
     void recent.reload();
   };
-  const checklistDone = Object.values(o.checklist).every(Boolean);
+  const checklistDone = Object.values({ ...o.checklist, two_fa: o.checklist.two_fa || o.two_fa_skipped }).every(Boolean);
   const noInvoices = recent.data !== null && recent.data.data.length === 0;
 
   const cards = (
@@ -124,10 +124,10 @@ export function OverviewPage() {
           ) : (
             empty
           )}
-          <SetupChecklist checklist={o.checklist} />
+          <SetupChecklist o={o} />
         </div>
       ) : (
-        <SetupChecklist checklist={o.checklist} wide />
+        <SetupChecklist o={o} wide />
       )}
 
       {!noInvoices && (
@@ -156,8 +156,11 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function SetupChecklist({ checklist, wide }: { checklist: Checklist; wide?: boolean }) {
+function SetupChecklist({ o, wide }: { o: Overview; wide?: boolean }) {
   const t = useT();
+  const s = useSession();
+  const { checklist } = o;
+  const [skipping, setSkipping] = useState(false);
   const [domainOpen, setDomainOpen] = useState(() => window.location.hash === "#domain");
   useEffect(() => {
     const on = () => window.location.hash === "#domain" && setDomainOpen(true);
@@ -166,9 +169,28 @@ function SetupChecklist({ checklist, wide }: { checklist: Checklist; wide?: bool
   }, []);
   const items: { key: string; done: boolean; title: string; sub: string; action?: ReactNode; extra?: ReactNode }[] = [
     { key: "telegram", done: checklist.telegram, title: t.ck.telegram, sub: checklist.telegram ? t.ck.telegramDone : t.ck.telegramSub, action: <Link to="/admin/settings/telegram" className="a-btn sm">{t.ck.connect}</Link> },
-    { key: "file", done: checklist.backup_file, title: t.ck.file, sub: checklist.backup_file ? t.ck.fileDone : t.ck.fileSub, action: <Link to="/admin/settings/backup" className="a-btn sm">{t.ck.download}</Link> },
+    { key: "file", done: checklist.backup_file, title: t.ck.file, sub: checklist.backup_file ? (o.backup_daily ? t.ck.fileDaily : t.ck.fileDone) : t.ck.fileSub, action: <Link to="/admin/settings/backup" className="a-btn sm">{t.ck.setUp}</Link> },
     { key: "words", done: checklist.backup_key, title: t.ck.words, sub: checklist.backup_key ? t.ck.wordsDone : t.ck.wordsSub, action: <Link to="/admin/settings/backup#words" className="a-btn sm">{t.ck.write}</Link> },
-    { key: "2fa", done: checklist.two_fa, title: t.ck.twoFa, sub: checklist.two_fa ? t.ck.twoFaDone : t.ck.twoFaSub, action: <Link to="/admin/settings/access#twofa" className="a-btn sm">{t.ck.enable}</Link> },
+    ...(checklist.two_fa || !o.two_fa_skipped
+      ? [
+          {
+            key: "2fa",
+            done: checklist.two_fa,
+            title: t.ck.twoFa,
+            sub: checklist.two_fa ? t.ck.twoFaDone : t.ck.twoFaSub,
+            action: (
+              <>
+                <button type="button" className="a-chk-skip" onClick={() => setSkipping(true)}>
+                  {t.ck.skip}
+                </button>
+                <Link to="/admin/settings/access#twofa" className="a-btn sm">
+                  {t.ck.enable}
+                </Link>
+              </>
+            ),
+          },
+        ]
+      : []),
     {
       key: "domain",
       done: checklist.domain,
@@ -183,7 +205,17 @@ function SetupChecklist({ checklist, wide }: { checklist: Checklist; wide?: bool
     },
     { key: "wallet", done: checklist.collect_addresses, title: t.ck.wallet, sub: checklist.collect_addresses ? t.ck.walletDone : t.ck.walletSub, action: <Link to="/admin/settings/wallet" className="a-btn sm">{t.ck.fill}</Link> },
     { key: "shop", done: checklist.shop, title: t.ck.shop, sub: t.ck.shopSub, action: <Link to="/admin/settings/shop" className="a-btn sm">{t.ck.fill}</Link> },
-    { key: "rules", done: true, title: t.ck.rules, sub: t.ck.rulesSub },
+    {
+      key: "payment",
+      done: checklist.payment,
+      title: t.ck.payment,
+      sub: checklist.payment ? t.ck.paymentDone : t.ck.paymentSub,
+      action: (
+        <button type="button" className="a-btn sm" onClick={s.createInvoice}>
+          {t.ck.createInvoice}
+        </button>
+      ),
+    },
   ];
   const done = items.filter((i) => i.done).length;
   if (done === items.length) return null;
@@ -206,7 +238,42 @@ function SetupChecklist({ checklist, wide }: { checklist: Checklist; wide?: bool
           </div>
         ))}
       </div>
+      {skipping && <SkipTwoFa onClose={() => setSkipping(false)} />}
     </Card>
+  );
+}
+
+/** "Without 2FA for sure?": takes the item off the list. The banner and the switch in Access stay. */
+function SkipTwoFa({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const s = useSession();
+  const act = useAction();
+  return (
+    <Modal open onClose={onClose} title={t.ck.skipTitle}>
+      <div className="a-stack">
+        <p className="a-text">{t.ck.skipText}</p>
+        <p className="a-hint">{t.ck.skipLater}</p>
+        <FormError error={act.error} />
+        <div className="a-row a-end">
+          <button
+            type="button"
+            className="a-btn"
+            disabled={act.busy}
+            onClick={async () => {
+              if (!(await act.run(() => api.twoFaSkip()))) return;
+              onClose();
+              s.refresh();
+            }}
+          >
+            {act.busy && <Spinner />}
+            {t.ck.skipGo}
+          </button>
+          <Link to="/admin/settings/access#twofa" className="a-btn primary">
+            {t.ck.skipEnable}
+          </Link>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

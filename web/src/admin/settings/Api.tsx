@@ -2,14 +2,13 @@ import { useState } from "react";
 import { api, type Webhooks } from "../api";
 import { dt, shortId } from "../fmt";
 import { Link } from "../router";
-import { Async, Badge, Card, Cmd, ConfirmModal, CopyButton, Empty, Field, FormError, How, Spinner, useAction, useI18n, useLoad, useT, type Tone } from "../ui";
+import { Async, Badge, Card, Cmd, ConfirmModal, CopyButton, Empty, Field, FormError, Spinner, useAction, useI18n, useLoad, useT, type Tone } from "../ui";
 
 export function ApiSettings() {
   const t = useT();
   const hooks = useLoad(() => api.webhooks(), []);
   return (
     <div className="a-col">
-      <How>{t.apiS.how}</How>
       <ApiKeyCard />
       <Async load={hooks}>{(h) => <WebhooksCard key={h.url ?? ""} h={h} reload={() => void hooks.reload()} />}</Async>
     </div>

@@ -80,6 +80,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       backup_key: getSetting<boolean>(db, "backup_key_confirmed") ?? false,
       two_fa: !!getOwner(db)?.totpSecret,
       domain: ctx.publicUrl.startsWith("https://"),
+      /** Real coins came at least once: the owner has seen the whole way work. */
+      payment: count("SELECT COUNT(*) AS n FROM payments WHERE status = 'confirmed' AND testnet = 0") > 0,
       shop: !!getSetting<{ name?: string }>(db, "shop")?.name,
       collect_addresses: rules.enabledNetworks.filter((n) => (TOKEN_NETWORKS as NetworkId[]).includes(n)).every((n) => !!getCollectAddress(db, n)),
     };
@@ -113,6 +115,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       testnet: isTestnet(db),
       ...(ctx.demo ? { demo: true } : {}),
       checklist,
+      backup_daily: !!getAutoBackup(db),
+      two_fa_skipped: getSetting<boolean>(db, "two_fa_skipped") ?? false,
       attention,
       counts: {
         paid_today: count("SELECT COUNT(*) AS n FROM invoices WHERE status = 'paid' AND paid_at > ?", now() - 86_400_000),
@@ -481,8 +485,15 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     if (!pendingTotp) throw new ApiError(400, "setup_first", "Start 2FA setup first");
     if (!verifyTotp(pendingTotp, b.code, now())) throw new ApiError(400, "wrong_code", "Wrong code, try the next one");
     setTotpSecret(db, pendingTotp);
+    setSetting(db, "two_fa_skipped", false); // turned off later: the checklist asks again
     pendingTotp = null;
     return { enabled: true };
+  });
+
+  // The owner decided to go without it: only the checklist stops asking.
+  app.post("/2fa/skip", async () => {
+    setSetting(db, "two_fa_skipped", true);
+    return { ok: true };
   });
 
   app.post("/2fa/disable", async (req) => {

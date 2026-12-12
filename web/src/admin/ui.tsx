@@ -159,11 +159,6 @@ export function Card({ title, aside, children, id, className }: { title?: ReactN
   );
 }
 
-/** What the section is for: a gray line under its title. */
-export function How({ children }: { children: ReactNode }) {
-  return <p className="a-how">{children}</p>;
-}
-
 export type Tone = "gray" | "blue" | "amber" | "green";
 
 export function Badge({ tone = "gray", children }: { tone?: Tone; children: ReactNode }) {
@@ -264,11 +259,12 @@ export function ToggleRow({ title, sub, checked, onChange, disabled, extra, icon
   );
 }
 
-export function Segmented<V extends string>({ value, options, onChange, label }: { value: V; options: { value: V; label: ReactNode }[]; onChange: (v: V) => void; label: string }) {
+/** An option whose label is an icon is named by its hint. */
+export function Segmented<V extends string>({ value, options, onChange, label }: { value: V; options: { value: V; label: ReactNode; hint?: string }[]; onChange: (v: V) => void; label: string }) {
   return (
     <div className="a-seg" role="radiogroup" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={o.value === value ? "is-on" : ""} onClick={() => onChange(o.value)}>
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} aria-label={o.hint} title={o.hint} className={o.value === value ? "is-on" : ""} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}

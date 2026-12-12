@@ -83,6 +83,31 @@ describe("admin", () => {
     expect((await call("POST", "/wallet/backup-key", { code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(200);
   });
 
+  it("stops asking for 2FA when the owner goes without it, and asks again after it was on", async () => {
+    const skipped = async () => (await call("GET", "/overview")).json().two_fa_skipped;
+    expect(await skipped()).toBe(false);
+    expect((await call("POST", "/2fa/skip")).statusCode).toBe(200);
+    expect(await skipped()).toBe(true);
+    const setup = (await call("POST", "/2fa/setup")).json();
+    await call("POST", "/2fa/enable", { code: totpCode(setup.secret, Date.now()) });
+    expect(await skipped()).toBe(false);
+  });
+
+  it("counts the first payment only in real coins", async () => {
+    const inv = (await call("POST", "/invoices", { amount: "1.00" })).json();
+    const pay = (id: string, testnet: number) =>
+      db
+        .prepare(
+          `INSERT INTO payments (id, invoice_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, created_at, aml, testnet)
+           VALUES (?, ?, 'usdt_bep20', '0xa', ?, 0, '1', 100, 'confirmed', 1, 1, 1, 'off', ?)`,
+        )
+        .run(id, inv.id, id, testnet);
+    pay("a", 1);
+    expect((await call("GET", "/overview")).json().checklist.payment).toBe(false);
+    pay("b", 0);
+    expect((await call("GET", "/overview")).json().checklist.payment).toBe(true);
+  });
+
   it("edits rules and shows the network fee in coin and USD", async () => {
     db.prepare("INSERT INTO rates (asset, usd, sources, updated_at) VALUES ('TRX', '0.25', '{}', ?)").run(Date.now());
     const put = await call("PUT", "/rules", { clientPaysNetworkFee: true, sweepMinCents: { usdt_trc20: 1000 } });

@@ -4,7 +4,7 @@ import { getTheme, setTheme, type Theme } from "./theme";
 import { Link, match, navigate, type Loc } from "./router";
 import { SessionContext, useSession } from "./session";
 import { Loading, Modal, Segmented, useI18n, useT } from "./ui";
-import { IcBack, IcHealth, IcInvoices, IcLinks, IcMore, IcOverview, IcPlus, IcSettings, IcTopups, IcWarn } from "./icons";
+import { IcAuto, IcBack, IcHealth, IcInvoices, IcLinks, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSun, IcTopups, IcWarn } from "./icons";
 import { CreateInvoiceModal } from "./pages/CreateInvoice";
 import { OverviewPage } from "./pages/Overview";
 import { InvoicesPage } from "./pages/Invoices";
@@ -116,25 +116,29 @@ export function AdminShell({ loc }: { loc: Loc }) {
   );
 }
 
-/** Page header: title, optional back link and the page's own actions. */
-export function Page({ title, sub, back, actions, children, wide }: { title: ReactNode; sub?: ReactNode; back?: { to: string; label: string }; actions?: ReactNode; children: ReactNode; wide?: boolean }) {
+/** White header across the page (title, what the page is for, its actions, tabs) and the gray body with cards. */
+export function Page({ title, sub, how, back, actions, tabs, children }: { title: ReactNode; sub?: ReactNode; how?: string; back?: { to: string; label: string }; actions?: ReactNode; tabs?: ReactNode; children: ReactNode }) {
   return (
-    <div className={`a-page${wide ? " is-wide" : ""}`}>
-      {back && (
-        <Link to={back.to} className="a-back">
-          <IcBack />
-          {back.label}
-        </Link>
-      )}
-      <header className="a-page-head">
-        <div className="a-page-title">
-          <h1 className="a-h1">{title}</h1>
-          {sub && <div className="a-page-sub">{sub}</div>}
+    <>
+      <header className={`a-top${tabs ? " has-tabs" : ""}`}>
+        {back && (
+          <Link to={back.to} className="a-back">
+            <IcBack />
+            {back.label}
+          </Link>
+        )}
+        <div className="a-page-head">
+          <div className="a-page-title">
+            <h1 className="a-h1">{title}</h1>
+            {sub && <div className="a-page-sub">{sub}</div>}
+          </div>
+          {actions && <div className="a-row a-page-actions">{actions}</div>}
         </div>
-        {actions && <div className="a-row a-page-actions">{actions}</div>}
+        {how && <p className="a-how">{how}</p>}
+        {tabs}
       </header>
-      {children}
-    </div>
+      <div className="a-page">{children}</div>
+    </>
   );
 }
 
@@ -190,28 +194,30 @@ function SideFooter() {
   const [theme, setThemeState] = useState<Theme>(getTheme);
   return (
     <div className="a-side-foot">
-      <Segmented
-        label={t.theme.label}
-        value={theme}
-        onChange={(v) => {
-          setTheme(v);
-          setThemeState(v);
-        }}
-        options={[
-          { value: "system", label: t.theme.system },
-          { value: "light", label: t.theme.light },
-          { value: "dark", label: t.theme.dark },
-        ]}
-      />
-      <Segmented
-        label={t.langLabel}
-        value={lang}
-        onChange={setLang}
-        options={[
-          { value: "ru", label: "RU" },
-          { value: "en", label: "EN" },
-        ]}
-      />
+      <div className="a-side-prefs">
+        <Segmented
+          label={t.theme.label}
+          value={theme}
+          onChange={(v) => {
+            setTheme(v);
+            setThemeState(v);
+          }}
+          options={[
+            { value: "system", label: <IcAuto />, hint: t.theme.system },
+            { value: "light", label: <IcSun />, hint: t.theme.light },
+            { value: "dark", label: <IcMoon />, hint: t.theme.dark },
+          ]}
+        />
+        <Segmented
+          label={t.langLabel}
+          value={lang}
+          onChange={setLang}
+          options={[
+            { value: "ru", label: "RU" },
+            { value: "en", label: "EN" },
+          ]}
+        />
+      </div>
       <div className="a-version">
         <span className="a-mono">v{__APP_VERSION__}</span>
         <a href={RELEASES} target="_blank" rel="noopener noreferrer">

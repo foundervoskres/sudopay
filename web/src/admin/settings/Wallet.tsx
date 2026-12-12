@@ -17,7 +17,6 @@ import {
   ExtLink,
   Field,
   FormError,
-  How,
   Modal,
   QrCode,
   ReauthField,
@@ -53,7 +52,6 @@ function WalletBody({ w, reload }: { w: Wallet; reload: () => void }) {
   const enabled = s.networks?.enabled ?? ["usdt_trc20", "usdt_bep20"];
   return (
     <>
-      <How>{t.wallet.how}</How>
       <MoneyCard w={w} reload={reload} coins={[...TOKEN_NETS, ...(["btc", "ltc"] as const).filter((c) => enabled.includes(c) || w.xpubs[c] || w.received.some((r) => r.network === c))]} />
       <GasCard w={w} />
       <EnergyCard />

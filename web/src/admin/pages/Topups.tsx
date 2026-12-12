@@ -5,7 +5,7 @@ import { NetLabel } from "../NetworkMode";
 import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
-import { Addr, Async, Badge, Card, CopyButton, Empty, ExtLink, Field, FormError, How, Modal, QrCode, Spinner, useAction, useI18n, useLoad, useT, type Tone } from "../ui";
+import { Addr, Async, Badge, Card, CopyButton, Empty, ExtLink, Field, FormError, Modal, QrCode, Spinner, useAction, useI18n, useLoad, useT, type Tone } from "../ui";
 
 const TONE: Record<DepositStatus, Tone> = { detected: "blue", credited: "green", review: "amber", rejected: "gray", dropped: "gray" };
 
@@ -33,15 +33,20 @@ export function TopupsPage({ loc }: { loc: Loc }) {
   );
 
   return (
-    <Page title={t.nav.topups} actions={newButton("a-btn")}>
-      <How>{t.topups.how}</How>
-      <div className="a-tabs-line" role="tablist">
-        {(["list", "addresses"] as const).map((id) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setQuery({ tab: id === "list" ? "" : id })}>
-            {id === "list" ? t.topups.tabList : t.topups.tabAddresses}
-          </button>
-        ))}
-      </div>
+    <Page
+      title={t.nav.topups}
+      how={t.topups.how}
+      actions={newButton("a-btn")}
+      tabs={
+        <div className="a-tabs-line" role="tablist">
+          {(["list", "addresses"] as const).map((id) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setQuery({ tab: id === "list" ? "" : id })}>
+              {id === "list" ? t.topups.tabList : t.topups.tabAddresses}
+            </button>
+          ))}
+        </div>
+      }
+    >
       <form
         className="a-filters"
         onSubmit={(e) => {

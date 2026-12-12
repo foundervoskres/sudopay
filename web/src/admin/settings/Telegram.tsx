@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Telegram } from "../api";
 import { useSession } from "../session";
-import { Async, Badge, Card, ConfirmModal, ExtLink, Field, FormError, How, Segmented, Spinner, useAction, useI18n, useLoad, useT } from "../ui";
+import { Async, Badge, Card, ConfirmModal, ExtLink, Field, FormError, Segmented, Spinner, useAction, useI18n, useLoad, useT } from "../ui";
 
 export function TelegramSettings() {
   const load = useLoad(() => api.telegram(), []);
@@ -78,7 +78,6 @@ function TelegramBody({ tg, setTg, reload }: { tg: Telegram; setTg: (tg: Telegra
 
   return (
     <>
-      <How>{t.tg.how}</How>
       <Card
         title={t.tg.title}
         aside={tg.connected ? tg.linked ? <Badge tone="green">{t.tg.linked}</Badge> : <Badge tone="amber">{t.tg.notLinked}</Badge> : <Badge>{t.tg.off}</Badge>}

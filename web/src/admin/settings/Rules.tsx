@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, type Aml, type NetworkId, type Rules, type RulesResponse } from "../api";
 import { cents, NETWORK_ORDER, netShort, toCents, TOKEN_NETS, usd } from "../fmt";
 import { NetLabel } from "../NetworkMode";
-import { Async, Card, Field, FormError, How, Spinner, ToggleRow, useAction, useLoad, useT } from "../ui";
+import { Async, Card, Field, FormError, Spinner, ToggleRow, useAction, useLoad, useT } from "../ui";
 
 export function RulesSettings() {
   const t = useT();
@@ -11,7 +11,6 @@ export function RulesSettings() {
     <Async load={load}>
       {([rules, aml]) => (
         <div className="a-col">
-          <How>{t.rules.how}</How>
           <RulesForm key={JSON.stringify(rules.rules)} data={rules} onSaved={() => void load.reload()} />
           <AmlCard key={JSON.stringify(aml)} aml={aml} onSaved={() => void load.reload()} />
         </div>

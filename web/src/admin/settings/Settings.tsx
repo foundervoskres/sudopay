@@ -28,6 +28,16 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
     access: t.settings.access,
     backup: t.settings.backup,
   };
+  const how: Record<Section, string> = {
+    shop: t.shop.how,
+    wallet: t.wallet.how,
+    networks: t.nets.how,
+    rules: t.rules.how,
+    telegram: t.tg.how,
+    api: t.apiS.how,
+    access: t.access.how,
+    backup: t.backup.how,
+  };
 
   // On a phone the tabs scroll sideways: keep the open one in sight.
   const tabs = useRef<HTMLElement>(null);
@@ -56,17 +66,22 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
   }, [loc.hash, cur]);
 
   return (
-    <Page title={t.nav.settings}>
-      <nav ref={tabs} className="a-tabs-line" aria-label={t.nav.settings}>
-        {SECTIONS.map((s) => (
-          <Link key={s} to={`/admin/settings/${s}`} className={s === cur ? "is-active" : ""} aria-current={s === cur ? "page" : undefined}>
-            {label[s]}
-          </Link>
-        ))}
-        <button type="button" className="a-tabs-end" onClick={() => void logout()}>
-          <IcLogout /> {t.logout}
-        </button>
-      </nav>
+    <Page
+      title={t.nav.settings}
+      how={how[cur]}
+      tabs={
+        <nav ref={tabs} className="a-tabs-line" aria-label={t.nav.settings}>
+          {SECTIONS.map((s) => (
+            <Link key={s} to={`/admin/settings/${s}`} className={s === cur ? "is-active" : ""} aria-current={s === cur ? "page" : undefined}>
+              {label[s]}
+            </Link>
+          ))}
+          <button type="button" className="a-tabs-end" onClick={() => void logout()}>
+            <IcLogout /> {t.logout}
+          </button>
+        </nav>
+      }
+    >
       <div className="a-settings-body">
         {cur === "shop" && <ShopSettings />}
         {cur === "wallet" && <WalletSettings />}

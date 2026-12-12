@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type PayLink } from "../api";
 import { toCents, usd } from "../fmt";
 import { Page } from "../Shell";
-import { Async, Card, CopyButton, Empty, ErrorState, ExtLink, Field, FormError, How, Modal, QrCode, Segmented, Spinner, Switch, useAction, useLoad, useT } from "../ui";
+import { Async, Card, CopyButton, Empty, ErrorState, ExtLink, Field, FormError, Modal, QrCode, Segmented, Spinner, Switch, useAction, useLoad, useT } from "../ui";
 
 const bare = (url: string) => url.replace(/^https?:\/\//, "");
 
@@ -25,8 +25,7 @@ export function LinksPage() {
   );
 
   return (
-    <Page title={t.nav.links} actions={newButton("a-btn")}>
-      <How>{t.links.how}</How>
+    <Page title={t.nav.links} how={t.links.how} actions={newButton("a-btn")}>
       {!!error && <ErrorState error={error} />}
       <Async load={load}>
         {({ data }) =>

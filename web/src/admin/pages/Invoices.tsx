@@ -101,21 +101,22 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
           </button>
         )
       }
+      tabs={
+        <div className="a-tabs-line" role="tablist">
+          {(
+            [
+              ["all", t.inv.tabAll],
+              ["decide", decideCount ? `${t.inv.tabDecide} · ${decideCount}` : t.inv.tabDecide],
+              ["orphans", orphans.length ? `${t.inv.tabOrphans} · ${orphans.length}` : t.inv.tabOrphans],
+            ] as [Tab, string][]
+          ).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "is-on" : ""} onClick={() => setQuery({ tab: id === "all" ? "" : id })}>
+              {label}
+            </button>
+          ))}
+        </div>
+      }
     >
-      <div className="a-tabs-line" role="tablist">
-        {(
-          [
-            ["all", t.inv.tabAll],
-            ["decide", decideCount ? `${t.inv.tabDecide} · ${decideCount}` : t.inv.tabDecide],
-            ["orphans", orphans.length ? `${t.inv.tabOrphans} · ${orphans.length}` : t.inv.tabOrphans],
-          ] as [Tab, string][]
-        ).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "is-on" : ""} onClick={() => setQuery({ tab: id === "all" ? "" : id })}>
-            {label}
-          </button>
-        ))}
-      </div>
-
       {tab === "all" && (
         <form
           className="a-filters"

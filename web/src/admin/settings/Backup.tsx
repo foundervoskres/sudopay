@@ -4,7 +4,7 @@ import { api, downloadBackup, type Backup } from "../api";
 import { ago, dt, fileSize } from "../fmt";
 import { IcFile, IcLock } from "../icons";
 import { useSession } from "../session";
-import { Async, Badge, Card, Cmd, Field, FormError, How, Modal, ReauthModal, Spinner, Switch, useAction, useI18n, useLoad, useT } from "../ui";
+import { Async, Badge, Card, Cmd, Field, FormError, Modal, ReauthModal, Spinner, Switch, useAction, useI18n, useLoad, useT } from "../ui";
 import { WordCheck, WordGrid } from "./Wallet";
 
 /** What brings the shop back when the server is gone: the file (everything) and the words (the money only). */
@@ -14,7 +14,6 @@ export function BackupSettings() {
   const reload = () => void load.reload();
   return (
     <div className="a-col">
-      <How>{t.backup.how}</How>
       <Async load={load}>
         {(b) => (
           <>

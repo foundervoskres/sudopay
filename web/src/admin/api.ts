@@ -59,6 +59,7 @@ export interface Checklist {
   domain: boolean;
   shop: boolean;
   collect_addresses: boolean;
+  payment: boolean;
 }
 
 export type Attention =
@@ -128,6 +129,10 @@ export interface Overview {
   /** The public live demo: 2FA can't be turned on there. */
   demo?: boolean;
   checklist: Checklist;
+  /** The backup goes to Telegram every day. */
+  backup_daily: boolean;
+  /** The owner chose to go without 2FA. */
+  two_fa_skipped: boolean;
   attention: Attention[];
   counts: { paid_today: number; open: number };
   volume_today: string;
@@ -354,6 +359,7 @@ export const api = {
   changePassword: (b: { current: string; password: string }) => post<{ ok: true; logged_out: boolean }>("/api/admin/password", b),
   twoFaSetup: () => post<{ secret: string; otpauth_url: string }>("/api/admin/2fa/setup"),
   twoFaEnable: (code: string) => post<{ enabled: true }>("/api/admin/2fa/enable", { code }),
+  twoFaSkip: () => post<{ ok: true }>("/api/admin/2fa/skip", {}),
   twoFaDisable: (b: Reauth) => post<{ enabled: false }>("/api/admin/2fa/disable", b),
 
   shop: () => get<Shop>("/api/admin/shop"),
