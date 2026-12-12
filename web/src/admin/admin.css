@@ -318,6 +318,10 @@
   flex-direction: column;
   gap: 2px;
 }
+/* money above, the server below */
+.a-nav-gap {
+  height: 14px;
+}
 .a-nav-item {
   height: 34px;
   display: flex;

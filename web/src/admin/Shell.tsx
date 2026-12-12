@@ -195,10 +195,11 @@ function Sidebar({ section }: { section: string }) {
       </div>
       <nav className="a-nav" aria-label={t.nav.label}>
         <NavItem to="/admin" icon={<IcOverview />} label={t.nav.overview} active={section === ""} />
-        <NavItem to="/admin/invoices" icon={<IcInvoices />} label={t.nav.invoices} active={section === "invoices"} badge={needsDecision(s.overview)} />
-        <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
-        <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
         <NavItem to="/admin/wallet" icon={<IcWallet />} label={t.nav.wallet} active={section === "wallet"} />
+        <NavItem to="/admin/invoices" icon={<IcInvoices />} label={t.nav.invoices} active={section === "invoices"} badge={needsDecision(s.overview)} />
+        <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
+        <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
+        <span className="a-nav-gap" aria-hidden="true" />
         <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
         <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
       </nav>
@@ -277,8 +278,8 @@ function TabBar({ section }: { section: string }) {
           </span>
           <span>{t.nav.newInvoiceShort}</span>
         </button>
-        {tab("/admin/settings", <IcSettings />, t.nav.settings, section === "settings")}
-        <button type="button" className={`a-tab${["wallet", "health", "links", "topups"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
+        {tab("/admin/wallet", <IcWallet />, t.nav.wallet, section === "wallet")}
+        <button type="button" className={`a-tab${["topups", "links", "health", "settings"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
           <span className="a-tab-ic">
             <IcMore />
           </span>
@@ -288,10 +289,11 @@ function TabBar({ section }: { section: string }) {
       <Modal open={more} onClose={() => setMore(false)} title={t.nav.more}>
         <div className="a-stack" onClick={(e) => (e.target as HTMLElement).closest("a") && setMore(false)}>
           <nav className="a-nav">
-            <NavItem to="/admin/wallet" icon={<IcWallet />} label={t.nav.wallet} active={section === "wallet"} />
-            <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
-            <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
             <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
+            <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
+            <span className="a-nav-gap" aria-hidden="true" />
+            <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
+            <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
           </nav>
           <button type="button" className="a-nav-item a-logout" onClick={() => void logout()}>
             {t.logout}
