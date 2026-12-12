@@ -1,11 +1,12 @@
 import { useMemo } from "react";
 import { create } from "qrcode";
+import { NetIcon } from "./NetIcon";
 
 /**
  * The QR holds only the address: exchanges don't read QR codes with an amount.
  * Dark modules on a white plate in both themes, with a quiet zone; level H leaves room for the coin chip.
  */
-export function Qr({ value, glyph, size, label }: { value: string; glyph: string; size: number; label: string }) {
+export function Qr({ value, network, size, label }: { value: string; network: string; size: number; label: string }) {
   const { path, n } = useMemo(() => {
     const qr = create(value, { errorCorrectionLevel: "H" });
     const n = qr.modules.size;
@@ -21,7 +22,7 @@ export function Qr({ value, glyph, size, label }: { value: string; glyph: string
         <path d={path} fill="#0E1116" />
       </svg>
       <span className="qr-chip" aria-hidden="true">
-        {glyph}
+        <NetIcon id={network} />
       </span>
     </div>
   );

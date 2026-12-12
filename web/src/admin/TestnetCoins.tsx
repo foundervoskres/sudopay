@@ -1,5 +1,6 @@
 import type { Networks } from "./api";
 import { TESTNET_ITEMS } from "./testnet";
+import { NetLabel } from "./NetworkMode";
 import { Addr, Card, CopyButton, ExtLink, useI18n } from "./ui";
 
 /** «Тестовая сеть: где взять монеты» — shown only in testnet mode. */
@@ -19,7 +20,11 @@ export function TestnetCoins({ nets, only }: { nets: Pick<Networks, "testnet" | 
           return (
             <div key={i.id} className={`a-faucet${i.unavailable ? " is-off" : ""}`}>
               <div className="a-faucet-head">
-                <span className="a-strong a-mono">{i.coin}</span>
+                <span className="a-strong">
+                  <NetLabel id={i.network} size={20}>
+                    {i.coin}
+                  </NetLabel>
+                </span>
                 <span className="a-sec">{i.what[lang]}</span>
               </div>
               {v && (

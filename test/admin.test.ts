@@ -8,6 +8,7 @@ import { buildApp, SESSION_COOKIE } from "../src/http/app.js";
 import { Keyring, seedPath } from "../src/chain/keys.js";
 import { totpCode } from "../src/auth/totp.js";
 import { getCollectAddress } from "../src/sweep/common.js";
+import { saveRules } from "../src/invoices/rules.js";
 
 const WORDS = "test test test test test test test test test test test junk";
 const PASSWORD = "correct horse battery";
@@ -157,6 +158,16 @@ describe("admin", () => {
     const test = (await call("GET", "/networks")).json();
     expect(test.tokens.usdt_trc20).toBe("TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf");
     expect(test.explorer_tx.btc).toBe("https://mempool.space/testnet4/tx/");
+  });
+
+  it("test mode: a network that is on but can't work there doesn't block changing the others", async () => {
+    saveRules(db, { enabledNetworks: ["usdt_trc20", "usdt_bep20", "btc", "ltc"] });
+    await call("PUT", "/networks", { testnet: true });
+    const res = await call("PUT", "/networks", { enabled: ["usdt_trc20", "btc", "ltc"] });
+    expect(res.json()).toEqual({ testnet: true, enabled: ["usdt_trc20", "btc", "ltc"] });
+    await call("PUT", "/networks", { enabled: ["usdt_trc20"] });
+    expect((await call("PUT", "/networks", { enabled: ["usdt_trc20", "ltc"] })).json().error.code).toBe("network_unavailable");
+    expect((await call("PUT", "/networks", { enabled: ["usdt_trc20", "btc"] })).json().error.code).toBe("xpub_required");
   });
 
   it("does not turn AML or energy rental on without keys", async () => {

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api, type Invoice, type Sweep, type WebhookEvent } from "../api";
 import { assetOf, coin, dt, netShort, shortHash, statusBadge, txUrl, usd } from "../fmt";
+import { NetLabel } from "../NetworkMode";
 import { Link } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
@@ -143,7 +144,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
                     <span className="r">
                       <span className="a-num">{coin(p.amount)}</span>
                       <span className="a-unit">
-                        {assetOf(p.network)} · {netShort(p.network)}
+                        <NetLabel id={p.network}>{assetOf(p.network)} · {netShort(p.network)}</NetLabel>
                       </span>
                     </span>
                     <span>
@@ -167,7 +168,9 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
                 <div key={a.network} className="a-inset a-stack-sm">
                   <div className="a-row a-between">
                     <span className="a-strong">
-                      {assetOf(a.network)} · {netShort(a.network)}
+                      <NetLabel id={a.network} size={20}>
+                        {assetOf(a.network)} · {netShort(a.network)}
+                      </NetLabel>
                     </span>
                     <span>
                       <span className="a-num">{coin(a.amount_due)}</span> <span className="a-unit">{assetOf(a.network)}</span>

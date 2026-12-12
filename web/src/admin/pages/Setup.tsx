@@ -6,6 +6,8 @@ import { Addr, Badge, Callout, Cmd, CopyButton, Ends, ExtLink, Field, FormError,
 import { AuthFrame } from "./AuthFrame";
 import { TwoFaSetup } from "../settings/Access";
 import { needsType, WordCheck, WordGrid } from "../settings/Wallet";
+import { NetIcon } from "../../NetIcon";
+import { ModeSwitch, NetLabel, useNetSub } from "../NetworkMode";
 import { TestnetCoins } from "../TestnetCoins";
 import { IcCheck } from "../icons";
 
@@ -369,6 +371,7 @@ function NetworksStep({ selected: initial, onNext, onBack }: { selected: Network
   const t = useT();
   const [nets, setNets] = useState<Networks | null>(null);
   const [selected, setSelected] = useState<NetworkId[]>(initial);
+  const netSub = useNetSub();
   const act = useAction();
   useEffect(() => {
     api.networks().then((n) => {
@@ -378,36 +381,46 @@ function NetworksStep({ selected: initial, onNext, onBack }: { selected: Network
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (!nets) return act.error ? <FormError error={act.error} /> : <Loading />;
+  const here = (id: NetworkId) => !!nets.available.find((n) => n.id === id)?.released;
+  // Litecoin stays picked while test mode is on, but goes no further than this step.
+  const usable = selected.filter(here);
   const toggle = (id: NetworkId, on: boolean) => setSelected(on ? NETWORK_ORDER.filter((n) => n === id || selected.includes(n)) : selected.filter((n) => n !== id));
   return (
     <form
       className="a-stack-lg"
       onSubmit={(e) => {
         e.preventDefault();
-        onNext(selected);
+        onNext(usable);
       }}
     >
       <StepHead n={2} title={t.setup.netTitle} text={t.setup.netText} />
+      <ModeSwitch
+        testnet={nets.testnet}
+        disabled={act.busy}
+        onChange={async (v) => {
+          const ok = await act.run(() => api.saveNetworks({ testnet: v }));
+          if (ok) setNets(await api.networks());
+        }}
+      />
       <div className="a-toggles">
         {NETWORK_ORDER.map((id) => {
-          const n = nets.available.find((x) => x.id === id);
-          if (!n?.released) return null;
-          return <ToggleRow key={id} title={t.nets.title[id]} sub={id === "btc" || id === "ltc" ? `${t.nets.sub[id]} · ${t.setup.xpubLater}` : t.nets.sub[id]} checked={selected.includes(id)} onChange={(v) => toggle(id, v)} />;
+          const base = netSub(id, nets.testnet);
+          return (
+            <ToggleRow
+              key={id}
+              icon={<NetIcon id={id} />}
+              title={t.nets.title[id]}
+              sub={here(id) && (id === "btc" || id === "ltc") ? `${base} · ${t.setup.xpubLater}` : base}
+              checked={selected.includes(id)}
+              off={here(id) ? undefined : t.nets.notInTest}
+              onChange={(v) => toggle(id, v)}
+            />
+          );
         })}
-        <ToggleRow
-          title={t.nets.testnet}
-          sub={t.nets.testnetSub}
-          checked={nets.testnet}
-          disabled={act.busy}
-          onChange={async (v) => {
-            const ok = await act.run(() => api.saveNetworks({ testnet: v }));
-            if (ok) setNets(await api.networks());
-          }}
-        />
       </div>
       <FormError error={act.error} />
-      {!selected.length && <p className="a-hint a-amb">{t.setup.pickOne}</p>}
-      <Nav onBack={onBack} next={() => undefined} disabled={!selected.length} />
+      {!usable.length && <p className="a-hint a-amb">{t.setup.pickOne}</p>}
+      <Nav onBack={onBack} next={() => undefined} disabled={!usable.length} />
     </form>
   );
 }
@@ -522,7 +535,7 @@ function HaveWallet({ sel, twoFa, password, onNext, onBack }: { sel: NetworkId[]
           {sel
             .filter((n) => TOKEN_NETS.includes(n))
             .map((n) => (
-              <Field key={n} label={n === "usdt_trc20" ? t.setup.tronAddress : t.setup.bscAddress} error={errors[n] ? <ErrLine err={errors[n]} /> : v[n] && !valid(n) ? (n === "usdt_trc20" ? t.wallet.notTron : t.wallet.notBsc) : null}>
+              <Field key={n} label={<NetLabel id={n}>{n === "usdt_trc20" ? t.setup.tronAddress : t.setup.bscAddress}</NetLabel>} error={errors[n] ? <ErrLine err={errors[n]} /> : v[n] && !valid(n) ? (n === "usdt_trc20" ? t.wallet.notTron : t.wallet.notBsc) : null}>
                 <input className="a-input a-mono" value={v[n]} onChange={(e) => setV({ ...v, [n]: e.target.value })} placeholder={n === "usdt_trc20" ? "T…" : "0x…"} spellCheck={false} />
                 {valid(n) && <Ends value={v[n].trim()} />}
               </Field>
@@ -536,7 +549,7 @@ function HaveWallet({ sel, twoFa, password, onNext, onBack }: { sel: NetworkId[]
           {sel
             .filter((n): n is "btc" | "ltc" => n === "btc" || n === "ltc")
             .map((n) => (
-              <Field key={n} label={`${n.toUpperCase()} · xpub / zpub`} error={errors[n] ? <ErrLine err={errors[n]} /> : null}>
+              <Field key={n} label={<NetLabel id={n}>{n.toUpperCase()} · xpub / zpub</NetLabel>} error={errors[n] ? <ErrLine err={errors[n]} /> : null}>
                 <textarea className="a-input a-mono a-textarea" rows={2} value={v[n]} onChange={(e) => setV({ ...v, [n]: e.target.value })} spellCheck={false} />
               </Field>
             ))}
@@ -570,7 +583,9 @@ function FirstAddresses({ first, onNext }: { first: Partial<Record<"btc" | "ltc"
       <StepHead n={3} title={t.setup.compareTitle} text={t.wallet.compareFirst} />
       {(Object.entries(first) as ["btc" | "ltc", string[]][]).map(([c, list]) => (
         <section key={c} className="a-wblock">
-          <span className="a-strong">{c.toUpperCase()}</span>
+          <span className="a-strong">
+            <NetLabel id={c} size={20} />
+          </span>
           <ol className="a-first-addrs">
             {list.map((a) => (
               <li key={a}>
@@ -617,6 +632,9 @@ function CreateWallet({ sel, testnet, twoFa, password, onNext, onBack }: { sel: 
             <Badge tone="amber">{t.setup.yourMoney}</Badge>
           </div>
           <WordGrid words={words} />
+          <div className="a-row">
+            <CopyButton text={words.join(" ")} label={t.setup.phraseCopy} className="a-btn" />
+          </div>
           <p className="a-hint">{t.setup.phraseWarn}</p>
         </section>
         <Nav
@@ -670,20 +688,26 @@ function CreateWallet({ sel, testnet, twoFa, password, onNext, onBack }: { sel: 
       }}
     >
       <StepHead n={3} title={t.setup.derivedTitle} text={t.setup.derivedText} />
-      <section className="a-wblock">
+      <section className="a-wblock a-derived">
         {sel.map((n) => (
-          <div key={n} className="a-stack-sm">
-            <span className="a-lbl">{t.nets.title[n]}</span>
-            {n === "btc" || n === "ltc" ? <span className="a-mono a-wrap">{v[n]}</span> : <Addr value={v[n]} />}
-            {errors[n] ? (
-              <span className="a-field-error">
-                <ErrLine err={errors[n]} />
-              </span>
-            ) : null}
+          <div key={n} className="a-derived-row">
+            <NetIcon id={n} />
+            <div className="a-stack-sm">
+              <div>
+                <p className="a-strong">{t.nets.title[n]}</p>
+                <p className="a-hint">{n === "btc" || n === "ltc" ? t.setup.derivedKey : t.setup.derivedAddress}</p>
+              </div>
+              {n === "btc" || n === "ltc" ? <span className="a-addr">{v[n]}</span> : <Addr value={v[n]} />}
+              {n === "usdt_trc20" && <p className="a-hint">{t.setup.checkInTrust(`${v[n].slice(0, 4)} … ${v[n].slice(-4)}`)}</p>}
+              {errors[n] ? (
+                <span className="a-field-error">
+                  <ErrLine err={errors[n]} />
+                </span>
+              ) : null}
+            </div>
           </div>
         ))}
       </section>
-      {sel.includes("usdt_trc20") && <p className="a-hint">{t.setup.checkInTrust(`${v.usdt_trc20.slice(0, 4)} … ${v.usdt_trc20.slice(-4)}`)}</p>}
       <WalletReauth twoFa={twoFa} password={password} value={r} onChange={setR} />
       <Nav onBack={onBack} next={() => undefined} nextLabel={t.setup.saveAddresses} disabled={!reauthFilled(reauth, twoFa)} busy={busy} />
     </form>
@@ -714,19 +738,22 @@ function GasStep({ selected, onNext, onBack }: { selected: NetworkId[]; onNext: 
         <>
           {tokens.length > 0 && (
             <>
-              <p className="a-strong">{t.setup.gasPut(tokens.includes("usdt_trc20"), tokens.includes("usdt_bep20"))}</p>
-              <p className="a-sec">{t.setup.gasWhy}</p>
               <div className="a-gas-grid">
                 {tokens.map((n) => {
-                  const address = n === "usdt_trc20" ? nets.gas.tron : nets.gas.evm;
+                  const tron = n === "usdt_trc20";
+                  const address = tron ? nets.gas.tron : nets.gas.evm;
                   return (
                     <section key={n} className="a-wblock a-gas">
-                      <div className="a-row a-between">
-                        <span className="a-strong">{n === "usdt_trc20" ? "TRON · TRX" : "BSC · BNB"}</span>
-                        <CopyButton text={address} className="a-btn xs" />
+                      <div className="a-row a-gas-net">
+                        <NetIcon id={n} />
+                        <div>
+                          <p className="a-strong">{tron ? t.setup.gasPutTron : t.setup.gasPutBsc}</p>
+                          <p className="a-hint">{tron ? t.setup.gasForTron : t.setup.gasForBsc}</p>
+                        </div>
                       </div>
                       <QrCode value={address} size={140} label={address} />
                       <Addr value={address} />
+                      <CopyButton text={address} />
                     </section>
                   );
                 })}

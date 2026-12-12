@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Energy, type EnergyProvider, type NetworkId, type Reauth, type Sweep, type Wallet } from "../api";
 import { addressUrl, assetOf, coin, dt, isEvm, isTron, netShort, shortAddr, shortHash, TOKEN_NETS, txUrl } from "../fmt";
+import { NetLabel } from "../NetworkMode";
 import { useSession } from "../session";
 import {
   Addr,
@@ -75,7 +76,7 @@ function CollectCard({ w, reload }: { w: Wallet; reload: () => void }) {
           const a = w.collect[n] ?? null;
           return (
             <div key={n} className="a-kv a-kv-wide">
-              <span className="a-kv-k">USDT · {n === "usdt_trc20" ? "TRON" : "BSC"}</span>
+              <span className="a-kv-k"><NetLabel id={n}>USDT · {n === "usdt_trc20" ? "TRON" : "BSC"}</NetLabel></span>
               <span className="a-kv-v a-row a-between a-wrap a-gap-sm">
                 {a ? <Addr value={a} /> : <Badge tone="amber">{t.wallet.notSet}</Badge>}
                 <button type="button" className="a-btn sm" onClick={() => setEditing(n)}>
@@ -101,7 +102,11 @@ function ChangeAddressModal({ network, current, onClose, onDone }: { network: Ne
   const a = address.trim();
   const formatOk = tron ? isTron(a) : isEvm(a);
   return (
-    <Modal open onClose={onClose} title={t.wallet.changeTitle(tron ? "TRON" : "BSC")}>
+    <Modal open onClose={onClose} title={
+        <NetLabel id={network} size={20}>
+          {t.wallet.changeTitle(tron ? "TRON" : "BSC")}
+        </NetLabel>
+      }>
       <form
         className="a-stack"
         onSubmit={async (e) => {
@@ -154,7 +159,9 @@ function XpubCard({ w, reload }: { w: Wallet; reload: () => void }) {
           const x = w.xpubs[c];
           return (
             <div key={c} className="a-kv a-kv-wide">
-              <span className="a-kv-k">{c.toUpperCase()}</span>
+              <span className="a-kv-k">
+                <NetLabel id={c} />
+              </span>
               <span className="a-kv-v a-row a-between a-wrap a-gap-sm">
                 {x ? (
                   <span className="a-mono a-ellipsis" title={x.xpub}>
@@ -268,7 +275,9 @@ function GasCard({ w }: { w: Wallet }) {
           const g = gas.data?.data.find((x) => x.network === n);
           return (
             <div key={n} className="a-kv a-kv-wide">
-              <span className="a-kv-k">{n === "usdt_trc20" ? t.wallet.gasTron : t.wallet.gasBsc}</span>
+              <span className="a-kv-k">
+                <NetLabel id={n}>{n === "usdt_trc20" ? t.wallet.gasTron : t.wallet.gasBsc}</NetLabel>
+              </span>
               <span className="a-kv-v a-stack-sm">
                 {g ? <GasLine g={g} /> : gas.loading && <Spinner />}
                 <Addr value={address} />
@@ -460,7 +469,7 @@ function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void 
                 <span className="r">
                   <span className="a-num">{coin(x.amount)}</span>
                   <span className="a-unit">
-                    {assetOf(x.network)} · {netShort(x.network)}
+                    <NetLabel id={x.network}>{assetOf(x.network)} · {netShort(x.network)}</NetLabel>
                   </span>
                 </span>
                 <span className="a-sec a-mono">{x.gas_spent ?? "—"}</span>

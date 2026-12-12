@@ -255,15 +255,16 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
 }
 
 /** A setting row: text on the left, a switch on the right. */
-export function ToggleRow({ title, sub, checked, onChange, disabled, extra }: { title: ReactNode; sub?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; extra?: ReactNode }) {
+export function ToggleRow({ title, sub, checked, onChange, disabled, extra, icon, off }: { icon?: ReactNode; /** Can't be switched now: shown instead of the switch. */ off?: string; title: ReactNode; sub?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; extra?: ReactNode }) {
   return (
-    <div className="a-toggle-row">
+    <div className={`a-toggle-row${off ? " is-off" : ""}`}>
+      {icon}
       <div className="a-toggle-text">
         <span className="a-strong">{title}</span>
         {sub && <span className="a-sub">{sub}</span>}
         {extra}
       </div>
-      <Switch checked={checked} onChange={onChange} disabled={disabled} label={typeof title === "string" ? title : ""} />
+      {off ? <span className="a-off-tag">{off}</span> : <Switch checked={checked} onChange={onChange} disabled={disabled} label={typeof title === "string" ? title : ""} />}
     </div>
   );
 }

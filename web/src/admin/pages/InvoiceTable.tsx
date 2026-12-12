@@ -1,5 +1,6 @@
 import type { Invoice } from "../api";
-import { assetOf, coin, dt, netShort, statusBadge, usd } from "../fmt";
+import { assetOf, coin, dt, statusBadge, usd } from "../fmt";
+import { NetLabel } from "../NetworkMode";
 import { navigate } from "../router";
 import { Badge, Tag, useI18n } from "../ui";
 import { dec } from "../../format";
@@ -93,7 +94,7 @@ export function InvoiceTable({ rows }: { rows: Invoice[] }) {
               )}
             </span>
             <span className="a-sec c-net" role="cell">
-              {net ? netShort(net) : "—"}
+              {net ? <NetLabel id={net} /> : "—"}
             </span>
             <span className="c-status" role="cell">
               <StatusCell inv={inv} />

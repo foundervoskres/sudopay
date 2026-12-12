@@ -3,15 +3,17 @@ import type { ADict, Lang } from "./i18n";
 import type { Tone } from "./ui";
 import { dec } from "../format";
 
-export const NET: Record<NetworkId, { asset: string; short: string; decimals: number; glyph: string; gasAsset: string | null }> = {
-  usdt_trc20: { asset: "USDT", short: "TRC20", decimals: 6, glyph: "T", gasAsset: "TRX" },
-  usdt_bep20: { asset: "USDT", short: "BEP20", decimals: 18, glyph: "B", gasAsset: "BNB" },
-  btc: { asset: "BTC", short: "BTC", decimals: 8, glyph: "₿", gasAsset: null },
-  ltc: { asset: "LTC", short: "LTC", decimals: 8, glyph: "Ł", gasAsset: null },
+export const NET: Record<NetworkId, { asset: string; short: string; decimals: number; gasAsset: string | null }> = {
+  usdt_trc20: { asset: "USDT", short: "TRC20", decimals: 6, gasAsset: "TRX" },
+  usdt_bep20: { asset: "USDT", short: "BEP20", decimals: 18, gasAsset: "BNB" },
+  btc: { asset: "BTC", short: "BTC", decimals: 8, gasAsset: null },
+  ltc: { asset: "LTC", short: "LTC", decimals: 8, gasAsset: null },
 };
 export const NETWORK_ORDER: NetworkId[] = ["usdt_trc20", "usdt_bep20", "btc", "ltc"];
 export const TOKEN_NETS: NetworkId[] = ["usdt_trc20", "usdt_bep20"];
 
+/** The network whose logo stands for a coin: TRX → TRON, BNB → BNB Chain. */
+export const assetNet = (asset: string) => ({ TRX: "usdt_trc20", BNB: "usdt_bep20" })[asset] ?? asset.toLowerCase();
 export const netShort = (n: string) => NET[n as NetworkId]?.short ?? n;
 export const assetOf = (n: string) => NET[n as NetworkId]?.asset ?? n.toUpperCase();
 

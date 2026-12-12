@@ -1,5 +1,6 @@
 import { api, type GasBalance, type Sweep } from "../api";
-import { addressUrl, ago, assetOf, coin, dt, netShort, TOKEN_NETS } from "../fmt";
+import { addressUrl, ago, assetNet, assetOf, coin, dt, TOKEN_NETS } from "../fmt";
+import { NetLabel } from "../NetworkMode";
 import { Link } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
@@ -30,7 +31,7 @@ export function HealthPage() {
                     .filter((n) => nets.enabled.includes(n.id))
                     .map((n) => (
                       <div key={n.id} className="a-kv">
-                        <span className="a-kv-k">{n.title}</span>
+                        <span className="a-kv-k"><NetLabel id={n.id}>{n.title}</NetLabel></span>
                         <span className="a-kv-v"><NetState ready={n.ready} readAt={nets.read[n.id]?.updated_at} /></span>
                       </div>
                     ))}
@@ -55,7 +56,9 @@ export function HealthPage() {
                       const stale = Date.now() - Date.parse(r.updated_at) > STALE_MS;
                       return (
                         <div key={r.asset} className="a-kv">
-                          <span className="a-kv-k a-mono">{r.asset}</span>
+                          <span className="a-kv-k">
+                            <NetLabel id={assetNet(r.asset)}>{r.asset}</NetLabel>
+                          </span>
                           <span className="a-kv-v a-row a-gap-sm a-wrap">
                             <span className="a-num">${dec.norm(r.usd)}</span>
                             <span className="a-sec">{t.health.sources(Object.keys(r.sources).length)}</span>
@@ -78,7 +81,7 @@ export function HealthPage() {
                   return (
                     <div key={n} className="a-inset a-stack-sm">
                       <div className="a-row a-between">
-                        <span className="a-strong">{n === "usdt_trc20" ? "TRX · TRON" : "BNB · BSC"}</span>
+                        <span className="a-strong"><NetLabel id={n} size={20}>{n === "usdt_trc20" ? "TRX · TRON" : "BNB · BSC"}</NetLabel></span>
                         <CopyButton text={address} className="a-btn xs" />
                       </div>
                       {g && <GasLine g={g} />}
@@ -102,7 +105,9 @@ export function HealthPage() {
                     const q = open.filter((x) => x.network === n);
                     return (
                       <div key={n} className="a-kv">
-                        <span className="a-kv-k">{netShort(n)}</span>
+                        <span className="a-kv-k">
+                          <NetLabel id={n} />
+                        </span>
                         <span className="a-kv-v">{q.length ? <QueueLine q={q} /> : <Dot tone="green">{t.health.queueEmpty}</Dot>}</span>
                       </div>
                     );

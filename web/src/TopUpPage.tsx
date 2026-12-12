@@ -5,6 +5,7 @@ import { addressChunks, dec, safeUrl, shortAddress, supportHref, usd, when } fro
 import { Foot, ShopLogo } from "./Frame";
 import { dicts, type Lang } from "./i18n";
 import { CheckIcon, CopyIcon, WarnIcon } from "./icons";
+import { NetIcon } from "./NetIcon";
 import { netMeta } from "./networks";
 import { Qr } from "./Qr";
 
@@ -87,7 +88,7 @@ export function TopUpPage() {
               </span>
             </div>
             <span className="net-tag">
-              <span className="net-glyph">{meta.glyph}</span>
+              <NetIcon id={meta.id} size={18} />
               {meta.tag}
             </span>
           </div>
@@ -99,7 +100,7 @@ export function TopUpPage() {
         <main className="body">
           {failures >= 2 && <p className="offline">{t.offline}</p>}
           <div className="qr-panel topup-qr">
-            <Qr value={d.address} glyph={meta.glyph} size={176} label={t.qrAlt} />
+            <Qr value={d.address} network={meta.id} size={176} label={t.qrAlt} />
           </div>
           <section className="card addr-card">
             <div className="addr-head">

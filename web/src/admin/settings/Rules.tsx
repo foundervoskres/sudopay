@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Aml, type NetworkId, type Rules, type RulesResponse } from "../api";
 import { cents, NETWORK_ORDER, netShort, toCents, TOKEN_NETS, usd } from "../fmt";
+import { NetLabel } from "../NetworkMode";
 import { Async, Card, Field, FormError, How, Spinner, ToggleRow, useAction, useLoad, useT } from "../ui";
 
 export function RulesSettings() {
@@ -148,7 +149,9 @@ function RulesForm({ data, onSaved }: { data: RulesResponse; onSaved: () => void
             <div className="a-row a-wrap a-gap-sm">
               {enabled.map((n) => (
                 <label key={n} className="a-mini-field">
-                  <span className="a-sec">{netShort(n)}</span>
+                  <span className="a-sec">
+                    <NetLabel id={n} />
+                  </span>
                   <Unit unit="$">
                     <input className="a-input a-mono" inputMode="decimal" value={f.min[n] ?? ""} onChange={(e) => set({ min: { ...f.min, [n]: e.target.value } })} aria-invalid={!!errors[`min_${n}`]} />
                   </Unit>
@@ -174,7 +177,7 @@ function RulesForm({ data, onSaved }: { data: RulesResponse; onSaved: () => void
               const fee = data.network_fees[n];
               return (
                 <div key={n} className="a-tr" role="row">
-                  <span>USDT · {netShort(n)}</span>
+                  <NetLabel id={n}>USDT · {netShort(n)}</NetLabel>
                   <span data-label={t.rules.surcharge}>
                     <Unit unit={fee?.gas_asset ?? ""}>
                       <input

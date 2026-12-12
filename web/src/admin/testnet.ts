@@ -1,6 +1,7 @@
 // Where to get testnet coins. Every faucet link lives here; the block shows only in testnet mode
 // (wizard «Газ», Settings → Networks; linked from System status).
 
+import type { NetworkId } from "./api";
 import type { Lang } from "./i18n";
 
 type Text = Record<Lang, string>;
@@ -13,6 +14,8 @@ export interface FaucetLink {
 export interface TestnetItem {
   id: string;
   coin: string;
+  /** Whose logo to show. */
+  network: NetworkId;
   /** What it is for. */
   what: Text;
   links: FaucetLink[];
@@ -29,6 +32,7 @@ export const TESTNET_ITEMS: TestnetItem[] = [
   {
     id: "tbnb",
     coin: "tBNB",
+    network: "usdt_bep20",
     what: { ru: "газ BSC testnet — на сбор USDT BEP20", en: "BSC testnet gas — pays for BEP20 USDT collection" },
     show: "gas_evm",
     links: [
@@ -43,6 +47,7 @@ export const TESTNET_ITEMS: TestnetItem[] = [
   {
     id: "usdt_bep20",
     coin: "USDT BEP20 (test)",
+    network: "usdt_bep20",
     what: { ru: "тестовый USDT, чтобы оплатить счёт в BSC testnet", en: "test USDT to pay an invoice on BSC testnet" },
     show: "token_bep20",
     links: [{ label: { ru: "Кран BNB Chain (токен USDT)", en: "BNB Chain faucet (USDT token)" }, href: "https://www.bnbchain.org/en/testnet-faucet" }],
@@ -54,6 +59,7 @@ export const TESTNET_ITEMS: TestnetItem[] = [
   {
     id: "trx_nile",
     coin: "TRX Nile",
+    network: "usdt_trc20",
     what: { ru: "газ TRON Nile — на сбор USDT TRC20", en: "TRON Nile gas — pays for TRC20 USDT collection" },
     show: "gas_tron",
     command: "!nile {address}",
@@ -65,6 +71,7 @@ export const TESTNET_ITEMS: TestnetItem[] = [
   {
     id: "usdt_trc20",
     coin: "USDT Nile (test)",
+    network: "usdt_trc20",
     what: { ru: "тестовый USDT, чтобы оплатить счёт в TRON Nile", en: "test USDT to pay an invoice on TRON Nile" },
     show: "token_trc20",
     command: "!nile_usdt <address>",
@@ -77,6 +84,7 @@ export const TESTNET_ITEMS: TestnetItem[] = [
   {
     id: "tbtc",
     coin: "tBTC testnet4",
+    network: "btc",
     what: { ru: "чтобы оплатить счёт в BTC testnet4", en: "to pay an invoice on BTC testnet4" },
     links: [
       { label: { ru: "mempool.space (вход через GitHub)", en: "mempool.space (GitHub login)" }, href: "https://mempool.space/testnet4/faucet" },
@@ -86,6 +94,7 @@ export const TESTNET_ITEMS: TestnetItem[] = [
   {
     id: "ltc",
     coin: "LTC testnet",
+    network: "ltc",
     what: { ru: "недоступно: для тестовой сети Litecoin нет публичного индексатора", en: "not available: Litecoin testnet has no public indexer" },
     links: [],
     unavailable: true,
@@ -93,6 +102,7 @@ export const TESTNET_ITEMS: TestnetItem[] = [
   {
     id: "catfee",
     coin: "CatFee Nile",
+    network: "usdt_trc20",
     what: {
       ru: "проверить аренду энергии TRON: ключ и секрет — в Настройки → Кошелёк → Энергия TRON",
       en: "test TRON energy rental: key and secret go to Settings → Wallet → TRON energy",

@@ -18,6 +18,7 @@ import {
 } from "./format";
 import { Foot, ShopLogo } from "./Frame";
 import { writeClipboard } from "./clipboard";
+import { NetIcon } from "./NetIcon";
 import { netMeta, type NetMeta } from "./networks";
 import { Qr } from "./Qr";
 import { CheckIcon, ChevronDown, ChevronRight, ClockIcon, CopyIcon, ExternalIcon, PaidIcon, QrIcon, WarnIcon } from "./icons";
@@ -216,7 +217,7 @@ export function App() {
         <div className="net-tag-wrap">
           {m.meta ? (
             <span className="net-tag">
-              <span className="net-glyph">{m.meta.glyph}</span>
+              <NetIcon id={m.meta.id} size={18} />
               {m.meta.tag}
             </span>
           ) : (
@@ -289,7 +290,7 @@ export function App() {
             const amt = meta.usdPegged ? `${dec.norm(total)} ${n.asset}` : usd(total);
             return (
               <button type="button" key={n.id} className="pick-row" onClick={() => void pick(n.id)} disabled={!!busy} aria-busy={busy === n.id}>
-                <span className="coin-tile">{meta.glyph}</span>
+                <NetIcon id={n.id} size={36} />
                 <span className="pick-main">
                   <span className="t14m">{meta.coin}</span>
                   <span className="muted12">{meta.sub[l]}</span>
@@ -320,7 +321,7 @@ export function App() {
     body = (
       <>
         <div className="qr-panel desk-flex">
-          <Qr value={net.addr.address} glyph={net.meta.glyph} size={176} label={t.qrAlt} />
+          <Qr value={net.addr.address} network={net.meta.id} size={176} label={t.qrAlt} />
           <div className="qr-text">
             <span className="t14m">{t.scanOrCopy}</span>
             <span className="muted12">{t.qrOnlyAddress}</span>
@@ -510,9 +511,12 @@ export function App() {
           <span className="grip" aria-hidden="true" />
           <div className="qr-sheet-head">
             <DrawerTitle className="h16">{t.qrTitle}</DrawerTitle>
-            <span className="mono11">{net.meta.tag}</span>
+            <span className="net-tag">
+              <NetIcon id={net.meta.id} size={18} />
+              {net.meta.tag}
+            </span>
           </div>
-          <Qr value={net.addr.address} glyph={net.meta.glyph} size={200} label={t.qrAlt} />
+          <Qr value={net.addr.address} network={net.meta.id} size={200} label={t.qrAlt} />
           <span className="t14m qr-only">{t.qrOnlyAddress}</span>
           <div className="qr-amount">
             <span className="qr-amount-text">

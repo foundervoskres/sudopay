@@ -306,18 +306,9 @@ button {
   border: 1px dashed var(--dash);
   color: var(--sec);
 }
-.net-glyph {
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 600;
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  background: var(--ink);
-  color: var(--surf);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.net-icon {
+  flex: none;
+  display: block;
 }
 .link-btn {
   height: 44px;
@@ -710,23 +701,6 @@ button {
 .pick-row:disabled:not([aria-busy="true"]) {
   opacity: 0.6;
 }
-.coin-tile {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: 8px;
-  background: var(--inset);
-  color: var(--ink);
-  font-family: var(--mono);
-  font-size: 14px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.pick-row:hover:not(:disabled) .coin-tile {
-  background: var(--surf);
-}
 .pick-main {
   display: flex;
   flex-direction: column;
@@ -906,16 +880,13 @@ button {
   position: absolute;
   width: 16%;
   aspect-ratio: 1;
-  border-radius: 8px;
+  border-radius: 50%;
   background: #ffffff;
   box-shadow: 0 0 0 4px #ffffff;
-  color: #0e1116;
-  font-family: var(--mono);
-  font-size: 16px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+}
+.qr-chip .net-icon {
+  width: 100%;
+  height: 100%;
 }
 
 /* confirm / paid */
@@ -1280,10 +1251,6 @@ button {
   .net-tag.is-empty {
     padding: 0 10px;
   }
-  .net-glyph {
-    width: 18px;
-    height: 18px;
-  }
   .link-btn {
     height: 32px;
     padding: 0;
@@ -1339,11 +1306,6 @@ button {
   .pick-row {
     min-height: 64px;
     gap: 16px;
-  }
-  .coin-tile {
-    width: 36px;
-    height: 36px;
-    font-size: 16px;
   }
   .mono-amt {
     font-size: 14px;

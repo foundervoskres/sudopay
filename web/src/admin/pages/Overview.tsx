@@ -44,87 +44,105 @@ export function OverviewPage() {
   const checklistDone = Object.values(o.checklist).every(Boolean);
   const noInvoices = recent.data !== null && recent.data.data.length === 0;
 
+  const cards = (
+    <>
+      {decisionCount > 0 && (
+        <Card
+          title={t.ov.decisions(decisionCount)}
+          aside={
+            <Link to="/admin/invoices?tab=decide" className="a-link">
+              {t.ov.allInInvoices}
+            </Link>
+          }
+        >
+          {invoiceDecisions.map((inv) => (
+            <InvoiceDecision key={inv.id} inv={inv} onDone={reloadAll} />
+          ))}
+          {other.map((a) => (
+            <AttentionDecision key={`${a.kind}:${"id" in a ? a.id : ""}`} item={a} onDone={reloadAll} />
+          ))}
+        </Card>
+      )}
+
+      {gaps.length + gas.length > 0 && (
+        <Card
+          title={t.ov.attention}
+          aside={
+            <Link to="/admin/health" className="a-link">
+              {t.nav.health}
+            </Link>
+          }
+        >
+          {gas.map((a) => (
+            <AttentionDecision key={(a as { network: string }).network} item={a} onDone={reloadAll} />
+          ))}
+          {gaps.map((g) => (
+            <GapNotice key={`${g.index}:${g.at}`} item={g} onDone={reloadAll} />
+          ))}
+        </Card>
+      )}
+    </>
+  );
+  const hasCards = decisionCount + gaps.length + gas.length > 0;
+  const empty = (
+    <Card>
+      <Empty title={t.ov.emptyTitle} text={t.ov.emptyText}>
+        <div className="a-row a-center-row">
+          <button type="button" className="a-btn primary" onClick={s.createInvoice}>
+            {t.createInvoice}
+          </button>
+          <Link to="/admin/settings/api" className="a-link">
+            {t.ov.howApi}
+          </Link>
+        </div>
+      </Empty>
+    </Card>
+  );
+  // The checklist stands next to whatever there is to stand next to; alone it takes the whole row.
+  const beside = hasCards || noInvoices;
+
   return (
     <Page title={t.nav.overview}>
-      <div className={checklistDone ? "a-col" : "a-grid-overview"}>
-        <div className="a-col">
-          {decisionCount > 0 && (
-            <Card
-              title={t.ov.decisions(decisionCount)}
-              aside={
-                <Link to="/admin/invoices?tab=decide" className="a-link">
-                  {t.ov.allInInvoices}
-                </Link>
-              }
-            >
-              {invoiceDecisions.map((inv) => (
-                <InvoiceDecision key={inv.id} inv={inv} onDone={reloadAll} />
-              ))}
-              {other.map((a) => (
-                <AttentionDecision key={`${a.kind}:${"id" in a ? a.id : ""}`} item={a} onDone={reloadAll} />
-              ))}
-            </Card>
-          )}
-
-          {gaps.length + gas.length > 0 && (
-            <Card
-              title={t.ov.attention}
-              aside={
-                <Link to="/admin/health" className="a-link">
-                  {t.nav.health}
-                </Link>
-              }
-            >
-              {gas.map((a) => (
-                <AttentionDecision key={(a as { network: string }).network} item={a} onDone={reloadAll} />
-              ))}
-              {gaps.map((g) => (
-                <GapNotice key={`${g.index}:${g.at}`} item={g} onDone={reloadAll} />
-              ))}
-            </Card>
-          )}
-
-          <div className="a-stats">
-            <Stat label={t.ov.volumeToday} value={usd(o.volume_today)} />
-            <Stat label={t.ov.paidToday} value={String(o.counts.paid_today)} />
-            <Stat label={t.ov.open} value={String(o.counts.open)} />
-          </div>
-
-        </div>
-
-        {!checklistDone && (
-          <div className="a-col">
-            <SetupChecklist checklist={o.checklist} />
-          </div>
-        )}
+      <div className="a-stats">
+        <Stat label={t.ov.volumeToday} value={usd(o.volume_today)} />
+        <Stat label={t.ov.paidToday} value={String(o.counts.paid_today)} />
+        <Stat label={t.ov.open} value={String(o.counts.open)} />
       </div>
 
-        {noInvoices ? (
-          <Card>
-            <Empty title={t.ov.emptyTitle} text={t.ov.emptyText}>
-              <div className="a-row a-center-row">
-                <button type="button" className="a-btn primary" onClick={s.createInvoice}>
-                  {t.createInvoice}
-                </button>
-                <Link to="/admin/settings/api" className="a-link">
-                  {t.ov.howApi}
-                </Link>
-              </div>
-            </Empty>
-          </Card>
-        ) : (
-          <Card
-            className="is-flush"
-            title={t.ov.recent}
-            aside={
-              <Link to="/admin/invoices" className="a-link">
-                {t.ov.allInvoices}
-              </Link>
-            }
-          >
-            {recent.data ? <InvoiceTable rows={recent.data.data} /> : <Loading />}
-          </Card>
-        )}
+      {checklistDone ? (
+        <>
+          {cards}
+          {noInvoices && empty}
+        </>
+      ) : beside ? (
+        <div className={`a-grid-overview${hasCards ? "" : " is-even"}`}>
+          {hasCards ? (
+            <div className="a-col">
+              {cards}
+              {noInvoices && empty}
+            </div>
+          ) : (
+            empty
+          )}
+          <SetupChecklist checklist={o.checklist} />
+        </div>
+      ) : (
+        <SetupChecklist checklist={o.checklist} wide />
+      )}
+
+      {!noInvoices && (
+        <Card
+          className="is-flush"
+          title={t.ov.recent}
+          aside={
+            <Link to="/admin/invoices" className="a-link">
+              {t.ov.allInvoices}
+            </Link>
+          }
+        >
+          {recent.data ? <InvoiceTable rows={recent.data.data} /> : <Loading />}
+        </Card>
+      )}
     </Page>
   );
 }
@@ -138,7 +156,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function SetupChecklist({ checklist }: { checklist: Checklist }) {
+function SetupChecklist({ checklist, wide }: { checklist: Checklist; wide?: boolean }) {
   const t = useT();
   const [domainOpen, setDomainOpen] = useState(() => window.location.hash === "#domain");
   useEffect(() => {
@@ -170,7 +188,7 @@ function SetupChecklist({ checklist }: { checklist: Checklist }) {
   if (done === items.length) return null;
   return (
     <Card title={t.ck.title(done, items.length)} aside={<span className="a-hint">{t.ck.disappears}</span>} id="domain">
-      <div className="a-checklist">
+      <div className={`a-checklist${wide ? " is-wide" : ""}`}>
         {items.map((i) => (
           <div key={i.key} className="a-chk">
             <div className="a-chk-row">

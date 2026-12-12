@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type DepositAddress, type DepositStatus, type NetworkId } from "../api";
 import { assetOf, coin, dt, netShort, shortHash, txUrl, usd } from "../fmt";
+import { NetLabel } from "../NetworkMode";
 import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
@@ -102,7 +103,7 @@ export function TopupsPage({ loc }: { loc: Loc }) {
                           <span className="r">
                             <span className="a-num">{coin(p.amount)}</span>
                             <span className="a-unit">
-                              {assetOf(p.network)} · {netShort(p.network)}
+                              <NetLabel id={p.network}>{assetOf(p.network)} · {netShort(p.network)}</NetLabel>
                             </span>
                           </span>
                           <span className="r a-num">{p.credited ? usd(p.credited) : "—"}</span>
@@ -127,7 +128,9 @@ export function TopupsPage({ loc }: { loc: Loc }) {
                         <span className="a-mono" title={a.customer_id}>
                           <span className="a-ellipsis">{a.customer_id}</span>
                         </span>
-                        <span className="a-sec">{netShort(a.network)}</span>
+                        <span className="a-sec">
+                          <NetLabel id={a.network} />
+                        </span>
                         <span>
                           <Addr value={a.address} short />
                         </span>
@@ -175,7 +178,11 @@ function NewAddressModal({ open, onClose, onCreated }: { open: boolean; onClose:
           <div className="a-qr-row">
             <QrCode value={made.address} size={120} label={made.address} />
             <div className="a-stack-sm">
-              <span className="a-strong">{t.nets.short[made.network]}</span>
+              <span className="a-strong">
+                <NetLabel id={made.network} size={20}>
+                  {t.nets.short[made.network]}
+                </NetLabel>
+              </span>
               <Addr value={made.address} />
               <span>
                 <CopyButton text={made.address} />

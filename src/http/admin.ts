@@ -300,9 +300,12 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   app.put("/networks", async (req) => {
     const b = z.object({ enabled: z.array(Network).min(1).optional(), testnet: z.boolean().optional() }).strict().parse(req.body);
     if (b.enabled) {
-      const unreadable = b.enabled.filter((n) => !networkReadable(n, b.testnet ?? isTestnet(db)));
+      // Only newly added networks are checked: one that is on already may just not work in this mode.
+      const current = getRules(db).enabledNetworks;
+      const added = b.enabled.filter((n) => !current.includes(n));
+      const unreadable = added.filter((n) => !networkReadable(n, b.testnet ?? isTestnet(db)));
       if (unreadable.length) throw new ApiError(400, "network_unavailable", `No data source in this mode: ${unreadable.join(", ")}`);
-      const noXpub = b.enabled.filter((n) => (n === "btc" || n === "ltc") && !getXpubText(db, n));
+      const noXpub = added.filter((n) => (n === "btc" || n === "ltc") && !getXpubText(db, n));
       if (noXpub.length) throw new ApiError(400, "xpub_required", `Add the wallet's public key (xpub) first: ${noXpub.join(", ")}`);
       saveRules(db, { enabledNetworks: b.enabled });
     }
