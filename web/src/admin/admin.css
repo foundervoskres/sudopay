@@ -616,8 +616,98 @@
   font-weight: 500;
 }
 /* Health: the tall gas card takes two rows, so nothing is left hanging below */
-.a-health > :nth-child(3) {
+.a-health > :nth-child(2) {
   grid-row: span 2;
+}
+/* Health: data sources of each network */
+.a-src-net {
+  border-top: 1px solid var(--line);
+}
+.a-details.a-src-net > summary {
+  display: flex;
+  gap: 10px;
+  padding: 13px 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+.a-details.a-src-net[open] > summary {
+  margin-bottom: 0;
+}
+.a-details.a-src-net > summary > .a-dotted {
+  margin-left: auto;
+  font-weight: 400;
+}
+.a-src {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1.7fr) minmax(0, 0.9fr) minmax(0, 1.2fr) 116px;
+  gap: 16px;
+  align-items: center;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.a-src > .a-src-name,
+.a-src > .a-src-state,
+.a-src > .a-src-use {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.a-src.is-off > :is(.a-src-name, .a-src-use) {
+  opacity: 0.55;
+}
+.a-src-move {
+  display: flex;
+}
+.a-src-move .a-icon-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.a-src-act {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+}
+.a-src-foot {
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 860px) {
+  .a-details.a-src-net > summary {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .a-details.a-src-net > summary > .a-dotted {
+    margin-left: 46px;
+    flex-basis: 100%;
+  }
+  .a-src {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+  }
+  .a-src > .a-src-name {
+    order: -2;
+  }
+  .a-src > .a-src-act {
+    order: -1;
+    align-self: start;
+  }
+  .a-src > .a-src-move {
+    order: 1;
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    justify-content: flex-end;
+  }
+  .a-src > .a-src-state,
+  .a-src > .a-src-use {
+    grid-column: 1;
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
 }
 /* next to boxes a table gets a box too */
 .a-grid-invoice .a-card.is-flush {

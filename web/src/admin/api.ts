@@ -228,6 +228,42 @@ export interface Networks {
   gas: { tron: string; evm: string };
 }
 
+/** A blockchain source of a network, in the order they are asked. */
+export interface Source {
+  name: string;
+  custom: boolean;
+  on: boolean;
+  /** Without the key in it. */
+  address: string;
+  key: string | null;
+  /** Days of transfers it keeps; null: all of them. */
+  history_days: number | null;
+  /** TRON only: can it send transactions. */
+  sends?: boolean;
+  requests: number;
+  errors: number;
+  last_error: { what: string; at: number } | null;
+}
+export interface SourcesOf {
+  network: NetworkId;
+  min_on: number;
+  /** Differs from the built-in list. */
+  changed: boolean;
+  sources: Source[];
+}
+export interface SourcePing {
+  ok: boolean;
+  ms: number;
+  height: number | null;
+  behind: boolean;
+}
+export type SourceCheckId = "network" | "fresh" | "transfers" | "range" | "receipt" | "blocks" | "mempool" | "history" | "send";
+export interface SourceCheck {
+  id: SourceCheckId;
+  state: "ok" | "warn" | "fail";
+  days?: number;
+}
+
 export interface Sweep {
   id: string;
   network: NetworkId;
@@ -324,6 +360,13 @@ export const api = {
   rotateApiKey: () => post<{ api_key: string }>("/api/admin/api-key"),
 
   overview: () => get<Overview>("/api/admin/overview"),
+
+  sources: () => get<{ testnet: boolean; counting_since: number; networks: SourcesOf[] }>("/api/admin/sources"),
+  pingSources: () => get<{ networks: Partial<Record<NetworkId, Record<string, SourcePing>>> }>("/api/admin/sources/ping"),
+  checkSource: (b: { network: NetworkId; url: string; key?: string }) => post<{ ok: boolean; checks: SourceCheck[] }>("/api/admin/sources/check", b),
+  addSource: (b: { network: NetworkId; url: string; key?: string; first: boolean } & Reauth) => post<SourcesOf>("/api/admin/sources", b),
+  saveSources: (n: NetworkId, b: Reauth & ({ reset: true } | { sources: { name: string; on: boolean }[] })) => put<SourcesOf>(`/api/admin/sources/${n}`, b),
+
   receivedOver: (days: number) => get<ReceivedOver>(`/api/admin/received?days=${days}`),
   dismissGap: (index: number) => del<{ ok: true }>(`/api/admin/attention/chain-gaps/${index}`),
 

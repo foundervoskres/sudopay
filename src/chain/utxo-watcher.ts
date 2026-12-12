@@ -10,7 +10,7 @@ import { observedUntilFor } from "./watcher.js";
 import { openCheckouts } from "./open-checkouts.js";
 import { ownedAddresses, ownerOf } from "./owned.js";
 import { parseBlock } from "./utxo-block.js";
-import { EsploraPool, utxoChain, type UtxoChain } from "./utxo-sources.js";
+import { EsploraPool, utxoChain, utxoSources, type UtxoChain } from "./utxo-sources.js";
 import { addressScript, type Coin } from "./xpub.js";
 
 /**
@@ -30,6 +30,8 @@ const REORG_STEP_BACK = 6;
 const DROP_CHECK_AFTER_MS = 10 * 60_000;
 const INPUT_VBYTES = 68;
 const FEE_REFRESH_MS = 30 * 60_000;
+/** Blocks may be an hour apart, so without a new one the sources are confirmed alive this often. */
+const ALIVE_MARK_MS = 5 * 60_000;
 export const DEFAULT_CONFIRMATIONS: Record<Coin, number> = { btc: 2, ltc: 6 };
 
 interface EsploraTx {
@@ -54,7 +56,7 @@ export class UtxoWatcher {
     if (!chain) throw new Error(`${coin}: no data source for this mode`);
     this.chain = chain;
     this.mode = isTestnet(db) ? "testnet" : "mainnet";
-    this.pool = pool ?? new EsploraPool(chain.sources);
+    this.pool = pool ?? new EsploraPool(utxoSources(db, coin, isTestnet(db)));
   }
 
   get network() {
@@ -95,6 +97,7 @@ export class UtxoWatcher {
       })();
       cursor = { block: h, hash, block_time: block.time };
     }
+    if (cursor.block >= tip) await this.markAlive(cursor.block, now);
 
     await this.confirm(tip, cursor.block_time, touched, now);
     await this.mempool(now, touched);
@@ -103,6 +106,22 @@ export class UtxoWatcher {
       recomputeInvoice(this.db, id, observedUntilFor(this.db, id, now), now);
     }
     return { tip, scannedTo: cursor.block };
+  }
+
+  /**
+   * No new block is not an outage: the read time moves on while the sources answer. Unless
+   * another source is ahead, then the first one is stuck and the time stays old (see checkSources).
+   */
+  private async markAlive(block: number, now: number): Promise<void> {
+    const readAt = this.db.prepare("SELECT updated_at FROM chain_cursors WHERE network = ? AND mode = ?").pluck().get(this.coin, this.mode) as number;
+    if (now - readAt < ALIVE_MARK_MS) return;
+    for (const s of this.pool.sources.slice(1)) {
+      const tip = await this.pool.jsonFrom<number>(s.name, "/blocks/tip/height").catch(() => null);
+      if (tip === null) continue;
+      if (tip > block) return this.log(`${this.coin}: ${s.name} is at block ${tip}, we are at ${block}`);
+      break;
+    }
+    this.db.prepare("UPDATE chain_cursors SET updated_at = ? WHERE network = ? AND mode = ?").run(now, this.coin, this.mode);
   }
 
   // ---- confirmations, mempool, fee ---------------------------------------------

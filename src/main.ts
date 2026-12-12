@@ -12,6 +12,7 @@ import { deliverDue } from "./webhooks/outbox.js";
 import { Keyring, loadOrCreateMnemonic } from "./chain/keys.js";
 import { isTestnet, TOKEN_NETWORKS } from "./chain/chains.js";
 import { TokenWatcher } from "./chain/watcher.js";
+import { sourcesRev } from "./chain/sources.js";
 import { UtxoWatcher } from "./chain/utxo-watcher.js";
 import { utxoChain } from "./chain/utxo-sources.js";
 import { openCheckouts } from "./chain/open-checkouts.js";
@@ -118,7 +119,7 @@ async function main() {
   process.on("SIGINT", () => void shutdown("SIGINT"));
 }
 
-const watchers = new Map<string, { watcher: TokenWatcher | UtxoWatcher; lastTick: number }>();
+const watchers = new Map<string, { watcher: TokenWatcher | UtxoWatcher; lastTick: number; rev: number }>();
 const IDLE_POLL_MS = 30_000;
 
 /** Reads the networks every 5 s while someone is paying, every 30 s otherwise. */
@@ -133,11 +134,12 @@ async function watchNetworks(db: DB): Promise<void> {
     // A network switched off still has addresses customers may pay to.
     if (!enabled.includes(network) && !ownedAddresses(db, network, now).length) continue;
     const key = `${network}:${mode}`;
+    const rev = sourcesRev(db, network, mode === "testnet");
     let w = watchers.get(key);
-    if (!w) {
+    if (!w || w.rev !== rev) {
       if ((network === "btc" || network === "ltc") && !utxoChain(network, mode === "testnet")) continue;
       const watcher = network === "btc" || network === "ltc" ? new UtxoWatcher(db, network, log) : new TokenWatcher(db, network, log);
-      w = { watcher, lastTick: 0 };
+      w = { watcher, lastTick: 0, rev };
       watchers.set(key, w);
     }
     if (!open && now - w.lastTick < IDLE_POLL_MS) continue;
@@ -151,7 +153,7 @@ async function watchNetworks(db: DB): Promise<void> {
   settlePayments(db, now);
 }
 
-const sweepers = new Map<string, EvmSweeper | TronSweeper>();
+const sweepers = new Map<string, { sweeper: EvmSweeper | TronSweeper; rev: number }>();
 
 /** Collects USDT from receiving addresses to the merchant's addresses. */
 async function sweepNetworks(db: DB, keyring: KeyringT): Promise<void> {
@@ -168,12 +170,13 @@ async function sweepNetworks(db: DB, keyring: KeyringT): Promise<void> {
 
 function sweeperFor(db: DB, keyring: KeyringT, network: (typeof TOKEN_NETWORKS)[number]): EvmSweeper | TronSweeper {
   const key = `${network}:${isTestnet(db) ? "testnet" : "mainnet"}`;
+  const rev = sourcesRev(db, network, isTestnet(db));
   let s = sweepers.get(key);
-  if (!s) {
-    s = network === "usdt_trc20" ? new TronSweeper(db, keyring, log) : new EvmSweeper(db, keyring, log);
+  if (!s || s.rev !== rev) {
+    s = { sweeper: network === "usdt_trc20" ? new TronSweeper(db, keyring, log) : new EvmSweeper(db, keyring, log), rev };
     sweepers.set(key, s);
   }
-  return s;
+  return s.sweeper;
 }
 
 /** "Withdraw everything" from the admin: start sweeps for every address; the sweep loop finishes them. */

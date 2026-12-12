@@ -15,7 +15,7 @@ import { setSetting } from "./db/settings.js";
 import { tryLock, unlock } from "./sweep/lock.js";
 import type { DB } from "./db/index.js";
 import { getXpub, getXpubText, xpubFamily } from "./chain/merchant-xpub.js";
-import { EsploraPool, utxoChain } from "./chain/utxo-sources.js";
+import { EsploraPool, utxoChain, utxoSources } from "./chain/utxo-sources.js";
 import { deriveAddress } from "./chain/xpub.js";
 
 /**
@@ -145,7 +145,7 @@ async function utxoReport(db: DB): Promise<void> {
     const family = xpubFamily(coin, xpub.xpub);
     const counter = db.prepare("SELECT next_index FROM key_counters WHERE family = ?").get(family) as { next_index: number } | undefined;
     if (!counter) continue;
-    const pool = new EsploraPool(chain.sources);
+    const pool = new EsploraPool(utxoSources(db, coin, isTestnet(db)));
     const info = getXpub(db, coin)!;
     let funded = 0;
     let lastUsed = -1;

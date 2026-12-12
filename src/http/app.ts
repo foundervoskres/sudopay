@@ -16,6 +16,7 @@ import {
 import { safeEqual } from "../auth/tokens.js";
 import { verifyTotp } from "../auth/totp.js";
 import { registerAdmin } from "./admin.js";
+import { registerSources } from "./admin-sources.js";
 import { registerApiV1 } from "./api-v1.js";
 import { registerCheckout } from "./checkout.js";
 import type { Keyring } from "../chain/keys.js";
@@ -212,6 +213,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   await app.register(async (admin) => {
     admin.addHook("preHandler", requireOwner);
     registerAdmin(admin, ctx);
+    registerSources(admin, ctx.db);
   }, { prefix: "/api/admin" });
 
   // ---- checkout (public) ------------------------------------------------------

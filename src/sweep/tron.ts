@@ -1,8 +1,9 @@
 import type { DB } from "../db/index.js";
 import { fromUnits, unitsToCents } from "../money/decimal.js";
-import { tokenChain, type TokenChain } from "../chain/chains.js";
+import { sendsTron, tokenChain, type TokenChain } from "../chain/chains.js";
 import { tronAddressFromEvmBytes, type Keyring } from "../chain/keys.js";
 import { trc20Transfer, trxTransfer, transferCallData, bytesToHex, type RefBlock, type SignedTx } from "../chain/tron-tx.js";
+import { countRequest } from "../chain/source-stats.js";
 import { getRules, sweepThresholdCents } from "../invoices/rules.js";
 import { notify } from "../notify/telegram.js";
 import { sweepReview } from "../notify/messages.js";
@@ -42,6 +43,8 @@ const EXPIRY_GRACE_MS = 2 * 60_000;
 interface Endpoint {
   name: string;
   base: string;
+  headers?: Record<string, string>;
+  statsKey?: string;
 }
 
 export class TronSweeper {
@@ -57,8 +60,8 @@ export class TronSweeper {
     this.chain = tokenChain(db, "usdt_trc20");
     // Sources with the native /wallet HTTP API (JSON-RPC can't send transactions on TRON).
     this.endpoints = this.chain.endpoints
-      .filter((e) => e.url.endsWith("/jsonrpc"))
-      .map((e) => ({ name: e.name, base: e.url.slice(0, -"/jsonrpc".length) }));
+      .filter(sendsTron)
+      .map((e) => ({ name: e.name, base: e.url.slice(0, -"/jsonrpc".length), headers: e.headers, statsKey: e.statsKey }));
     this.tokenBase58 = tronAddressFromEvmBytes(Buffer.from(this.chain.token.slice(2), "hex"));
   }
 
@@ -400,13 +403,17 @@ export class TronSweeper {
       try {
         const res = await fetch(`${ep.base}${path}`, {
           method: "POST",
-          headers: { "content-type": "application/json", "user-agent": "SudoPay" },
+          headers: { "content-type": "application/json", "user-agent": "SudoPay", ...ep.headers },
+          redirect: ep.headers ? "manual" : "follow",
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(20_000),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return (await res.json()) as T;
+        const out = (await res.json()) as T;
+        countRequest(ep.statsKey);
+        return out;
       } catch (err) {
+        countRequest(ep.statsKey, /^HTTP (\d+)/.exec((err as Error).message)?.[1] ?? "network");
         errors.push(`${ep.name}: ${(err as Error).message}`);
       }
     }

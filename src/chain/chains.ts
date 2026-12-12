@@ -2,6 +2,7 @@ import type { DB } from "../db/index.js";
 import { getSetting } from "../db/settings.js";
 import type { NetworkId } from "../money/networks.js";
 import type { Endpoint } from "./rpc.js";
+import { activeSources, CUSTOM_INTERVAL_MS, type CustomSource } from "./sources.js";
 
 /**
  * Where each USDT network is read from. TRON and BSC are both read through the Ethereum-style
@@ -94,7 +95,25 @@ export function isTestnet(db: DB): boolean {
  * SUDOPAY_TESTNET_BSC_TOKEN, SUDOPAY_TESTNET_TRON_TOKEN (0x-hex). Mainnet contracts are fixed.
  */
 export function tokenChain(db: DB, network: TokenChain["network"]): TokenChain {
-  if (!isTestnet(db)) return MAINNET[network];
+  const testnet = isTestnet(db);
+  return { ...builtinChain(network, testnet), endpoints: activeSources(db, network, testnet, builtinChain(network, testnet).endpoints, toEndpoint) };
+}
+
+export const toEndpoint = (c: CustomSource): Endpoint => ({
+  name: c.name,
+  url: c.url,
+  minIntervalMs: CUSTOM_INTERVAL_MS,
+  headers: c.headers,
+  logDepthSec: c.logDepthSec,
+  native: c.native,
+});
+
+/** TRON sources that can also send: the native /wallet API sits next to /jsonrpc. */
+export const sendsTron = (e: Endpoint) => e.url.endsWith("/jsonrpc") && e.native !== false;
+
+/** The chain with its built-in sources, without the owner's changes. */
+export function builtinChain(network: TokenChain["network"], testnet: boolean): TokenChain {
+  if (!testnet) return MAINNET[network];
   const override = network === "usdt_bep20" ? process.env.SUDOPAY_TESTNET_BSC_TOKEN : process.env.SUDOPAY_TESTNET_TRON_TOKEN;
   return override ? { ...TESTNET[network], token: override.toLowerCase() } : TESTNET[network];
 }

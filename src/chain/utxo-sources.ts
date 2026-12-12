@@ -1,4 +1,7 @@
 import { blockbookGet } from "./blockbook.js";
+import type { DB } from "../db/index.js";
+import { countRequest } from "./source-stats.js";
+import { activeSources, CUSTOM_INTERVAL_MS, type CustomSource, type SourceBase } from "./sources.js";
 import type { Coin } from "./xpub.js";
 
 /**
@@ -7,10 +10,8 @@ import type { Coin } from "./xpub.js";
  * rest the failing source for a while.
  */
 
-export interface EsploraSource {
-  name: string;
+export interface EsploraSource extends SourceBase {
   base: string;
-  minIntervalMs: number;
   /** Speaks Blockbook v2 instead of Esplora (see blockbook.ts). */
   blockbook?: boolean;
 }
@@ -61,6 +62,19 @@ const CHAINS: Record<Coin, Record<"mainnet" | "testnet", UtxoChain | null>> = {
 
 export function utxoChain(coin: Coin, testnet: boolean): UtxoChain | null {
   return CHAINS[coin][testnet ? "testnet" : "mainnet"];
+}
+
+export const toEsploraSource = (c: CustomSource): EsploraSource => ({
+  name: c.name,
+  base: c.url,
+  minIntervalMs: CUSTOM_INTERVAL_MS,
+  headers: c.headers,
+  blockbook: c.blockbook,
+});
+
+/** The sources in use: the built-in ones with the owner's changes. */
+export function utxoSources(db: DB, coin: Coin, testnet: boolean): EsploraSource[] {
+  return activeSources(db, coin, testnet, utxoChain(coin, testnet)?.sources ?? [], toEsploraSource);
 }
 
 const PAUSE_MS = 30_000;
@@ -123,12 +137,18 @@ export class EsploraPool {
       st.nextFreeAt = Date.now() + s.minIntervalMs;
       let res: Response;
       try {
-        const get = (url: string) => this.fetchImpl(url, { headers: { "user-agent": "SudoPay" }, signal: AbortSignal.timeout(60_000) });
+        const get = (url: string) => this.fetchImpl(url, {
+            headers: { "user-agent": "SudoPay", ...s.headers },
+            redirect: s.headers ? "manual" : "follow", // a key goes to its own host only
+            signal: AbortSignal.timeout(60_000),
+          });
         res = await (s.blockbook ? blockbookGet(s.base, path, get) : get(`${s.base}${path}`));
       } catch (err) {
         st.pausedUntil = Date.now() + PAUSE_MS;
+        countRequest(s.statsKey, "network");
         throw new Error(`network error: ${(err as Error).message}`);
       }
+      countRequest(s.statsKey, res.ok || res.status === 404 ? undefined : String(res.status));
       if (res.status === 404) throw Object.assign(new Error("not found"), { status: 404 });
       if (!res.ok) {
         st.pausedUntil = Date.now() + PAUSE_MS;

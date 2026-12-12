@@ -1,19 +1,21 @@
+import { countRequest } from "./source-stats.js";
+import type { SourceBase } from "./sources.js";
+
 /**
  * JSON-RPC over an ordered list of sources. The first healthy source answers; on an error
  * or 429 that source is paused and the next one is tried. Each source has its own pace
  * (minimum gap between requests) set below what was measured for it.
  */
 
-export interface Endpoint {
-  name: string;
+export interface Endpoint extends SourceBase {
   url: string;
-  /** Minimum gap between two requests to this source. */
-  minIntervalMs: number;
   /**
    * How far back this source keeps logs, seconds. Older ranges come back as an empty list
    * with no error, so they are never sent to it. Unset: full history.
    */
   logDepthSec?: number;
+  /** TRON: false when it can't send transactions (no /wallet API next to the JSON-RPC one). */
+  native?: boolean;
 }
 
 export class RpcError extends Error {
@@ -91,9 +93,12 @@ export class RpcPool {
       if (wait > 0) await sleep(wait);
       st.nextFreeAt = Date.now() + ep.minIntervalMs;
       try {
-        return await this.request<T>(ep, method, params);
+        const result = await this.request<T>(ep, method, params);
+        countRequest(ep.statsKey);
+        return result;
       } catch (err) {
         const e = err as RpcError;
+        countRequest(ep.statsKey, e.code === 429 ? "429" : e.code === undefined ? (/^HTTP (\d+)/.exec(e.message)?.[1] ?? "network") : undefined);
         // Throttled or unreachable: rest this source. A JSON-RPC error is about the request.
         if (e.code === 429) st.pausedUntil = Date.now() + PAUSE_ON_429_MS;
         else if (e.code === undefined) st.pausedUntil = Date.now() + PAUSE_ON_ERROR_MS;
@@ -110,7 +115,8 @@ export class RpcPool {
     try {
       res = await doFetch(ep.url, {
         method: "POST",
-        headers: { "content-type": "application/json", "user-agent": "SudoPay" },
+        headers: { "content-type": "application/json", "user-agent": "SudoPay", ...ep.headers },
+        redirect: ep.headers ? "manual" : "follow", // a key goes to its own host only
         body: JSON.stringify({ jsonrpc: "2.0", id: ++this.id, method, params }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
