@@ -1,31 +1,41 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import "./splash.css";
 
-// The admin code, the session and the first data load one after another, each with its own <Splash />. Times are
-// counted from the first of them, so the eye sees one loader and not three. A fast load shows none: it fades in late.
-let start = 0;
-let end = -Infinity;
+// The admin code, the session and the first data load one after another. Each says "still loading" with <Splash />,
+// and <SplashScreen /> draws one loader for all of them: drawn by each, it would blink on every hand-over.
+let holds = 0;
+let changed = () => {};
+const subscribe = (cb: () => void) => {
+  changed = cb;
+  return () => {
+    changed = () => {};
+  };
+};
 
-/** The whole admin is loading. */
+/** Keeps the loader on screen while mounted. */
 export function Splash() {
-  const [since] = useState(() => {
-    const now = performance.now();
-    if (now - end > 100) start = now;
-    return now - start;
-  });
-  useEffect(
-    () => () => {
-      end = performance.now();
-    },
-    [],
-  );
+  useLayoutEffect(() => {
+    holds++;
+    changed();
+    return () => {
+      holds--;
+      changed();
+    };
+  }, []);
+  return null;
+}
+
+/** The loader itself, once on the page. It fades in late, so a fast load shows none. */
+export function SplashScreen() {
+  const on = useSyncExternalStore(subscribe, () => holds > 0);
+  if (!on) return null;
   return (
     <div className="splash" role="status" aria-label="SudoPay">
-      <div className="splash-in" style={{ animationDelay: `${200 - since}ms` }}>
+      <div className="splash-in">
         <span className="splash-logo">S</span>
         <span className="splash-name">SudoPay</span>
         <span className="splash-bar">
-          <span style={{ animationDelay: `${-since}ms` }} />
+          <span />
         </span>
       </div>
     </div>

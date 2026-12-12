@@ -5,7 +5,7 @@ import { Link } from "../router";
 import { CreateButton, Page } from "../Shell";
 import { useSession } from "../session";
 import { SkipTwoFa } from "../SkipTwoFa";
-import { Card, Cmd, Empty, ErrorState, FormError, Loading, type Loaded, Money, useLoad, useT } from "../ui";
+import { Badge, Card, Cmd, Empty, ErrorState, FormError, Loading, type Loaded, Money, useLoad, useT } from "../ui";
 import { IcCheck } from "../icons";
 import { AttentionDecision, GapNotice, InvoiceDecision } from "./Decisions";
 import { InvoiceTable } from "./InvoiceTable";
@@ -257,24 +257,20 @@ function SetupChecklist({ o }: { o: Overview }) {
     { key: "telegram", done: checklist.telegram, title: t.ck.telegram, sub: checklist.telegram ? t.ck.telegramDone : t.ck.telegramSub, action: <Link to="/admin/settings/telegram" className="a-btn sm">{t.ck.connect}</Link> },
     { key: "file", done: checklist.backup_file, title: t.ck.file, sub: checklist.backup_file ? (o.backup_daily ? t.ck.fileDaily : t.ck.fileDone) : t.ck.fileSub, action: <Link to="/admin/settings/backup" className="a-btn sm">{t.ck.setUp}</Link> },
     { key: "words", done: checklist.backup_key, title: t.ck.words, sub: checklist.backup_key ? t.ck.wordsDone : t.ck.wordsSub, action: <Link to="/admin/settings/backup#words" className="a-btn sm">{t.ck.write}</Link> },
-    ...(checklist.two_fa || !o.two_fa_skipped
-      ? [
-          {
-            key: "2fa",
-            done: checklist.two_fa,
-            title: t.ck.twoFa,
-            sub: checklist.two_fa ? t.ck.twoFaDone : t.ck.twoFaSub,
-            action: (
-              <>
-                <SkipTwoFa className="a-chk-skip" />
-                <Link to="/admin/settings/access#twofa" className="a-btn sm">
-                  {t.ck.enable}
-                </Link>
-              </>
-            ),
-          },
-        ]
-      : []),
+    {
+      key: "2fa",
+      done: checklist.two_fa || o.two_fa_skipped,
+      title: t.ck.twoFa,
+      sub: checklist.two_fa ? t.ck.twoFaDone : o.two_fa_skipped ? t.ck.twoFaSkipped : t.ck.twoFaSub,
+      action: (
+        <>
+          {!o.two_fa_skipped && <SkipTwoFa className="a-chk-skip" />}
+          <Link to="/admin/settings/access#twofa" className="a-btn sm">
+            {t.ck.enable}
+          </Link>
+        </>
+      ),
+    },
     {
       key: "domain",
       done: checklist.domain,
@@ -302,9 +298,8 @@ function SetupChecklist({ o }: { o: Overview }) {
     },
   ];
   const done = items.filter((i) => i.done).length;
-  if (done === items.length) return null;
   return (
-    <Card title={t.ck.title(done, items.length)} aside={<span className="a-hint">{t.ck.disappears}</span>} id="domain">
+    <Card title={t.ck.title(done, items.length)} aside={done === items.length && <Badge tone="green">{t.ck.allDone}</Badge>} id="domain">
       <div className="a-checklist is-wide">
         {items.map((i) => (
           <div key={i.key} className="a-chk">
@@ -316,7 +311,7 @@ function SetupChecklist({ o }: { o: Overview }) {
                 <span className="a-strong">{i.title}</span>
                 <span className="a-sub">{i.sub}</span>
               </span>
-              {!i.done && i.action}
+              {(!i.done || (i.key === "2fa" && !checklist.two_fa)) && i.action}
             </div>
             {i.extra}
           </div>

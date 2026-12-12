@@ -342,7 +342,7 @@ function EnergyForm({ e, onClose }: { e: Energy; onClose: () => void }) {
                 <span className="a-label">{t.wallet.rentBalance}</span>
                 <span>
                   <span className="a-num">{e.balance_trx ? `${coin(e.balance_trx, 2)} TRX` : "—"}</span>
-                  {e.balance_trx && <span className="a-sec"> · {t.health.gasLasts(Math.floor(Number(e.balance_trx) / RENT_TRX))}</span>}
+                  {e.balance_trx && <span className="a-sec"> · {t.wallet.gasLasts(Math.floor(Number(e.balance_trx) / RENT_TRX))}</span>}
                 </span>
               </div>
             )}
@@ -376,29 +376,39 @@ function EnergyForm({ e, onClose }: { e: Energy; onClose: () => void }) {
 
 // ---- collection journal ----------------------------------------------------------------
 
+const LOG_ROWS = 10;
+
+/** Every transfer from the server's addresses to the owner's, the newest first. */
 export function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void }) {
   const { t, lang } = useI18n();
   const s = useSession();
   const [filter, setFilter] = useState<"all" | "review" | "open">("all");
+  const [all, setAll] = useState(false);
   const review = sweeps.filter((x) => x.status === "review");
   const open = sweeps.filter((x) => x.status === "gas" || x.status === "transfer");
-  const rows = filter === "review" ? review : filter === "open" ? open : sweeps;
+  const found = filter === "review" ? review : filter === "open" ? open : sweeps;
+  const rows = all ? found : found.slice(0, LOG_ROWS);
   return (
     <Card
-      className="is-flush"
+      id="log"
+      title={t.wallet.journal}
+      className="is-flush a-wlog"
       aside={
-        <Segmented
-          label={t.wallet.journal}
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: "all", label: t.wallet.jAll },
-            { value: "review", label: review.length ? `${t.wallet.jReview} · ${review.length}` : t.wallet.jReview },
-            { value: "open", label: open.length ? `${t.wallet.jOpen} · ${open.length}` : t.wallet.jOpen },
-          ]}
-        />
+        sweeps.length > 0 && (
+          <Segmented
+            label={t.wallet.journal}
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: t.wallet.jAll },
+              { value: "review", label: review.length ? `${t.wallet.jReview} · ${review.length}` : t.wallet.jReview },
+              { value: "open", label: open.length ? `${t.wallet.jOpen} · ${open.length}` : t.wallet.jOpen },
+            ]}
+          />
+        )
       }
     >
+      <p className="a-hint">{t.wallet.journalHow}</p>
       {rows.length ? (
         <div className="a-table a-sweep-table" role="table">
           <div className="a-tr a-th" role="row">
@@ -445,7 +455,12 @@ export function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () =
       ) : (
         <Empty title={t.wallet.jEmpty} text={t.wallet.jEmptyText} />
       )}
-      <p className="a-hint">{t.wallet.jNote}</p>
+      {rows.length < found.length && (
+        <button type="button" className="a-btn sm" onClick={() => setAll(true)}>
+          {t.wallet.jMore(found.length - rows.length)}
+        </button>
+      )}
+      {sweeps.length > 0 && <p className="a-hint">{t.wallet.jNote}</p>}
     </Card>
   );
 }

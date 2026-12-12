@@ -1,9 +1,30 @@
-/* First load of the admin. It is on screen before admin.css is, so the colors of the admin are repeated here. */
-.splash {
+/* First load of the admin. It is on screen before admin.css is, so the colors of the admin are repeated here.
+   "owner" is set by public/boot.js before the first paint. */
+:root.owner {
   --sp-bg: #ffffff;
   --sp-ink: #1b1d29;
   --sp-track: #eaecf1;
   --sp-acc: #3555e8;
+}
+@media (prefers-color-scheme: dark) {
+  :root.owner:not([data-theme="light"]) {
+    --sp-bg: #14151b;
+    --sp-ink: #eceef5;
+    --sp-track: #262832;
+    --sp-acc: #8ea2ff;
+  }
+}
+:root.owner[data-theme="dark"] {
+  --sp-bg: #14151b;
+  --sp-ink: #eceef5;
+  --sp-track: #262832;
+  --sp-acc: #8ea2ff;
+}
+:root.owner,
+.owner body {
+  background: var(--sp-bg);
+}
+.splash {
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -12,25 +33,11 @@
   background: var(--sp-bg);
   color: var(--sp-ink);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .splash {
-    --sp-bg: #14151b;
-    --sp-ink: #eceef5;
-    --sp-track: #262832;
-    --sp-acc: #8ea2ff;
-  }
-}
-:root[data-theme="dark"] .splash {
-  --sp-bg: #14151b;
-  --sp-ink: #eceef5;
-  --sp-track: #262832;
-  --sp-acc: #8ea2ff;
-}
 .splash-in {
   display: flex;
   flex-direction: column;
   align-items: center;
-  animation: splash-in 0.3s ease-out both;
+  animation: splash-in 0.3s 0.2s ease-out both;
 }
 .splash-logo {
   width: 56px;

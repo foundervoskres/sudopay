@@ -14,13 +14,13 @@ import { InvoicePage } from "./pages/Invoice";
 import { HealthPage } from "./pages/Health";
 import { LinksPage } from "./pages/Links";
 import { TopupsPage } from "./pages/Topups";
-import { TransfersPage, WalletPage } from "./pages/Wallet";
+import { WalletPage } from "./pages/Wallet";
 import { SettingsPage } from "./settings/Settings";
 
 const RELEASES = "https://github.com/foundervoskres/sudopay/releases";
 const REFRESH_MS = 30_000;
 /** Links in old Telegram messages and bookmarks. */
-const OLD_WALLET = ["/admin/settings/wallet", "/admin/settings/networks"];
+const OLD_WALLET = ["/admin/settings/wallet", "/admin/settings/networks", "/admin/wallet/log"];
 
 export function AdminShell({ loc }: { loc: Loc }) {
   const t = useT();
@@ -68,7 +68,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
   }, [username, refresh]);
 
   useEffect(() => {
-    if (username && OLD_WALLET.includes(loc.path)) navigate(loc.hash === "sweeps" ? "/admin/wallet/log" : `/admin/wallet${loc.hash && `#${loc.hash}`}`, { replace: true });
+    if (username && OLD_WALLET.includes(loc.path)) navigate(loc.hash === "sweeps" || loc.path === "/admin/wallet/log" ? "/admin/wallet#log" : `/admin/wallet${loc.hash && `#${loc.hash}`}`, { replace: true });
   }, [loc, username]);
 
   useEffect(() => {
@@ -96,7 +96,6 @@ export function AdminShell({ loc }: { loc: Loc }) {
   else if (loc.path === "/admin/links") page = <LinksPage />;
   else if (loc.path === "/admin/topups") page = <TopupsPage loc={loc} />;
   else if (loc.path === "/admin/wallet") page = <WalletPage loc={loc} />;
-  else if (loc.path === "/admin/wallet/log") page = <TransfersPage />;
   else if (OLD_WALLET.includes(loc.path)) page = null;
   else if (loc.path === "/admin/health") page = <HealthPage />;
   else if (loc.path === "/admin/settings") page = <SettingsPage section="shop" loc={loc} />;

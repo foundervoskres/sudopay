@@ -113,7 +113,7 @@ export function AttentionDecision({ item, onDone }: { item: Attention; onDone: (
         <ActButton primary run={() => api.recheckSweep(item.id)} onDone={onDone}>
           {t.dec.recheck}
         </ActButton>
-        <Link to="/admin/wallet/log" className="a-btn sm">
+        <Link to="/admin/wallet#log" className="a-btn sm">
           {t.dec.sweepJournal}
         </Link>
         {addr && <ExtLink href={addr} className="a-btn sm">{t.dec.openAddress}</ExtLink>}

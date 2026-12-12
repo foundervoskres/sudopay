@@ -47,7 +47,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
     return save(id, { enabled: NETWORK_ORDER.filter((n) => (n === id ? on : d!.nets.enabled.includes(n))) });
   };
 
-  // "#gas" (Telegram, Overview) opens the gas address that needs attention, "#testnet" shows the free coins.
+  // "#gas" (Telegram, Overview) opens the gas address that needs attention, "#testnet" and "#log" scroll to their blocks.
   const gasReady = !!d && !gas.loading;
   useEffect(() => {
     if (loc.hash === "gas" && gasReady) {
@@ -56,7 +56,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
       if (id) setOpened({ what: "gas", id });
       navigate("/admin/wallet", { replace: true });
     }
-    if (loc.hash === "testnet" && d) document.getElementById("testnet")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if ((loc.hash === "testnet" || loc.hash === "log") && d) document.getElementById(loc.hash)?.scrollIntoView({ behavior: "smooth", block: "start" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc, gasReady, !!d]);
 
@@ -89,11 +89,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
                 />
               ))}
             </div>
-            <p className="a-wlinks">
-              <Link to="/admin/wallet/log" className="a-link">
-                {t.wallet.journal}
-              </Link>
-            </p>
+            <SweepJournal sweeps={wallet.sweeps} reload={reload} />
             <TestnetCoins nets={nets} />
 
             {opened?.what === "address" &&
@@ -239,6 +235,7 @@ function CoinCard({
             ) : (
               <span className={gas.low ? "a-amb" : undefined}>
                 {gasAmount(gas.balance)} {gas.coin}
+                {gas.lasts !== null && <small className="a-wlasts">{w.gasLasts(gas.lasts)}</small>}
               </span>
             )
           ) : gasLoading ? (
@@ -357,16 +354,5 @@ function Destination({ value }: { value: string }) {
     <button type="button" className="a-wshort a-mono" title={value} aria-expanded={false} onClick={() => setOpen(true)}>
       {value.length > 60 ? `${value.slice(0, 6)}…${value.slice(-4)}` : shortAddr(value)}
     </button>
-  );
-}
-
-/** Every transfer from the server's addresses to the owner's. */
-export function TransfersPage() {
-  const t = useT();
-  const load = useLoad(() => api.wallet(), []);
-  return (
-    <Page title={t.wallet.journal} back={{ to: "/admin/wallet", label: t.nav.wallet }} how={t.wallet.journalHow}>
-      <Async load={load}>{(w) => <SweepJournal sweeps={w.sweeps} reload={() => void load.reload()} />}</Async>
-    </Page>
   );
 }

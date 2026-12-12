@@ -163,18 +163,17 @@ function TelegramBody({ tg, setTg, reload }: { tg: Telegram; setTg: (tg: Telegra
   );
 }
 
-/** Who gets the messages: the name, the @tag when there is one, and the id. */
+/** Who gets the messages, in one line: the name, the @tag when there is one, and the id. */
 function Recipient({ tg }: { tg: Extract<Telegram, { connected: true }> }) {
   const t = useT();
   return (
-    <span className="a-tg-who">
-      <span>
-        {tg.name || (!tg.username && t.tg.chatLinked)}
-        {tg.name && tg.username && " · "}
-        {tg.username && <ExtLink href={`https://t.me/${tg.username}`}>@{tg.username}</ExtLink>}
-      </span>
-      <span className="a-hint">
-        ID <span className="a-mono">{tg.chat_id}</span>
+    <span>
+      {tg.name || (!tg.username && t.tg.chatLinked)}
+      {tg.name && tg.username && " · "}
+      {tg.username && <ExtLink href={`https://t.me/${tg.username}`}>@{tg.username}</ExtLink>}
+      {" · "}
+      <span className="a-sec">
+        ID&nbsp;<span className="a-mono">{tg.chat_id}</span>
       </span>
     </span>
   );
