@@ -89,7 +89,7 @@ async function main() {
       ? []
       : [
           every(15_000, () => sweepNetworks(db, keyring)),
-          every(5_000, () => telegramTick(db, fetch, log)),
+          every(5_000, () => telegramTick(db, cfg.publicUrl, fetch, log)),
           every(30_000, async () => {
             await amlTick(db, { log });
             settlePayments(db);

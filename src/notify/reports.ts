@@ -4,9 +4,9 @@ import { networkAvailable } from "../chain/available.js";
 import { getSetting, setSetting } from "../db/settings.js";
 import { getRules } from "../invoices/rules.js";
 import { ORPHAN_SQL } from "../invoices/deposits.js";
-import { formatCents } from "../money/decimal.js";
-import { NETWORKS, type NetworkId } from "../money/networks.js";
-import { notify, say } from "./telegram.js";
+import type { NetworkId } from "../money/networks.js";
+import { sourcesBack, sourcesSilent, summary } from "./messages.js";
+import { notify } from "./telegram.js";
 
 /** Two Telegram messages that no single event causes: sources went silent, and the day's summary. */
 
@@ -26,18 +26,14 @@ export function checkSources(db: DB, startedAt: number, now = Date.now()): void 
   for (const n of getRules(db).enabledNetworks) {
     if (!networkAvailable(db, n)) continue;
     const read = (db.prepare("SELECT updated_at FROM chain_cursors WHERE network = ? AND mode = ?").pluck().get(n, mode) as number | undefined) ?? 0;
-    const title = NETWORKS[n].title;
     if (now - read <= SILENT_MS) {
-      if (was.includes(n)) notify(db, "sources", say(db, { en: `${title}: sources answer again.`, ru: `${title}: источники снова отвечают.` }));
+      if (was.includes(n)) notify(db, sourcesBack, { network: n });
       continue;
     }
     if (was.includes(n)) silent.push(n);
     else if (now - startedAt > SILENT_MS) {
       silent.push(n);
-      notify(db, "sources", say(db, {
-        en: `${title}: sources haven't answered for 15 minutes. New payments aren't visible yet; the server will catch up once the connection is back.`,
-        ru: `${title}: источники не отвечают 15 минут. Новые платежи пока не видны; когда связь вернётся, сервер дочитает пропущенное.`,
-      }));
+      notify(db, sourcesSilent, { network: n });
     }
   }
   if (silent.join() !== was.join()) setSetting(db, "silent_networks", silent);
@@ -60,12 +56,5 @@ export function dailySummary(db: DB, now = Date.now()): void {
     ORPHAN_SQL,
   ].reduce((n, from) => n + one(`SELECT COUNT(*) AS n ${from}`).n, 0);
   if (!paid.n && !topups.n && !waiting) return;
-
-  const lines = [
-    say(db, { en: "Last 24 hours", ru: "Сводка за сутки" }),
-    say(db, { en: `Paid invoices: ${paid.n}, $${formatCents(paid.sum)}`, ru: `Оплачено счетов: ${paid.n}, $${formatCents(paid.sum)}` }),
-  ];
-  if (topups.n) lines.push(say(db, { en: `Top-ups: ${topups.n}, $${formatCents(topups.sum)}`, ru: `Пополнений: ${topups.n}, $${formatCents(topups.sum)}` }));
-  if (waiting) lines.push(say(db, { en: `Waiting for your decision: ${waiting}`, ru: `Ждут вашего решения: ${waiting}` }));
-  notify(db, "summary", lines.join("\n"));
+  notify(db, summary, { invoices: paid, topUps: topups, waiting });
 }

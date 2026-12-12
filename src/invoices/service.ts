@@ -3,7 +3,9 @@ import { randomToken } from "../auth/tokens.js";
 import { formatCents, fromUnits } from "../money/decimal.js";
 import { NETWORKS, type NetworkId } from "../money/networks.js";
 import { enqueueEvent } from "../webhooks/outbox.js";
-import { notify, say } from "../notify/telegram.js";
+import { notify } from "../notify/telegram.js";
+import { paid, underpaid } from "../notify/messages.js";
+import { explorerUrl } from "../chain/explorer.js";
 import { EVENT_STATUSES, evaluate, type InvoiceStatus, type PaymentFact } from "./lifecycle.js";
 import { getRules } from "./rules.js";
 import { networkAvailable } from "../chain/available.js";
@@ -265,19 +267,13 @@ function dueAddress(addresses: AddressRow[], payments: PaymentRow[]): AddressRow
 }
 
 function notifyStatus(db: DB, inv: InvoiceRow, r: { status: InvoiceStatus; receivedCents: number; late: boolean }): void {
-  const amount = formatCents(inv.amount_cents);
-  const ref = inv.order_id ? ` (${inv.order_id})` : "";
+  const payments = paymentsOf(db, inv.id).filter((p) => p.status !== "dropped");
   if (r.status === "paid") {
-    notify(db, "paid", say(db, {
-      en: `Paid $${amount}${ref}${r.late ? ", late" : ""}\n${inv.id}`,
-      ru: `Оплачено $${amount}${ref}${r.late ? ", с опозданием" : ""}\n${inv.id}`,
-    }));
+    const only = payments.length === 1 ? payments[0]! : null;
+    notify(db, paid, { invoice: inv, amountCents: inv.amount_cents, late: r.late, payments, txUrl: only && explorerUrl(db, only.network, only.tx_hash) });
   } else if (r.status === "underpaid") {
-    const got = formatCents(r.receivedCents);
-    notify(db, "attention", say(db, {
-      en: `Underpaid: got $${got} of $${amount}${ref}. Decide in the admin.\n${inv.id}`,
-      ru: `Недоплата: пришло $${got} из $${amount}${ref}. Решите в админке.\n${inv.id}`,
-    }));
+    const totalCents = dueAddress(addressesOf(db, inv.id), payments)?.total_cents ?? inv.amount_cents;
+    notify(db, underpaid, { invoice: inv, receivedCents: r.receivedCents, totalCents });
   }
 }
 

@@ -1370,6 +1370,68 @@
   background: var(--blue);
 }
 
+.a-dot.tone-red {
+  background: #dc2626;
+}
+
+/* ---- Telegram: who it writes to, what it sends ------------------------------------------ */
+
+.a-kv-mid {
+  align-items: center;
+}
+.a-tg-who {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.a-tg-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.a-tg-group {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sec);
+  margin: 0 0 4px;
+}
+.a-tg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.a-tg-list li {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 5fr) minmax(0, 7fr);
+  gap: 2px 12px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.a-tg-list .a-dot {
+  position: relative;
+  top: -1px;
+}
+.a-tg-name {
+  font-weight: 500;
+  color: var(--ink);
+}
+.a-tg-text {
+  font-size: 13px;
+  color: var(--sec);
+}
+@media (max-width: 860px) {
+  .a-tg-list li {
+    grid-template-columns: 8px minmax(0, 1fr);
+  }
+  .a-tg-text {
+    grid-column: 2;
+  }
+}
+
 /* ---- tables --------------------------------------------------------------------------- */
 
 .a-table {

@@ -5,7 +5,9 @@ import { getXpub, getXpubText, xpubFamily } from "../chain/merchant-xpub.js";
 import { deriveAddress } from "../chain/xpub.js";
 import { formatCents, fromUnits } from "../money/decimal.js";
 import { NETWORKS, type NetworkId } from "../money/networks.js";
-import { notify, say } from "../notify/telegram.js";
+import { notify } from "../notify/telegram.js";
+import { closedInvoice, topUp } from "../notify/messages.js";
+import { explorerUrl } from "../chain/explorer.js";
 import { enqueueEvent } from "../webhooks/outbox.js";
 import { familyOf, nextIndex } from "./addresses.js";
 import { customerFeeCents } from "./network-fee.js";
@@ -143,15 +145,11 @@ export function settlePayments(db: DB, now = Date.now()): void {
   for (const p of deposits) db.transaction(() => credit(db, p, now))();
 
   const orphans = db
-    .prepare(`SELECT p.id, p.network, p.amount, p.invoice_id ${ORPHAN_SQL} AND p.settled_at IS NULL`)
-    .all() as { id: string; network: NetworkId; amount: string; invoice_id: string }[];
+    .prepare(`SELECT p.id, p.network, p.amount, p.invoice_id, i.order_id, i.description ${ORPHAN_SQL} AND p.settled_at IS NULL`)
+    .all() as { id: string; network: NetworkId; amount: string; invoice_id: string; order_id: string | null; description: string | null }[];
   for (const p of orphans) {
     db.prepare("UPDATE payments SET settled_at = ? WHERE id = ?").run(now, p.id);
-    const sum = `${fromUnits(BigInt(p.amount), NETWORKS[p.network].decimals)} ${NETWORKS[p.network].asset}`;
-    notify(db, "attention", say(db, {
-      en: `${sum} came to an invoice that is already closed. Decide in the admin.\n${p.invoice_id}`,
-      ru: `${sum} пришли по уже закрытому счёту. Решите в админке.\n${p.invoice_id}`,
-    }));
+    notify(db, closedInvoice, { invoice: { id: p.invoice_id, order_id: p.order_id, description: p.description }, payment: p });
   }
 }
 
@@ -166,10 +164,7 @@ function credit(db: DB, p: DepositPaymentRow, now: number): void {
   if (p.usd_cents === 0) return;
   const deposit = depositToApi({ ...p, fee_cents: fee, credited_cents: credited });
   enqueueEvent(db, { type: "deposit", invoiceId: null, data: { deposit } }, now);
-  notify(db, "paid", say(db, {
-    en: `Top-up $${formatCents(credited)} from customer ${p.customer_id}`,
-    ru: `Пополнение $${formatCents(credited)} от клиента ${p.customer_id}`,
-  }));
+  notify(db, topUp, { customerId: p.customer_id, creditedCents: credited, payment: p, txUrl: explorerUrl(db, p.network, p.tx_hash) });
 }
 
 /**

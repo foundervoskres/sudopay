@@ -6,7 +6,8 @@ import { isTestnet, tokenChain } from "../chain/chains.js";
 import type { Keyring } from "../chain/keys.js";
 import { RpcPool } from "../chain/rpc.js";
 import { getRules, sweepThresholdCents } from "../invoices/rules.js";
-import { notify, say } from "../notify/telegram.js";
+import { notify } from "../notify/telegram.js";
+import { sweepReview } from "../notify/messages.js";
 import {
   createSweep,
   getCollectAddress,
@@ -257,10 +258,7 @@ export class EvmSweeper {
   private toReview(s: SweepRow, reason: string, now: number): void {
     updateSweep(this.db, s.id, { status: "review", error: reason }, now);
     this.log(`usdt_bep20 sweep ${s.id} needs review: ${reason}`);
-    notify(this.db, "attention", say(this.db, {
-      en: `Collection from ${s.address} needs a look: ${reason}. See Wallet, collection journal.`,
-      ru: `Сбор с ${s.address} требует проверки: ${reason}. Кошелёк, журнал сборов.`,
-    }));
+    notify(this.db, sweepReview, { network: "usdt_bep20", address: s.address, reason });
   }
 
   private async gasSpent(s: SweepRow, transfer: Receipt): Promise<string> {

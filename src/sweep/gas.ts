@@ -4,7 +4,8 @@ import { isTestnet, TOKEN_NETWORKS } from "../chain/chains.js";
 import { getSetting, setSetting } from "../db/settings.js";
 import { getRules } from "../invoices/rules.js";
 import { fromUnits } from "../money/decimal.js";
-import { notify, say } from "../notify/telegram.js";
+import { notify } from "../notify/telegram.js";
+import { lowGas as lowGasMessage } from "../notify/messages.js";
 import { EvmSweeper } from "./evm.js";
 import { TronSweeper } from "./tron.js";
 
@@ -64,10 +65,6 @@ export async function checkGas(db: DB, keyring: Keyring, now = Date.now()): Prom
     const key = `low_gas_notified_${g.network}`;
     if (!g.low || now - (getSetting<number>(db, key) ?? 0) < WARN_EVERY_MS) continue;
     setSetting(db, key, now);
-    const have = `${g.balance} ${g.coin}`;
-    notify(db, "low_gas", say(db, {
-      en: `Gas wallet is low: ${have}. Top up ${g.address} or collections will stop.`,
-      ru: `Мало газа: ${have}. Пополните ${g.address}, иначе сбор остановится.`,
-    }));
+    notify(db, lowGasMessage, { network: g.network, balance: g.balance!, coin: g.coin, address: g.address });
   }
 }

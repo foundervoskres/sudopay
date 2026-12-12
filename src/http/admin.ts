@@ -21,14 +21,15 @@ import { depositAddress, depositAddressToApi, listDeposits, ORPHAN_SQL, resolveP
 import { createLink, linkToApi, listLinks, setLinkActive } from "../invoices/links.js";
 import { networkAvailable, networkReadable } from "../chain/available.js";
 import { CustomerId, LinkBody } from "./schemas.js";
-import { connectBot, disconnectBot, getTelegram, notify, say } from "../notify/telegram.js";
+import { connectBot, disconnectBot, getTelegram, notify, setTelegramLang, telegramLang } from "../notify/telegram.js";
+import { collectAddressChanged, walletKeyChanged } from "../notify/messages.js";
+import { explorerPrefix } from "../chain/explorer.js";
 import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
 import { saveAml, type AmlSettings } from "../aml/didit.js";
 import { packBackup } from "../db/archive.js";
 import { getXpubText, setXpub } from "../chain/merchant-xpub.js";
 import { XpubError } from "../chain/xpub.js";
-import { utxoChain } from "../chain/utxo-sources.js";
 import { ENERGY_PROVIDERS, energyProvider, getEnergy, providerAvailable, providerOf, saveEnergy, type EnergySettings } from "../sweep/energy.js";
 import type { ChainGap } from "../chain/watcher.js";
 
@@ -276,8 +277,6 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
         return [n, n === "usdt_trc20" ? tronAddressFromEvmBytes(bytes) : getAddress(hex)];
       }),
     );
-    const explorer = (n: NetworkId) =>
-      n === "btc" || n === "ltc" ? (utxoChain(n, testnet)?.explorerTx ?? null) : tokenChain(db, n).explorerTx;
     return {
       testnet,
       enabled: getRules(db).enabledNetworks,
@@ -294,7 +293,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       /** USDT contract per network in the current mode (testnet ones can be overridden by env). */
       tokens,
       /** Explorer prefix for a transaction hash, per network in the current mode. */
-      explorer_tx: Object.fromEntries(NETWORK_IDS.map((n) => [n, explorer(n)])),
+      explorer_tx: Object.fromEntries(NETWORK_IDS.map((n) => [n, explorerPrefix(db, n)])),
       gas: { tron: ctx.keyring.gas("tron").address, evm: ctx.keyring.gas("evm").address },
     };
   });
@@ -353,10 +352,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     await reauth(b);
     try {
       const r = setXpub(db, b.network, b.xpub, b.type);
-      notify(db, "attention", say(db, {
-        en: `${b.network.toUpperCase()} wallet key changed. First address: ${r.first[0]}`,
-        ru: `Ключ кошелька ${b.network.toUpperCase()} изменён. Первый адрес: ${r.first[0]}`,
-      }));
+      notify(db, walletKeyChanged, { network: b.network, firstAddress: r.first[0]! });
       return { network: b.network, type: r.type, first_addresses: r.first };
     } catch (err) {
       if (err instanceof XpubError) throw new ApiError(400, "invalid_xpub", err.message);
@@ -377,11 +373,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     }
     const prev = getCollectAddress(db, network);
     setCollectAddress(db, network, address);
-    notify(
-      db,
-      "address_changed",
-      `SudoPay: collection address for ${NETWORKS[network].title} changed.\nNew: ${address}${prev ? `\nWas: ${prev}` : ""}\nIf this wasn't you, change your password and turn on 2FA now.`,
-    );
+    notify(db, collectAddressChanged, { network, address, prev: prev ?? null });
     return { network, address };
   });
 
@@ -545,15 +537,21 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
 
   app.get("/telegram", async () => {
     const tg = getTelegram(db);
-    return tg ? { connected: true, bot: tg.botUsername, linked: !!tg.chatId } : { connected: false };
+    if (!tg) return { connected: false };
+    return { connected: true, bot: tg.botUsername, linked: !!tg.chatId, chat_id: tg.chatId, name: tg.user?.name || null, username: tg.user?.username ?? null, lang: telegramLang(db) };
   });
   app.post("/telegram", async (req) => {
-    const b = z.object({ bot_token: z.string().trim().regex(/^\d+:[\w-]+$/, "Looks like not a bot token") }).parse(req.body);
+    const b = z.object({ bot_token: z.string().trim().regex(/^\d+:[\w-]+$/, "Looks like not a bot token"), lang: z.enum(["en", "ru"]).optional() }).parse(req.body);
     try {
-      return { link: await connectBot(db, b.bot_token) };
+      return { link: await connectBot(db, b.bot_token, b.lang) };
     } catch (err) {
       throw new ApiError(400, "telegram_rejected", (err as Error).message);
     }
+  });
+  app.put("/telegram/lang", async (req) => {
+    const { lang } = z.object({ lang: z.enum(["en", "ru"]) }).parse(req.body);
+    setTelegramLang(db, lang);
+    return { lang };
   });
   app.delete("/telegram", async () => {
     disconnectBot(db);

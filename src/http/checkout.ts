@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Keyring } from "../chain/keys.js";
-import { tokenChain, TOKEN_NETWORKS, type TokenChain } from "../chain/chains.js";
+import { explorerUrl } from "../chain/explorer.js";
 import type { DB } from "../db/index.js";
 import { formatCents } from "../money/decimal.js";
 import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
@@ -10,9 +10,6 @@ import { customerFeeCents } from "../invoices/network-fee.js";
 import { getInvoiceRow, invoiceToApi } from "../invoices/service.js";
 import { ApiError } from "./errors.js";
 import { markCheckoutOpen } from "../chain/open-checkouts.js";
-import { utxoChain } from "../chain/utxo-sources.js";
-import { isTestnet } from "../chain/chains.js";
-import type { Coin } from "../chain/xpub.js";
 import { getRules } from "../invoices/rules.js";
 import { getSetting } from "../db/settings.js";
 import { payLink, publicLink } from "../invoices/links.js";
@@ -112,13 +109,6 @@ class RateLimit {
 function shopView(db: DB) {
   const shop = getSetting<ShopSettings>(db, "shop") ?? {};
   return { name: shop.name ?? "", color: shop.color ?? null, logo: shop.logo ?? null, language: shop.language ?? "en", support: shop.support ?? null };
-}
-
-function explorerUrl(db: DB, network: NetworkId, txHash: string): string | null {
-  const prefix = (TOKEN_NETWORKS as NetworkId[]).includes(network)
-    ? tokenChain(db, network as TokenChain["network"]).explorerTx
-    : (utxoChain(network as Coin, isTestnet(db))?.explorerTx ?? null);
-  return prefix ? `${prefix}${txHash}` : null;
 }
 
 function publicView(db: DB, id: string) {

@@ -5,7 +5,8 @@ import { isTestnet, tokenChain, type TokenChain } from "./chains.js";
 import { tronAddressFromEvmBytes, tronToEvmBytes } from "./keys.js";
 import { RpcPool, type Endpoint } from "./rpc.js";
 import { getSetting, setSetting } from "../db/settings.js";
-import { notify, say } from "../notify/telegram.js";
+import { notify } from "../notify/telegram.js";
+import { chainGap } from "../notify/messages.js";
 import { initialAml } from "../aml/didit.js";
 import { getAddress } from "viem";
 import { ownedAddresses, ownerOf } from "./owned.js";
@@ -282,10 +283,7 @@ export class TokenWatcher {
     setSetting(this.db, "chain_gaps", gaps);
     const hours = Math.round((toTime - fromTime) / 3_600_000);
     this.log(`${this.chain.network}: no source keeps logs that old, skipped ${hours} h; check ${invoices.length} invoice(s) by hand`);
-    notify(this.db, "attention", say(this.db, {
-      en: `${this.chain.network}: ${hours} h could not be read (the server was off too long). Check ${invoices.length} invoice(s) in the admin.`,
-      ru: `${this.chain.network}: ${hours} ч не удалось прочитать (сервер был выключен слишком долго). Проверьте счета в админке: ${invoices.length}.`,
-    }));
+    notify(this.db, chainGap, { network: this.chain.network, hours, invoices: invoices.length });
   }
 
   private cursor(): { block: number; block_time: number } | undefined {

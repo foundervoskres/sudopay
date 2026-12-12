@@ -3,7 +3,8 @@ import { getSetting, setSetting } from "../db/settings.js";
 import type { NetworkId } from "../money/networks.js";
 import { recomputeInvoice } from "../invoices/service.js";
 import { observedUntilFor } from "../chain/watcher.js";
-import { notify, say } from "../notify/telegram.js";
+import { notify } from "../notify/telegram.js";
+import { held } from "../notify/messages.js";
 
 /**
  * Optional AML: the sender of each payment is screened with Didit (merchant's own account and
@@ -60,10 +61,10 @@ export async function amlTick(db: DB, opts: { fetchImpl?: typeof fetch; now?: nu
   const now = opts.now ?? Date.now();
   const waiting = db
     .prepare(
-      `SELECT id, invoice_id, network, from_address, created_at FROM payments
+      `SELECT id, invoice_id, network, amount, from_address, created_at FROM payments
        WHERE aml IS NULL AND status != 'dropped' AND (from_address IS NOT NULL OR status = 'confirmed')`,
     )
-    .all() as { id: string; invoice_id: string | null; network: NetworkId; from_address: string | null; created_at: number }[];
+    .all() as { id: string; invoice_id: string | null; network: NetworkId; amount: string; from_address: string | null; created_at: number }[];
 
   for (const p of waiting) {
     let verdict: "clear" | "hit" | "error" | null = null;
@@ -78,10 +79,7 @@ export async function amlTick(db: DB, opts: { fetchImpl?: typeof fetch; now?: nu
     if (!verdict) continue;
     db.prepare("UPDATE payments SET aml = ? WHERE id = ?").run(verdict, p.id);
     if (verdict !== "clear") {
-      notify(db, "attention", say(db, {
-        en: `Payment from ${p.from_address ?? "an unknown sender"} is held: ${verdict === "hit" ? "high AML risk" : "AML check failed"}. Decide in the admin.`,
-        ru: `Платёж от ${p.from_address ?? "неизвестного отправителя"} задержан: ${verdict === "hit" ? "высокий AML-риск" : "AML-проверка не прошла"}. Решите в админке.`,
-      }));
+      notify(db, held, { payment: p, from: p.from_address, risk: verdict === "hit", invoiceId: p.invoice_id });
     }
     if (p.invoice_id) recomputeInvoice(db, p.invoice_id, observedUntilFor(db, p.invoice_id, now), now);
   }

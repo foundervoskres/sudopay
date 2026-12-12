@@ -13,7 +13,7 @@ let db: DB;
 /** What the bot would send right now. */
 async function sent(): Promise<string[]> {
   const out: string[] = [];
-  await telegramTick(db, (async (_url: string, init: RequestInit) => {
+  await telegramTick(db, "https://pay.example.com", (async (_url: string, init: RequestInit) => {
     out.push(JSON.parse(String(init.body)).text);
     return new Response(JSON.stringify({ ok: true }));
   }) as typeof fetch);
@@ -26,7 +26,7 @@ beforeEach(() => {
   db = openDb(":memory:");
   migrate(db);
   saveRules(db, { enabledNetworks: ["usdt_trc20"] });
-  setSetting(db, "telegram", { botToken: "1:x", botUsername: "b", chatId: 1, linkCode: null });
+  setSetting(db, "telegram", { botToken: "1:x", botUsername: "b", chatId: 1, linkCode: null, user: { name: "", username: null } });
 });
 
 it("reports silent sources once, and their return once", async () => {
@@ -35,14 +35,14 @@ it("reports silent sources once, and their return once", async () => {
   expect(await sent()).toEqual([]);
   checkSources(db, T0, T0 + 16 * MIN);
   checkSources(db, T0, T0 + 17 * MIN);
-  expect(await sent()).toEqual([expect.stringContaining("haven't answered")]);
+  expect(await sent()).toEqual([expect.stringContaining("No connection to TRON")]);
   // Restarted while still silent: no second message, and no false "back".
   checkSources(db, T0 + 18 * MIN, T0 + 18 * MIN);
   expect(await sent()).toEqual([]);
   read(T0 + 19 * MIN);
   checkSources(db, T0 + 18 * MIN, T0 + 19 * MIN);
   checkSources(db, T0 + 18 * MIN, T0 + 20 * MIN);
-  expect(await sent()).toEqual([expect.stringContaining("answer again")]);
+  expect(await sent()).toEqual([expect.stringContaining("TRON is connected again")]);
 });
 
 it("doesn't blame the sources for the time the server was off", async () => {
@@ -64,5 +64,5 @@ it("sends one summary a day, after 07:00 UTC, and none for a quiet day", async (
   expect(await sent()).toEqual([]); // 06:00
   dailySummary(db, next + 61 * MIN);
   dailySummary(db, next + 62 * MIN);
-  expect(await sent()).toEqual(["Last 24 hours\nPaid invoices: 1, $149.00\nWaiting for your decision: 1"]);
+  expect(await sent()).toEqual(["🔵 <b>Last 24 hours: $149.00</b>\nInvoices: 1, $149.00\nWaiting for your decision: 1"]);
 });

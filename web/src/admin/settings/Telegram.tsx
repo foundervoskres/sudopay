@@ -1,20 +1,22 @@
 import { useEffect, useState } from "react";
 import { api, type Telegram } from "../api";
 import { useSession } from "../session";
-import { Async, Badge, Card, ConfirmModal, ExtLink, Field, FormError, How, Spinner, useAction, useLoad, useT } from "../ui";
+import { Async, Badge, Card, ConfirmModal, ExtLink, Field, FormError, How, Segmented, Spinner, useAction, useI18n, useLoad, useT } from "../ui";
 
 export function TelegramSettings() {
   const load = useLoad(() => api.telegram(), []);
   return (
     <div className="a-col">
       <Async load={load}>{(tg) => <TelegramBody tg={tg} setTg={load.setData} reload={() => void load.reload()} />}</Async>
+      <WhatComes />
     </div>
   );
 }
 
 function TelegramBody({ tg, setTg, reload }: { tg: Telegram; setTg: (tg: Telegram) => void; reload: () => void }) {
-  const t = useT();
+  const { t, lang } = useI18n();
   const s = useSession();
+  const langAct = useAction();
   const [token, setToken] = useState("");
   const [link, setLink] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -46,7 +48,7 @@ function TelegramBody({ tg, setTg, reload }: { tg: Telegram; setTg: (tg: Telegra
       className="a-stack"
       onSubmit={async (e) => {
         e.preventDefault();
-        const r = await act.run(() => api.connectTelegram(token.trim()));
+        const r = await act.run(() => api.connectTelegram(token.trim(), lang));
         if (r) {
           setLink(r.link);
           setToken("");
@@ -107,7 +109,7 @@ function TelegramBody({ tg, setTg, reload }: { tg: Telegram; setTg: (tg: Telegra
                 <span className="a-kv-k">{t.tg.chat}</span>
                 <span className="a-kv-v">
                   {tg.linked ? (
-                    t.tg.chatLinked
+                    <Recipient tg={tg} />
                   ) : (
                     <>
                       <Spinner /> {t.tg.chatWaiting}
@@ -115,9 +117,26 @@ function TelegramBody({ tg, setTg, reload }: { tg: Telegram; setTg: (tg: Telegra
                   )}
                 </span>
               </div>
+              <div className="a-kv a-kv-mid">
+                <span className="a-kv-k">{t.tg.lang}</span>
+                <span className="a-kv-v">
+                  <Segmented
+                    label={t.tg.lang}
+                    value={tg.lang}
+                    options={[
+                      { value: "ru", label: "RU" },
+                      { value: "en", label: "EN" },
+                    ]}
+                    onChange={async (v) => {
+                      const r = await langAct.run(() => api.telegramLang(v));
+                      if (r) setTg({ ...tg, lang: r.lang });
+                    }}
+                  />
+                </span>
+              </div>
             </div>
+            <FormError error={langAct.error} />
             {!tg.linked && !link && <p className="a-hint">{t.tg.relinkHint}</p>}
-            <p className="a-hint">{t.tg.what}</p>
             <div className="a-row a-end">
               <button type="button" className="a-btn" onClick={() => setDisconnecting(true)}>
                 {t.tg.disconnect}
@@ -144,5 +163,65 @@ function TelegramBody({ tg, setTg, reload }: { tg: Telegram; setTg: (tg: Telegra
         }}
       />
     </>
+  );
+}
+
+/** Who gets the messages: the name, the @tag when there is one, and the id. */
+function Recipient({ tg }: { tg: Extract<Telegram, { connected: true }> }) {
+  const t = useT();
+  return (
+    <span className="a-tg-who">
+      <span>
+        {tg.name || (!tg.username && t.tg.chatLinked)}
+        {tg.name && tg.username && " · "}
+        {tg.username && <ExtLink href={`https://t.me/${tg.username}`}>@{tg.username}</ExtLink>}
+      </span>
+      <span className="a-hint">
+        ID <span className="a-mono">{tg.chat_id}</span>
+      </span>
+    </span>
+  );
+}
+
+/** Every message the bot sends (src/notify/messages.ts), with the same dots. */
+function WhatComes() {
+  const { t, lang } = useI18n();
+  const g = t.tg;
+  // The summary goes out at 07:00 UTC; shown in the owner's time.
+  const time = new Date(Date.UTC(2026, 0, 1, 7)).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+  const groups: [title: string, items: [tone: "green" | "amber" | "red" | "blue", name: string, text: string][]][] = [
+    [g.money, [["green", g.paid, g.paidText], ["green", g.topUp, g.topUpText]]],
+    [
+      g.decide,
+      [
+        ["amber", g.under, g.underText],
+        ["amber", g.closed, g.closedText],
+        ["amber", g.held, g.heldText],
+        ["amber", g.sweep, g.sweepText],
+        ["amber", g.gap, g.gapText],
+      ],
+    ],
+    [g.urgent, [["red", g.address, g.addressText], ["red", g.gas, g.gasText]]],
+    [g.state, [["amber", g.silent, g.silentText], ["blue", g.daily, g.dailyText(time)]]],
+  ];
+  return (
+    <Card title={g.listTitle}>
+      <div className="a-tg-groups">
+        {groups.map(([title, items]) => (
+          <section key={title}>
+            <h3 className="a-tg-group">{title}</h3>
+            <ul className="a-tg-list">
+              {items.map(([tone, name, text]) => (
+                <li key={name}>
+                  <i className={`a-dot tone-${tone}`} aria-hidden="true" />
+                  <span className="a-tg-name">{name}</span>
+                  <span className="a-tg-text">{text}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </Card>
   );
 }

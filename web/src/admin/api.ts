@@ -253,7 +253,9 @@ export interface Energy {
   balance_trx?: string | null;
 }
 
-export type Telegram = { connected: false } | { connected: true; bot: string; linked: boolean };
+export type Telegram =
+  | { connected: false }
+  | { connected: true; bot: string; linked: boolean; chat_id: number | null; name: string | null; username: string | null; lang: "en" | "ru" };
 
 export interface WebhookEvent {
   id: string;
@@ -340,7 +342,8 @@ export const api = {
   energy: () => get<Energy>("/api/admin/energy"),
   saveEnergy: (b: { provider?: EnergyProvider; enabled?: boolean; api_key?: string; api_secret?: string; max_trx?: string }) => put<Energy>("/api/admin/energy", b),
   telegram: () => get<Telegram>("/api/admin/telegram"),
-  connectTelegram: (bot_token: string) => post<{ link: string }>("/api/admin/telegram", { bot_token }),
+  connectTelegram: (bot_token: string, lang: "en" | "ru") => post<{ link: string }>("/api/admin/telegram", { bot_token, lang }),
+  telegramLang: (lang: "en" | "ru") => put<{ lang: "en" | "ru" }>("/api/admin/telegram/lang", { lang }),
   disconnectTelegram: () => del<{ connected: false }>("/api/admin/telegram"),
   webhooks: () => get<Webhooks>("/api/admin/webhooks"),
   saveWebhook: (url: string | null) => put<{ url: string | null }>("/api/admin/webhooks", { url }),
