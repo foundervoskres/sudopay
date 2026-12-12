@@ -1560,7 +1560,7 @@
   grid-template-columns: minmax(120px, 1fr) 190px 140px 100px;
 }
 .a-sweep-table .a-tr {
-  grid-template-columns: 106px minmax(82px, 1fr) 148px 58px 120px 138px;
+  grid-template-columns: 88px minmax(80px, 1fr) 124px 90px 117px 143px;
   gap: 10px;
   font-size: 13px;
 }

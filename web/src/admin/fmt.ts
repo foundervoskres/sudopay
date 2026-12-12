@@ -42,6 +42,12 @@ export function coin(v: string, maxDecimals = 8): string {
   return `${i}.${frac}`;
 }
 
+/** Gas for reading, not for counting: 14.13 TRX, 0.0000034 BNB (two meaningful digits below one). */
+export function gasAmount(v: string): string {
+  const n = Number(v);
+  return n >= 1 ? String(Number(n.toFixed(2))) : Number(n.toPrecision(2)).toFixed(10).replace(/\.?0+$/, "");
+}
+
 /** Raw base units (as stored) → coin string. */
 export function fromUnits(units: string, decimals: number): string {
   const neg = units.startsWith("-");

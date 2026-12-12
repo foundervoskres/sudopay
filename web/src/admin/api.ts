@@ -76,6 +76,12 @@ export interface GasBalance {
   /** null: no source answered. */
   balance: string | null;
   low: boolean;
+  /** Collections the balance covers, about. */
+  lasts: number | null;
+  /** What one collection takes from this wallet, in the coin. */
+  per: string;
+  /** The next one costs this much: the receiving wallet holds no USDT yet. */
+  first: string | null;
 }
 
 export interface PayLink {
@@ -227,6 +233,8 @@ export interface Wallet {
   gas: { tron: string; evm: string };
   xpubs: { btc: { xpub: string; type: string } | null; ltc: { xpub: string; type: string } | null };
   sweeps: Sweep[];
+  /** Last 30 days. */
+  spent: { network: NetworkId; collections: number; gas: string; usd: string | null }[];
 }
 
 export interface Shop {

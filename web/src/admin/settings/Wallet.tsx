@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Energy, type EnergyProvider, type NetworkId, type Reauth, type Sweep, type Wallet } from "../api";
-import { addressUrl, assetOf, coin, dt, isEvm, isTron, netShort, shortAddr, shortHash, TOKEN_NETS, txUrl } from "../fmt";
+import { addressUrl, coin, dt, gasAmount, isEvm, isTron, netShort, shortAddr, shortHash, TOKEN_NETS, txUrl } from "../fmt";
 import { NetLabel } from "../NetworkMode";
 import { useSession } from "../session";
 import {
@@ -256,6 +256,8 @@ function XpubModal({ coin: c, onClose, onDone }: { coin: "btc" | "ltc"; onClose:
   );
 }
 
+const gasCoin = (n: NetworkId) => (n === "usdt_trc20" ? "TRX" : "BNB");
+
 // ---- gas wallet ----------------------------------------------------------------------
 
 function GasCard({ w }: { w: Wallet }) {
@@ -272,6 +274,7 @@ function GasCard({ w }: { w: Wallet }) {
           const address = n === "usdt_trc20" ? w.gas.tron : w.gas.evm;
           const url = addressUrl(s.networks?.explorer_tx[n], address);
           const g = gas.data?.data.find((x) => x.network === n);
+          const spent = w.spent.find((x) => x.network === n);
           return (
             <div key={n} className="a-kv a-kv-wide">
               <span className="a-kv-k">
@@ -279,6 +282,8 @@ function GasCard({ w }: { w: Wallet }) {
               </span>
               <span className="a-kv-v a-stack-sm">
                 {g ? <GasLine g={g} /> : gas.loading && <Spinner />}
+                {g && <span className="a-hint">{t.wallet.gasPer(gasAmount(g.per), g.coin, g.first)}</span>}
+                {spent && <span className="a-hint">{t.wallet.gasSpent(`${gasAmount(spent.gas)} ${gasCoin(n)}`, spent.usd, spent.collections)}</span>}
                 <Addr value={address} />
                 <span className="a-row a-wrap a-gap-sm">
                   <CopyButton text={address} className="a-btn xs" />
@@ -308,6 +313,9 @@ function GasCard({ w }: { w: Wallet }) {
 // ---- TRON energy rental ---------------------------------------------------------------
 
 const PROVIDER_SITES: Record<EnergyProvider, string> = { catfee: "https://catfee.io", tronpool: "https://tronpoolenergy.com" };
+
+/** One rental, about: the same number as in the text below the form. */
+const RENT_TRX = 3;
 
 function EnergyCard() {
   const load = useLoad(() => api.energy(), []);
@@ -392,7 +400,10 @@ function EnergyForm({ e, onSaved }: { e: Energy; onSaved: (e: Energy) => void })
             {e.enabled && (
               <div className="a-field">
                 <span className="a-label">{t.wallet.rentBalance}</span>
-                <span className="a-num">{e.balance_trx ? `${coin(e.balance_trx)} TRX` : "—"}</span>
+                <span>
+                  <span className="a-num">{e.balance_trx ? `${coin(e.balance_trx, 2)} TRX` : "—"}</span>
+                  {e.balance_trx && <span className="a-sec"> · {t.health.gasLasts(Math.floor(Number(e.balance_trx) / RENT_TRX))}</span>}
+                </span>
               </div>
             )}
           </div>
@@ -453,7 +464,7 @@ function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void 
           <div className="a-tr a-th" role="row">
             <span>{t.col.time}</span>
             <span>{t.wallet.jFrom}</span>
-            <span className="r">{t.col.amount}</span>
+            <span className="r">{t.col.amount}, USDT</span>
             <span>{t.wallet.jGas}</span>
             <span>{t.wallet.jTransfer}</span>
             <span>{t.col.status}</span>
@@ -468,10 +479,10 @@ function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void 
                 <span className="r">
                   <span className="a-num">{coin(x.amount)}</span>
                   <span className="a-unit">
-                    <NetLabel id={x.network}>{assetOf(x.network)} · {netShort(x.network)}</NetLabel>
+                    <NetLabel id={x.network}>{netShort(x.network)}</NetLabel>
                   </span>
                 </span>
-                <span className="a-sec a-mono">{x.gas_spent ?? "—"}</span>
+                <span className="a-sec a-mono">{x.gas_spent ? `${gasAmount(x.gas_spent)} ${gasCoin(x.network)}` : "—"}</span>
                 <span className="a-mono">{tx ? <ExtLink href={tx}>{shortHash(x.transfer_tx!)}</ExtLink> : "—"}</span>
                 <span>
                   {x.status === "review" ? (

@@ -299,8 +299,8 @@ export function seedDemo(
     testnet: opts.testnet,
     at: NOW + 3650 * DAY,
     list: [
-      { network: "usdt_trc20", address: keyring.gas("tron").address, coin: "TRX", balance: "186.42", low: false },
-      { network: "usdt_bep20", address: keyring.gas("evm").address, coin: "BNB", balance: "0.0118", low: false },
+      { network: "usdt_trc20", address: keyring.gas("tron").address, coin: "TRX", balance: "186.42", low: false, lasts: 20, per: "8.9", first: null },
+      { network: "usdt_bep20", address: keyring.gas("evm").address, coin: "BNB", balance: "0.0118", low: false, lasts: 295, per: "0.00004", first: null },
     ],
   });
   // A queued webhook.

@@ -69,6 +69,8 @@ customer ───────────────────────�
 | BNB Chain | less than $0.01 | 0.01 BNB lasts for months |
 | TRON | about 7.5 TRX, or about 3 TRX with rented energy | rental: your own CatFee or TronPool account |
 
+The first collection on TRON costs about 14 TRX: the network charges almost double when the receiving wallet holds no USDT. Keep at least 0.01 USDT in your wallet and it stays at 7.5. The admin shows how many collections the gas wallet still covers.
+
 You can make the customer pay for it: Settings → Payment rules adds the cost to the invoice as a network fee.
 
 **BTC and LTC.** You give SudoPay the public key (xpub) of your wallet, such as Electrum or Sparrow. Payments land in it directly, and the server cannot spend them.

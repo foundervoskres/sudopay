@@ -13,7 +13,7 @@ import { isTestnet, tokenChain, TOKEN_NETWORKS } from "../chain/chains.js";
 import { formatCents, fromUnits, parseUsdCents } from "../money/decimal.js";
 import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
 import { getRules, saveRules, sweepThresholdCents, type Rules } from "../invoices/rules.js";
-import { networkFee } from "../invoices/network-fee.js";
+import { gasSpentSince, networkFee } from "../invoices/network-fee.js";
 import { acceptInvoice, cancelInvoice, createInvoice, invoiceToApi, listInvoiceRows, markRefunded } from "../invoices/service.js";
 import { listRates } from "../rates/rates.js";
 import { getCollectAddress, recheckSweep, setCollectAddress } from "../sweep/common.js";
@@ -334,6 +334,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
          FROM sweeps ORDER BY created_at DESC LIMIT 100`,
       )
       .all() as { network: NetworkId; amount: string }[]).map((s) => ({ ...s, amount: fromUnits(BigInt(s.amount), NETWORKS[s.network].decimals) })),
+    /** Cost of the collections of the last 30 days. */
+    spent: gasSpentSince(db, now() - 30 * 86_400_000),
   }));
 
   app.get("/wallet/gas", async () => ({ data: await gasBalances(db, ctx.keyring, now()) }));

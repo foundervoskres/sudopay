@@ -166,6 +166,7 @@ export function GasLine({ g }: { g: GasBalance }) {
   return (
     <Dot tone={g.low ? "amber" : "green"}>
       <span className="a-num">{coin(g.balance, g.coin === "BNB" ? 5 : 2)}</span> <span className="a-unit">{g.coin}</span>
+      {g.lasts !== null && <span className="a-sec"> · {t.health.gasLasts(g.lasts)}</span>}
     </Dot>
   );
 }

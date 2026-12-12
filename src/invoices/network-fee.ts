@@ -1,5 +1,5 @@
 import type { DB } from "../db/index.js";
-import { centsToUnits, toUnits, unitsToCents } from "../money/decimal.js";
+import { centsToUnits, formatCents, fromUnits, toUnits, unitsToCents } from "../money/decimal.js";
 import { NETWORKS, type NetworkId, type RateAsset } from "../money/networks.js";
 import { getRules } from "./rules.js";
 import { utxoInputCost } from "../chain/utxo-watcher.js";
@@ -59,11 +59,17 @@ function usdCentsUp(coin: string, rate: string): number {
   return centsToUnits(down, rate, CALC_DECIMALS) < units ? down + 1 : down;
 }
 
-/** Average gas actually spent by the last sweeps on this network, in coin; null if none yet. */
-function recentGasAverage(db: DB, network: NetworkId): string | null {
+/**
+ * Average gas actually spent by the last sweeps on this network, in coin; null if none yet.
+ * TRON: the first sweep to a wallet is left out. It usually lands on a wallet without USDT and burns
+ * almost double, so one such sweep would overcharge every next customer.
+ */
+export function recentGasAverage(db: DB, network: NetworkId): string | null {
   const rows = db
     .prepare(
-      `SELECT gas_spent FROM sweeps WHERE network = ? AND status = 'done' AND gas_spent IS NOT NULL
+      `SELECT gas_spent FROM sweeps s WHERE network = ? AND status = 'done' AND gas_spent IS NOT NULL
+         AND (network <> 'usdt_trc20' OR EXISTS (SELECT 1 FROM sweeps e WHERE e.network = s.network
+              AND e.destination = s.destination AND e.status = 'done' AND e.finished_at < s.finished_at))
        ORDER BY finished_at DESC LIMIT ?`,
     )
     .all(network, RECENT_SWEEPS) as { gas_spent: string }[];
@@ -74,4 +80,30 @@ function recentGasAverage(db: DB, network: NetworkId): string | null {
   const int = s.slice(0, -CALC_DECIMALS);
   const frac = s.slice(-CALC_DECIMALS).replace(/0+$/, "");
   return frac ? `${int}.${frac}` : int;
+}
+
+export interface GasSpent {
+  network: NetworkId;
+  collections: number;
+  gas: string;
+  /** At today's rate; null while there is none. */
+  usd: string | null;
+}
+
+/** What the collections finished since `since` cost, per network: gas and rented energy together. */
+export function gasSpentSince(db: DB, since: number): GasSpent[] {
+  const rows = db
+    .prepare("SELECT network, gas_spent FROM sweeps WHERE status = 'done' AND gas_spent IS NOT NULL AND finished_at > ?")
+    .all(since) as { network: NetworkId; gas_spent: string }[];
+  return [...new Set(rows.map((r) => r.network))].map((network) => {
+    const own = rows.filter((r) => r.network === network);
+    const units = own.reduce((sum, r) => sum + toUnits(r.gas_spent, CALC_DECIMALS), 0n);
+    const rate = db.prepare("SELECT usd FROM rates WHERE asset = ?").get(gasAssetOf(network)) as { usd: string } | undefined;
+    return {
+      network,
+      collections: own.length,
+      gas: fromUnits(units, CALC_DECIMALS, 0),
+      usd: rate ? formatCents(unitsToCents(units, rate.usd, CALC_DECIMALS)) : null,
+    };
+  });
 }

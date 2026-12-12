@@ -162,13 +162,14 @@ export function walletKeyChanged(l: Lang, d: { network: NetworkId; firstAddress:
   };
 }
 
-export function lowGas(l: Lang, d: { network: NetworkId; balance: string; coin: string; address: string }): Message {
+export function lowGas(l: Lang, d: { network: NetworkId; balance: string; coin: string; address: string; lasts: number }): Message {
   const t = pick(l);
   return {
     dot: "red",
     title: t("Gas is running out", "Заканчивается газ"),
     lines: [
       t(`${d.balance} ${d.coin} left · ${chainOf(d.network)}`, `Осталось ${d.balance} ${d.coin} · ${chainOf(d.network)}`),
+      d.lasts ? t(`Enough for about ${d.lasts} more collection${d.lasts === 1 ? "" : "s"}`, `Хватит примерно на ${d.lasts} ${d.lasts === 1 ? "сбор" : "сбора"}`) : t("Not enough for the next collection", "На следующий сбор не хватит"),
       t(`Send ${d.coin} to this address or USDT collection will stop:`, `Пополните адрес в ${d.coin}, иначе сбор USDT остановится:`),
       { code: d.address },
     ],
