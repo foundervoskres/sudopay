@@ -3,6 +3,7 @@ import { api, type Webhooks } from "../api";
 import { dt, shortId } from "../fmt";
 import { Link } from "../router";
 import { Async, Badge, Card, Cmd, ConfirmModal, CopyButton, Empty, Field, FormError, Spinner, useAction, useI18n, useLoad, useT, type Tone } from "../ui";
+import { SaveRow, useSaved } from "./parts";
 
 export function ApiSettings() {
   const t = useT();
@@ -10,7 +11,7 @@ export function ApiSettings() {
   return (
     <div className="a-col">
       <ApiKeyCard />
-      <Async load={hooks}>{(h) => <WebhooksCard key={h.url ?? ""} h={h} reload={() => void hooks.reload()} />}</Async>
+      <Async load={hooks}>{(h) => <WebhooksCard h={h} reload={() => void hooks.reload()} />}</Async>
     </div>
   );
 }
@@ -60,20 +61,20 @@ function ApiKeyCard() {
 function WebhooksCard({ h, reload }: { h: Webhooks; reload: () => void }) {
   const { t, lang } = useI18n();
   const [url, setUrl] = useState(h.url ?? "");
-  const [saved, setSaved] = useState(false);
+  const [saved, flashSaved] = useSaved();
   const act = useAction();
   const [busy, setBusy] = useState<string | null>(null);
   const u = url.trim();
   const urlOk = !u || /^https?:\/\/\S+$/i.test(u);
   return (
-    <Card title={t.apiS.hooksTitle}>
+    <Card title={t.apiS.hooksTitle} id="webhooks">
       <form
         className="a-stack"
         onSubmit={async (e) => {
           e.preventDefault();
           const ok = await act.run(() => api.saveWebhook(u || null));
           if (ok) {
-            setSaved(true);
+            flashSaved();
             reload();
           }
         }}
@@ -82,13 +83,7 @@ function WebhooksCard({ h, reload }: { h: Webhooks; reload: () => void }) {
           <input className="a-input a-mono" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://shop.example.com/hooks/sudopay" />
         </Field>
         <FormError error={act.error} />
-        <div className="a-row a-end">
-          {saved && <span className="a-grn">{t.saved}</span>}
-          <button type="submit" className="a-btn primary" disabled={act.busy || !urlOk}>
-            {act.busy && <Spinner />}
-            {t.save}
-          </button>
-        </div>
+        <SaveRow busy={act.busy} saved={saved} disabled={!urlOk} />
       </form>
       <div className="a-field">
         <span className="a-label">{t.apiS.secret}</span>

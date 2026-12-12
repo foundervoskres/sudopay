@@ -414,10 +414,11 @@ export function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () =
           <div className="a-tr a-th" role="row">
             <span>{t.col.time}</span>
             <span>{t.wallet.jFrom}</span>
+            <span>{t.col.network}</span>
             <span className="r">{t.col.amount}, USDT</span>
-            <span>{t.wallet.jGas}</span>
+            <span className="r">{t.wallet.jGas}</span>
             <span>{t.wallet.jTransfer}</span>
-            <span>{t.col.status}</span>
+            <span className="r">{t.col.status}</span>
           </div>
           {rows.map((x) => {
             const prefix = s.networks?.explorer_tx[x.network];
@@ -426,15 +427,13 @@ export function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () =
               <div key={x.id} className="a-tr" role="row" title={x.error ?? undefined}>
                 <span className="a-time a-sec">{dt(x.created_at, lang)}</span>
                 <span className="a-mono">{shortAddr(x.address)}</span>
-                <span className="r">
-                  <span className="a-num">{coin(x.amount)}</span>
-                  <span className="a-unit">
-                    <NetLabel id={x.network}>{netShort(x.network)}</NetLabel>
-                  </span>
-                </span>
-                <span className="a-sec a-mono">{x.gas_spent ? `${gasAmount(x.gas_spent)} ${gasCoin(x.network)}` : "—"}</span>
-                <span className="a-mono">{tx ? <ExtLink href={tx}>{shortHash(x.transfer_tx!)}</ExtLink> : "—"}</span>
                 <span>
+                  <NetLabel id={x.network}>{netShort(x.network)}</NetLabel>
+                </span>
+                <span className="r a-num">{coin(x.amount)}</span>
+                <span className="r a-sec a-mono">{x.gas_spent ? `${gasAmount(x.gas_spent)} ${gasCoin(x.network)}` : "—"}</span>
+                <span className="a-mono">{tx ? <ExtLink href={tx}>{shortHash(x.transfer_tx!)}</ExtLink> : "—"}</span>
+                <span className="r">
                   {x.status === "review" ? (
                     <button
                       type="button"

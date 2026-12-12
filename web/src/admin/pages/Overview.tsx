@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Attention, type NetworkId, type Overview, type ReceivedOver } from "../api";
-import { assetOf, NETWORK_ORDER, usd } from "../fmt";
+import { assetOf, chainOf, NETWORK_ORDER, usd } from "../fmt";
 import { Link } from "../router";
 import { CreateButton, Page } from "../Shell";
 import { useSession } from "../session";
@@ -193,7 +193,7 @@ function MoneyCards({ o, load, days, setDays, hideEmpty }: { o: Overview; load: 
                 <NetIcon id={n} size={32} />
                 <span className="a-coin-name">
                   <span>
-                    <b>{assetOf(n)}</b> <span className="a-sec">{CHAIN[n]}</span>
+                    <b>{assetOf(n)}</b> <span className="a-sec">{chainOf(n)}</span>
                   </span>
                   <span className="a-hint">{got ? t.wallet.payments(got.payments) : t.ov.noPayments}</span>
                 </span>
@@ -206,8 +206,6 @@ function MoneyCards({ o, load, days, setDays, hideEmpty }: { o: Overview; load: 
     </div>
   );
 }
-
-const CHAIN: Record<NetworkId, string> = { usdt_trc20: "TRON", usdt_bep20: "BSC", btc: "Bitcoin", ltc: "Litecoin" };
 
 /** How the sum above grew over the period: each day adds what came in on it. */
 function Chart({ byDay, label }: { byDay: string[]; label: string }) {

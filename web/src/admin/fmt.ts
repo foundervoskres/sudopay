@@ -14,6 +14,9 @@ export const TOKEN_NETS: NetworkId[] = ["usdt_trc20", "usdt_bep20"];
 
 /** The network whose logo stands for a coin: TRX → TRON, BNB → BNB Chain. */
 export const assetNet = (asset: string) => ({ TRX: "usdt_trc20", BNB: "usdt_bep20" })[asset] ?? asset.toLowerCase();
+const CHAIN: Record<NetworkId, string> = { usdt_trc20: "TRON", usdt_bep20: "BSC", btc: "Bitcoin", ltc: "Litecoin" };
+/** "TRON", not "TRC20": where it happened, not which token. */
+export const chainOf = (n: string) => CHAIN[n as NetworkId] ?? n;
 export const netShort = (n: string) => NET[n as NetworkId]?.short ?? n;
 export const assetOf = (n: string) => NET[n as NetworkId]?.asset ?? n.toUpperCase();
 

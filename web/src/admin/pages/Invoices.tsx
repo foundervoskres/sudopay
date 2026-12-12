@@ -167,7 +167,7 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
         <Loading />
       ) : tab === "decide" ? (
         rows.length ? (
-          <div className="a-col">
+          <div className="a-card a-needs">
             {rows.map((inv) => (
               <InvoiceDecision key={inv.id} inv={inv} onDone={() => setVersion((v) => v + 1)} />
             ))}
@@ -222,7 +222,7 @@ function OrphanList({ items }: { items: Extract<Attention, { kind: "payment_with
   return (
     <>
       <p className="a-how">{t.dec.orphanWhatAll}</p>
-      <div className="a-col">
+      <div className="a-card a-needs">
         {items.map((a) => (
           <AttentionDecision key={a.id} item={a} onDone={s.refresh} />
         ))}

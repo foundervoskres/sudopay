@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, type NetworkId, type Networks, type Reauth, type Source, type SourceCheck, type SourcePing, type SourcesOf } from "../api";
 import { ago, NETWORK_ORDER } from "../fmt";
 import { NetLabel } from "../NetworkMode";
+import { IcChevron } from "../icons";
 import { useSession } from "../session";
 import { Async, Badge, Card, Dot, Field, FormError, Modal, ReauthField, reauthFilled, ReauthModal, Spinner, Switch, useAction, useI18n, useLoad, useT, type Tone } from "../ui";
 
@@ -84,6 +85,9 @@ function NetworkSources({ of, nets, pings, since, onChanged }: { of: SourcesOf; 
           {t.nets.title[of.network]}
         </NetLabel>
         <NetState of={of} nets={nets} pings={pings} />
+        <span className="a-src-open">
+          <IcChevron />
+        </span>
       </summary>
       <div className="a-src-list">
         {draft.map((x, i) => (

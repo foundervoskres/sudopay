@@ -17,7 +17,7 @@ import { TopupsPage } from "./pages/Topups";
 import { WalletPage } from "./pages/Wallet";
 import { SettingsPage } from "./settings/Settings";
 
-const RELEASES = "https://github.com/foundervoskres/sudopay/releases";
+const GITHUB = "https://github.com/foundervoskres/sudopay";
 const REFRESH_MS = 30_000;
 /** Links in old Telegram messages and bookmarks. */
 const OLD_WALLET = ["/admin/settings/wallet", "/admin/settings/networks", "/admin/wallet/log"];
@@ -239,8 +239,8 @@ function SideFooter() {
       </div>
       <div className="a-version">
         <span className="a-mono">v{__APP_VERSION__}</span>
-        <a href={RELEASES} target="_blank" rel="noopener noreferrer">
-          {t.releases} ↗
+        <a href={GITHUB} target="_blank" rel="noopener noreferrer">
+          GitHub ↗
         </a>
       </div>
     </div>

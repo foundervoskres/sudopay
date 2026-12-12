@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { api, type Attention, type Invoice } from "../api";
-import { addressUrl, assetOf, fromUnits, NET, netShort, shortAddr, txUrl, usd } from "../fmt";
+import { addressUrl, assetOf, chainOf, fromUnits, gasAmount, NET, shortAddr, txUrl, usd } from "../fmt";
 import { Link } from "../router";
 import { useSession } from "../session";
-import { Callout, ConfirmModal, ExtLink, FormError, Spinner, useAction, useT } from "../ui";
+import { ConfirmModal, ExtLink, FormError, Spinner, useAction, useT } from "../ui";
+import { NetIcon } from "../../NetIcon";
+import { invoiceNetwork } from "./InvoiceTable";
 
 /** The USD total the customer had to pay: price + network fee of the network they paid in. */
 export function invoiceTotal(inv: Invoice): string {
@@ -14,6 +16,20 @@ export function invoiceTotal(inv: Invoice): string {
 
 const orderLabel = (inv: Invoice) => (inv.order_id ? `#${inv.order_id}` : inv.id);
 
+/** One quiet row: whose coin, what happened, what to press. Links are blue, buttons are grey: none of them is the main one of the page. */
+function Notice({ network, title, text, children }: { network: string | null; title: string; text: ReactNode; children: ReactNode }) {
+  return (
+    <div className="a-notice">
+      <span className="a-notice-ic">{network && <NetIcon id={network} size={32} />}</span>
+      <div className="a-notice-text">
+        <p className="a-strong">{title}</p>
+        <p className="a-sec">{text}</p>
+      </div>
+      <div className="a-notice-actions">{children}</div>
+    </div>
+  );
+}
+
 /** Underpaid / held by AML: accept as paid or open the invoice. */
 export function InvoiceDecision({ inv, onDone }: { inv: Invoice; onDone: () => void }) {
   const t = useT();
@@ -22,18 +38,18 @@ export function InvoiceDecision({ inv, onDone }: { inv: Invoice; onDone: () => v
   const under = inv.status === "underpaid";
   return (
     <>
-      <Callout
+      <Notice
+        network={invoiceNetwork(inv)}
         title={under ? t.dec.underTitle(orderLabel(inv)) : t.dec.reviewTitle(orderLabel(inv))}
-        what={under ? t.dec.underWhat(usd(inv.received), usd(invoiceTotal(inv))) : t.dec.reviewWhat}
-        todo={under ? t.dec.underTodo : t.dec.reviewTodo}
+        text={under ? t.dec.underShort(usd(inv.received), usd(invoiceTotal(inv))) : t.dec.reviewShort}
       >
-        <button type="button" className="a-btn sm primary" onClick={() => setConfirm(true)}>
-          {under ? t.dec.accept : t.dec.acceptManual}
-        </button>
-        <Link to={`/admin/invoices/${inv.id}`} className="a-btn sm">
+        <Link to={`/admin/invoices/${inv.id}`} className="a-link">
           {t.open}
         </Link>
-      </Callout>
+        <button type="button" className="a-btn sm" onClick={() => setConfirm(true)}>
+          {under ? t.dec.accept : t.dec.acceptManual}
+        </button>
+      </Notice>
       <ConfirmModal
         open={confirm}
         onClose={() => setConfirm(false)}
@@ -52,13 +68,13 @@ export function InvoiceDecision({ inv, onDone }: { inv: Invoice; onDone: () => v
 }
 
 /** A button that runs one call and reloads the list; the error shows next to it. */
-function ActButton({ run, onDone, primary, children }: { run: () => Promise<unknown>; onDone: () => void; primary?: boolean; children: ReactNode }) {
+function ActButton({ run, onDone, children }: { run: () => Promise<unknown>; onDone: () => void; children: ReactNode }) {
   const act = useAction();
   return (
     <>
       <button
         type="button"
-        className={`a-btn sm${primary ? " primary" : ""}`}
+        className="a-btn sm"
         disabled={act.busy}
         onClick={async () => {
           if (await act.run(run)) onDone();
@@ -80,53 +96,50 @@ export function AttentionDecision({ item, onDone }: { item: Attention; onDone: (
   if (item.kind === "payment_without_invoice" || item.kind === "deposit_review") {
     const amount = `${fromUnits(item.amount, NET[item.network]?.decimals ?? 6)} ${assetOf(item.network)}`;
     const tx = txUrl(ex[item.network], item.tx_hash);
-    const txLink = tx && <ExtLink href={tx} className="a-btn sm">{t.dec.openTx}</ExtLink>;
+    const txLink = tx && <ExtLink href={tx} className="a-link">{t.dec.openTx}</ExtLink>;
     if (item.kind === "deposit_review") {
       return (
-        <Callout title={t.dec.depositTitle(amount)} what={t.dec.depositWhat(item.customer_id)} todo={t.dec.depositTodo}>
-          <ActButton primary run={() => api.creditPayment(item.id)} onDone={onDone}>
+        <Notice network={item.network} title={t.dec.depositTitle(amount)} text={t.dec.depositWhat(item.customer_id)}>
+          {txLink}
+          <ActButton run={() => api.creditPayment(item.id)} onDone={onDone}>
             {t.dec.depositCredit}
           </ActButton>
           <ActButton run={() => api.paymentHandled(item.id)} onDone={onDone}>
             {t.dec.depositReject}
           </ActButton>
-          {txLink}
-        </Callout>
+        </Notice>
       );
     }
     return (
-      <Callout title={t.dec.orphanTitle(amount)} what={t.dec.orphanWhat(netShort(item.network), shortAddr(item.address))} todo={t.dec.orphanTodo}>
-        <ActButton primary run={() => api.paymentHandled(item.id)} onDone={onDone}>
-          {t.dec.handled}
-        </ActButton>
-        <Link to={`/admin/invoices/${item.invoice_id}`} className="a-btn sm">
+      <Notice network={item.network} title={t.dec.orphanTitle(amount)} text={t.dec.orphanWhat}>
+        {txLink}
+        <Link to={`/admin/invoices/${item.invoice_id}`} className="a-link">
           {t.dec.openInvoice}
         </Link>
-        {txLink}
-      </Callout>
+        <ActButton run={() => api.paymentHandled(item.id)} onDone={onDone}>
+          {t.dec.handled}
+        </ActButton>
+      </Notice>
     );
   }
   if (item.kind === "sweep_review") {
     const addr = addressUrl(ex[item.network], item.address);
     return (
-      <Callout title={t.dec.sweepTitle(netShort(item.network))} what={t.dec.sweepWhat(shortAddr(item.address), item.error)} todo={t.dec.sweepTodo}>
-        <ActButton primary run={() => api.recheckSweep(item.id)} onDone={onDone}>
-          {t.dec.recheck}
+      <Notice network={item.network} title={t.dec.sweepTitle(chainOf(item.network))} text={t.dec.sweepWhat(shortAddr(item.address), item.error)}>
+        {addr && <ExtLink href={addr} className="a-link">{t.dec.openAddress}</ExtLink>}
+        <ActButton run={() => api.recheckSweep(item.id)} onDone={onDone}>
+          {t.dec.recheckShort}
         </ActButton>
-        <Link to="/admin/wallet#log" className="a-btn sm">
-          {t.dec.sweepJournal}
-        </Link>
-        {addr && <ExtLink href={addr} className="a-btn sm">{t.dec.openAddress}</ExtLink>}
-      </Callout>
+      </Notice>
     );
   }
   if (item.kind === "low_gas") {
     return (
-      <Callout title={t.dec.gasTitle(item.coin)} what={t.dec.gasWhat(`${item.balance} ${item.coin}`)} todo={t.dec.gasTodo}>
+      <Notice network={item.network} title={t.dec.gasTitle(chainOf(item.network))} text={t.dec.gasWhat(`${gasAmount(item.balance ?? "0")} ${item.coin}`, item.lasts ?? 0)}>
         <Link to="/admin/wallet#gas" className="a-btn sm">
           {t.dec.gasOpen}
         </Link>
-      </Callout>
+      </Notice>
     );
   }
   return null;
@@ -136,7 +149,20 @@ export function GapNotice({ item, onDone }: { item: Extract<Attention, { kind: "
   const t = useT();
   const [busy, setBusy] = useState(false);
   return (
-    <Callout title={t.dec.gapTitle(netShort(item.network))} what={t.dec.gapWhat(item.from, item.to, item.invoices.length)} todo={t.dec.gapTodo}>
+    <Notice
+      network={item.network}
+      title={t.dec.gapTitle(chainOf(item.network))}
+      text={
+        <>
+          {t.dec.gapWhat(item.from, item.to, item.invoices.length)}{" "}
+          {item.invoices.slice(0, 5).map((id) => (
+            <Link key={id} to={`/admin/invoices/${id}`} className="a-link a-mono a-notice-id">
+              {id}
+            </Link>
+          ))}
+        </>
+      }
+    >
       <button
         type="button"
         className="a-btn sm"
@@ -150,11 +176,6 @@ export function GapNotice({ item, onDone }: { item: Extract<Attention, { kind: "
       >
         {t.dec.gapChecked}
       </button>
-      {item.invoices.slice(0, 5).map((id) => (
-        <Link key={id} to={`/admin/invoices/${id}`} className="a-link a-mono">
-          {id}
-        </Link>
-      ))}
-    </Callout>
+    </Notice>
   );
 }

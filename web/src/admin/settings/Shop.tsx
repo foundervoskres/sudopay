@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Shop as PublicShop } from "../../api";
 import { PREVIEW_READY, type PreviewState } from "../../Preview";
 import { api, type NetworkId, type Shop } from "../api";
 import { useSession } from "../session";
-import { Async, FormError, Segmented, Spinner, useAction, useLoad, useT } from "../ui";
+import { Async, FormError, Segmented, useAction, useLoad, useT } from "../ui";
+import { SaveRow, SetRow, useSaved } from "./parts";
 
 const MAX_LOGO = 200_000; // characters of the data URL the server accepts
 
@@ -21,14 +22,8 @@ function ShopForm({ shop, onSaved }: { shop: Shop; onSaved: (s: Shop) => void })
   const [logo, setLogo] = useState(shop.logo ?? "");
   const [language, setLanguage] = useState<NonNullable<Shop["language"]>>(shop.language ?? "auto");
   const [logoError, setLogoError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [saved, flashSaved] = useSaved();
   const act = useAction();
-
-  useEffect(() => {
-    if (!saved) return;
-    const id = setTimeout(() => setSaved(false), 2500);
-    return () => clearTimeout(id);
-  }, [saved]);
 
   const pickLogo = (file: File | undefined) => {
     setLogoError(null);
@@ -54,7 +49,7 @@ function ShopForm({ shop, onSaved }: { shop: Shop; onSaved: (s: Shop) => void })
           const next = await act.run(() => api.saveShop({ name: name.trim(), support: support.trim(), ...(validColor ? { color } : {}), logo, language }));
           if (next) {
             onSaved(next);
-            setSaved(true);
+            flashSaved();
             s.refresh();
           }
         }}
@@ -100,35 +95,12 @@ function ShopForm({ shop, onSaved }: { shop: Shop; onSaved: (s: Shop) => void })
           />
         </SetRow>
         <FormError error={act.error} />
-        <div className="a-row a-set-save">
-          <button type="submit" className="a-btn primary" disabled={act.busy || !validColor}>
-            {act.busy && <Spinner />}
-            {t.save}
-          </button>
-          {saved && <span className="a-grn">{t.saved}</span>}
-        </div>
+        <SaveRow busy={act.busy} saved={saved} disabled={!validColor} />
       </form>
       <aside className="a-preview">
         <CheckoutPreview shop={{ name: name.trim(), logo, color: validColor ? color : null, language: language === "auto" ? null : language, support: support.trim() || null }} networks={s.networks?.enabled ?? []} />
         <p className="a-sub">{t.shop.preview}</p>
       </aside>
-    </div>
-  );
-}
-
-function SetRow({ label, hint, error, htmlFor, children }: { label: string; hint: string; error?: string | null; htmlFor?: string; children: ReactNode }) {
-  return (
-    <div className="a-set-row">
-      <div>
-        <label className="a-set-label" htmlFor={htmlFor}>
-          {label}
-        </label>
-        <p className="a-sub">{hint}</p>
-      </div>
-      <div className="a-set-control">
-        {children}
-        {error && <span className="a-field-error">{error}</span>}
-      </div>
     </div>
   );
 }
