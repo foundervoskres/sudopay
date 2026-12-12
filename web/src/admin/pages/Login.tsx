@@ -12,7 +12,8 @@ export function Login() {
   const [code, setCode] = useState("");
   const [needCode, setNeedCode] = useState(false);
   const [forgot, setForgot] = useState(false);
-  const [demo, setDemo] = useState(false);
+  // null: not known yet. Neither form is shown until then, so the password form doesn't flash in the demo.
+  const [demo, setDemo] = useState<boolean | null>(null);
   const act = useAction();
 
   useEffect(() => {
@@ -20,14 +21,16 @@ export function Login() {
     api.setupNeeded().then(
       (r) => {
         if (r.needed) navigate("/setup", { replace: true });
-        if (r.demo) setDemo(true);
+        else setDemo(!!r.demo);
       },
-      () => undefined,
+      () => setDemo(false),
     );
   }, [t]);
 
   const next = loc.query.get("next");
   const target = next && next.startsWith("/admin") ? next : "/admin";
+
+  if (demo === null) return <AuthFrame>{null}</AuthFrame>;
 
   if (demo)
     return (

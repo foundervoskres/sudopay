@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type Telegram } from "../api";
 import { useSession } from "../session";
 import { Async, Badge, Card, ConfirmModal, ExtLink, Field, FormError, How, Spinner, useAction, useLoad, useT } from "../ui";
@@ -7,12 +7,12 @@ export function TelegramSettings() {
   const load = useLoad(() => api.telegram(), []);
   return (
     <div className="a-col">
-      <Async load={load}>{(tg) => <TelegramBody tg={tg} reload={() => void load.reload()} />}</Async>
+      <Async load={load}>{(tg) => <TelegramBody tg={tg} setTg={load.setData} reload={() => void load.reload()} />}</Async>
     </div>
   );
 }
 
-function TelegramBody({ tg, reload }: { tg: Telegram; reload: () => void }) {
+function TelegramBody({ tg, setTg, reload }: { tg: Telegram; setTg: (tg: Telegram) => void; reload: () => void }) {
   const t = useT();
   const s = useSession();
   const [token, setToken] = useState("");
@@ -20,6 +20,26 @@ function TelegramBody({ tg, reload }: { tg: Telegram; reload: () => void }) {
   const [disconnecting, setDisconnecting] = useState(false);
   const act = useAction();
   const tokenOk = /^\d+:[\w-]+$/.test(token.trim());
+  const waiting = tg.connected && !tg.linked;
+  const { refresh } = s;
+
+  // Start is pressed in Telegram, so ask the server until the chat is linked. A failed request
+  // (the server restarting) changes nothing: the next one tries again.
+  useEffect(() => {
+    if (!waiting) return;
+    let stop = false;
+    const id = setInterval(async () => {
+      const next = await api.telegram().catch(() => null);
+      if (stop || !next || (next.connected && !next.linked)) return;
+      setTg(next);
+      setLink(null);
+      refresh();
+    }, 2000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, [waiting, setTg, refresh]);
 
   const connectForm = (
     <form
@@ -85,7 +105,15 @@ function TelegramBody({ tg, reload }: { tg: Telegram; reload: () => void }) {
               </div>
               <div className="a-kv">
                 <span className="a-kv-k">{t.tg.chat}</span>
-                <span className="a-kv-v">{tg.linked ? t.tg.chatLinked : t.tg.chatWaiting}</span>
+                <span className="a-kv-v">
+                  {tg.linked ? (
+                    t.tg.chatLinked
+                  ) : (
+                    <>
+                      <Spinner /> {t.tg.chatWaiting}
+                    </>
+                  )}
+                </span>
               </div>
             </div>
             {!tg.linked && !link && <p className="a-hint">{t.tg.relinkHint}</p>}

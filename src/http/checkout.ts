@@ -166,6 +166,7 @@ function publicView(db: DB, id: string) {
         // BTC/LTC: blocks so far and blocks needed ("2 of 6"); null for USDT networks (finality).
         confirmations: need[p.network] ? Math.min(p.confirmations ?? 0, need[p.network]!) : null,
         confirmations_required: need[p.network] ?? null,
+        seen_at: p.seen_at,
         tx_hash: p.tx_hash,
         explorer_url: explorerUrl(db, p.network, p.tx_hash),
       })),

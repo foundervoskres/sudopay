@@ -44,6 +44,7 @@ interface AdminCtx {
   dataDir: string;
   publicUrl: string;
   now?: () => number;
+  demo?: boolean;
   /** Starts "withdraw everything" in the background (set by main). */
   withdrawAll?: () => Promise<void>;
 }
@@ -104,6 +105,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     ];
     return {
       testnet: isTestnet(db),
+      ...(ctx.demo ? { demo: true } : {}),
       checklist,
       attention,
       counts: {

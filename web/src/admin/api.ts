@@ -118,6 +118,8 @@ export interface DepositAddress {
 
 export interface Overview {
   testnet: boolean;
+  /** The public live demo: 2FA can't be turned on there. */
+  demo?: boolean;
   checklist: Checklist;
   attention: Attention[];
   counts: { paid_today: number; open: number };

@@ -33,6 +33,7 @@ export async function connectBot(db: DB, botToken: string, fetchImpl: typeof fet
     result?: { username: string };
   };
   if (!me.ok || !me.result) throw new Error("Telegram did not accept this bot token");
+  updateOffset = 0; // every bot numbers its updates on its own
   const linkCode = randomToken(9).replace(/[^A-Za-z0-9]/g, "");
   setSetting(db, "telegram", { botToken, botUsername: me.result.username, chatId: null, linkCode } satisfies TelegramSettings);
   return `https://t.me/${me.result.username}?start=${linkCode}`;
@@ -56,10 +57,12 @@ export function notify(db: DB, _kind: NotifyKind, text: string): void {
 
 /** One loop step: catch the /start <code> that links a chat, then send what is queued. */
 export async function telegramTick(db: DB, fetchImpl: typeof fetch = fetch, log: (m: string) => void = () => {}): Promise<void> {
-  const tg = getTelegram(db);
-  if (!tg) return;
-  if (tg.linkCode) await pollLink(db, tg, fetchImpl, log);
-  if (!tg.chatId) return;
+  let tg = getTelegram(db);
+  if (tg?.linkCode) {
+    await pollLink(db, tg, fetchImpl, log);
+    tg = getTelegram(db); // just linked: the confirmation goes out right away
+  }
+  if (!tg?.chatId) return;
   while (queue.length) {
     const item = queue[0]!;
     try {

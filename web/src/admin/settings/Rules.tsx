@@ -138,7 +138,7 @@ function RulesForm({ data, onSaved }: { data: RulesResponse; onSaved: () => void
               <Unit unit="%">
                 <input className="a-input a-mono" inputMode="decimal" value={f.pct} onChange={(e) => set({ pct: e.target.value })} aria-label="%" />
               </Unit>
-              <span className="a-sec">{t.rules.notMore}</span>
+              <span className="a-sec" style={{ whiteSpace: "nowrap" }}>{t.rules.notMore}</span>
               <Unit unit="$">
                 <input className="a-input a-mono" inputMode="decimal" value={f.max} onChange={(e) => set({ max: e.target.value })} aria-label="$" />
               </Unit>

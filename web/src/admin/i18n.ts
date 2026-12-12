@@ -34,7 +34,6 @@ const ru = {
   logout: "Выйти",
   releases: "Релизы на GitHub",
   langLabel: "Язык",
-  howItWorks: "Как это работает.",
   whatHappened: "Что произошло.",
   whatToDo: "Что делать.",
   checkEnds: "Сверьте начало и конец:",
@@ -615,7 +614,7 @@ const ru = {
   },
 
   tg: {
-    how: "Бот присылает уведомления: оплачено, требует решения, мало газа, адрес сбора сменён, сбой сети, сводка за сутки. Управлять платежами через бота нельзя.",
+    how: "Бот пишет вам об оплатах и о том, что требует внимания. Управлять платежами через него нельзя.",
     title: "Бот уведомлений",
     linked: "подключён",
     notLinked: "ждёт Start",
@@ -634,7 +633,7 @@ const ru = {
     bot: "Бот",
     chat: "Чат",
     chatLinked: "привязан — уведомления идут",
-    chatWaiting: "ещё не привязан",
+    chatWaiting: "ждём Start в боте",
     relinkHint: "Ссылка для Start показывается один раз. Потеряли — вставьте токен ещё раз, придёт новая.",
     what: "Приходит: оплачено, требует решения (недоплата, AML, сверка, платёж без счёта), мало газа, адрес сбора сменён, источники сети не отвечают, сводка за сутки (в 7:00 UTC, если что-то было).",
     disconnect: "Отключить",
@@ -834,7 +833,6 @@ const en: ADict = {
   logout: "Log out",
   releases: "Releases on GitHub",
   langLabel: "Language",
-  howItWorks: "How it works.",
   whatHappened: "What happened.",
   whatToDo: "What to do.",
   checkEnds: "Check the start and the end:",
@@ -1414,7 +1412,7 @@ const en: ADict = {
   },
 
   tg: {
-    how: "The bot sends notifications: paid, needs a decision, low gas, collection address changed, network trouble, a daily summary. Payments can't be managed through the bot.",
+    how: "The bot tells you about payments and anything that needs attention. Payments can't be managed through it.",
     title: "Notification bot",
     linked: "connected",
     notLinked: "waiting for Start",
@@ -1433,7 +1431,7 @@ const en: ADict = {
     bot: "Bot",
     chat: "Chat",
     chatLinked: "linked — notifications are on",
-    chatWaiting: "not linked yet",
+    chatWaiting: "waiting for Start in the bot",
     relinkHint: "The Start link is shown once. Lost it — paste the token again for a new one.",
     what: "You get: paid, needs a decision (underpaid, AML, review, payment without invoice), low gas, collection address changed, network sources not answering, a daily summary (at 7:00 UTC, if there was anything).",
     disconnect: "Disconnect",

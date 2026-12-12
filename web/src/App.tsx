@@ -383,10 +383,7 @@ export function App() {
       <>
         <section className="card">
           <h1 className="h16">{t.confirmTitle}</h1>
-          <p className="text14">
-            {t.confirmText} <span className="desk eta">{m.eta}.</span>
-          </p>
-          <span className="eta phone">{m.eta}</span>
+          <p className="text14">{t.confirmText}</p>
         </section>
         {rows(t.rowReceived)}
         <span className="support-line">{supportLink(t.support(order))}</span>
@@ -593,8 +590,12 @@ interface Model {
   copyAmount: string | null;
   paidText: string;
   dueText: string;
+  /** Confirming: how long it has been and how long it usually takes. */
+  waited: string;
   eta: string;
   etaShort: string;
+  /** BTC/LTC: blocks so far and needed; null on USDT networks. */
+  blocks: { n: number; of: number } | null;
   hero: { label: string; int: string; frac?: string; unit: string; tone: Tone | "muted"; struck?: boolean };
   eq: { a?: string; b?: string } | null;
   sub: { text: string; tone: Tone | "muted" } | null;
@@ -625,6 +626,9 @@ function derive(inv: Invoice, o: { now: number; chosen: string | null; picking: 
   const blocks = waiting.length
     ? { n: Math.min(...waiting.map((p) => p.confirmations ?? 0)), of: waiting[0]!.confirmations_required! }
     : null;
+  const blockMin = network === "ltc" ? 2.5 : 10;
+  // Counts up from the moment the network saw the transfer: blocks come at random, so a countdown would lie.
+  const waited = clock(now - Math.min(...inv.payments.map((p) => Date.parse(p.seen_at))));
 
   let mode: Mode;
   switch (inv.status) {
@@ -727,7 +731,9 @@ function derive(inv: Invoice, o: { now: number; chosen: string | null; picking: 
     copyAmount,
     paidText: coin(paid),
     dueText: coin(due),
-    eta: blocks ? t.blocks(blocks.n, blocks.of) : (network && t.eta[network]) || t.etaDefault,
+    waited,
+    eta: blocks ? t.etaBlocks(Math.round(blocks.of * blockMin)) : (network && t.eta[network]) || t.etaDefault,
+    blocks,
     etaShort: blocks ? `${blocks.n}/${blocks.of}` : (network && t.etaShort[network]) || "…",
     hero,
     eq,
@@ -816,9 +822,11 @@ function Progress({ m, t, frac, timeLeft }: { m: Model; t: Dict; frac: number; t
             <div className="seg-bar">
               {s.kind === "ticks" ? (
                 <span className="ticks">
-                  {Array.from({ length: 12 }, (_, k) => (
-                    <span key={k} className="tick" style={{ animationDelay: `${k * 0.12}s` }} />
-                  ))}
+                  {m.blocks
+                    ? Array.from({ length: m.blocks.of }, (_, k) => (
+                        <span key={k} className={`tick ${k < m.blocks!.n ? "is-done" : k === m.blocks!.n ? "is-next" : "is-todo"}`} />
+                      ))
+                    : Array.from({ length: 12 }, (_, k) => <span key={k} className="tick" style={{ animationDelay: `${k * 0.12}s` }} />)}
                 </span>
               ) : (
                 <span className="track">
@@ -870,6 +878,14 @@ function TxRows(p: {
   const exName = explorerName(explorer?.explorer_url ?? null);
   return (
     <section className="rows">
+      {m.mode === "confirm" && (
+        <div className="row">
+          <span className="muted">{t.rowWaiting}</span>
+          <span>
+            <span className="mono12">{m.waited}</span> <span className="muted12">· {m.eta}</span>
+          </span>
+        </div>
+      )}
       <div className="row">
         <span className="muted">{t.rowOrder}</span>
         <span className="mono12">#{inv.order_id ?? inv.id}</span>

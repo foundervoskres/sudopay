@@ -159,14 +159,9 @@ export function Card({ title, aside, children, id, className }: { title?: ReactN
   );
 }
 
-/** «Как это работает.» — the gray line that opens every settings section. */
+/** What the section is for: a gray line under its title. */
 export function How({ children }: { children: ReactNode }) {
-  const t = useT();
-  return (
-    <p className="a-how">
-      <b>{t.howItWorks}</b> {children}
-    </p>
-  );
+  return <p className="a-how">{children}</p>;
 }
 
 export type Tone = "gray" | "blue" | "amber" | "green";

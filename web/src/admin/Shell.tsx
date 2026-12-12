@@ -301,7 +301,7 @@ function Banners() {
       <Banner key="http" title={t.banner.httpTitle} text={t.banner.httpText} action={<Link to="/admin#domain" className="a-btn sm">{t.banner.httpAction}</Link>} />,
     );
   if (s.testnet) items.push(<Banner key="testnet" title={t.banner.testnetTitle} text={t.banner.testnetText} action={<Link to="/admin/settings/networks#testnet" className="a-btn sm">{t.banner.testnetAction}</Link>} />);
-  if (!s.twoFa)
+  if (!s.twoFa && !s.overview.demo)
     items.push(
       <Banner
         key="2fa"

@@ -46,6 +46,8 @@ export interface Payment {
   /** BTC/LTC: blocks so far / needed; null on USDT networks (they wait for finality). */
   confirmations: number | null;
   confirmations_required: number | null;
+  /** When the network first saw the transfer. */
+  seen_at: string;
   tx_hash: string;
   explorer_url: string | null;
 }

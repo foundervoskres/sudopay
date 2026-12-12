@@ -665,22 +665,16 @@
   color: var(--sec);
   flex: none;
 }
+/* what a section is for: plain text under its title, not one more box */
 .a-how {
-  font-size: 13px;
-  color: var(--body);
-  line-height: 1.55;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: var(--inset);
+  font-size: 14px;
+  color: var(--sec);
+  line-height: 1.5;
+  max-width: 760px;
 }
-.a-how b {
-  color: var(--ink);
-  font-weight: 600;
-}
-.a-col > .a-how,
-.a-settings-body > .a-how {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line);
+.a-page-head + .a-how,
+.a-settings-body .a-how {
+  margin-top: -8px;
 }
 
 /* callout: "what happened / what to do" */
@@ -691,6 +685,13 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+/* on the page itself (not inside a card) the gray block would melt into the gray page */
+.a-col > .a-callout:not(.is-hot) {
+  background: var(--surf);
+  border-radius: 16px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow);
 }
 .a-callout.is-hot {
   background: var(--ambBg);
@@ -1310,6 +1311,9 @@
   background: var(--inset);
   color: var(--sec);
   font-family: var(--a-font);
+}
+.a-page-sub .a-badge.tone-gray {
+  background: var(--track);
 }
 .a-badge::before {
   content: "";
