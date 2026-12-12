@@ -18,7 +18,7 @@ import { receivedOver, receivedTotals } from "../invoices/received.js";
 import { acceptInvoice, cancelInvoice, createInvoice, invoiceToApi, listInvoiceRows, markRefunded } from "../invoices/service.js";
 import { listRates } from "../rates/rates.js";
 import { getCollectAddress, recheckSweep, setCollectAddress } from "../sweep/common.js";
-import { gasBalances, lowGas } from "../sweep/gas.js";
+import { gasBalances, lowGas, transferCosts } from "../sweep/gas.js";
 import { depositAddress, depositAddressToApi, listDeposits, ORPHAN_SQL, resolvePayment, type DepositAddress } from "../invoices/deposits.js";
 import { createLink, linkToApi, listLinks, setLinkActive } from "../invoices/links.js";
 import { networkAvailable, networkReadable } from "../chain/available.js";
@@ -350,7 +350,10 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     received: receivedTotals(db),
   }));
 
-  app.get("/wallet/gas", async () => ({ data: await gasBalances(db, ctx.keyring, now()) }));
+  app.get("/wallet/gas", async () => {
+    const data = await gasBalances(db, ctx.keyring, now());
+    return { data, costs: transferCosts(db, data) };
+  });
 
   /** "Check again" on a collection under review. */
   app.post("/wallet/sweeps/:id/recheck", async (req) => {

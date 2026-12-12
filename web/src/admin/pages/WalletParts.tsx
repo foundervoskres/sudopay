@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type Energy, type EnergyProvider, type GasBalance, type NetworkId, type Networks, type Reauth, type RulesResponse, type Sweep, type Wallet } from "../api";
+import { api, type Energy, type EnergyProvider, type GasBalance, type NetworkId, type Networks, type Reauth, type RulesResponse, type Sweep, type TransferCost, type Wallet } from "../api";
 import { addressUrl, coin, dt, gasAmount, isEvm, isTron, netShort, shortAddr, shortHash, TOKEN_NETS, txUrl } from "../fmt";
 import { NetLabel } from "../NetworkMode";
 import { useSession } from "../session";
@@ -371,6 +371,59 @@ function EnergyForm({ e, onClose }: { e: Energy; onClose: () => void }) {
         </button>
       </div>
     </div>
+  );
+}
+
+// ---- what a transfer costs --------------------------------------------------------------
+
+/** What one transfer of USDT to the owner costs: for TRON it depends on the wallet it goes to. `direct`: coins that need no transfer. */
+export function TransferCosts({ costs, direct }: { costs: TransferCost[]; direct: NetworkId[] }) {
+  const t = useT();
+  const w = t.wallet;
+  const tron = costs.filter((c) => c.network === "usdt_trc20");
+  return (
+    <Card id="costs" title={w.costs} className="is-flush a-wlog">
+      <p className="a-hint">{w.costsHow}</p>
+      <div className="a-table a-cost-table" role="table">
+        <div className="a-tr a-th" role="row">
+          <span>{t.col.network}</span>
+          <span>{w.costWhenHead}</span>
+          <span>{w.costSpent}</span>
+          <span>{w.costNeed}</span>
+        </div>
+        {costs.map((c) => (
+          <div key={c.network + c.when} className="a-tr" role="row">
+            <NetLabel id={c.network}>{netShort(c.network)}</NetLabel>
+            <span>
+              {w.costWhen[c.when]}
+              {c.now && c.when !== "any" && <Badge tone="blue">{w.costNow}</Badge>}
+            </span>
+            <span>
+              ~{gasAmount(c.gas)} {c.coin}
+              {c.usd && <span className="a-sec">{c.usd === "0.00" ? "< $0.01" : `≈ $${c.usd}`}</span>}
+            </span>
+            <span className="a-sec" data-label={w.costNeed}>
+              ~{gasAmount(c.need)} {c.coin}
+            </span>
+          </div>
+        ))}
+        {direct.map((n) => (
+          <div key={n} className="a-tr" role="row">
+            <NetLabel id={n}>{netShort(n)}</NetLabel>
+            <span>{w.costDirect}</span>
+            <span>0</span>
+            <span className="a-sec" data-label={w.costNeed}>
+              0
+            </span>
+          </div>
+        ))}
+      </div>
+      {tron.length > 0 && (
+        <p className="a-hint">
+          {w.costTip} {!tron.some((c) => c.when === "rent" && c.now) && w.costRent}
+        </p>
+      )}
+    </Card>
   );
 }
 

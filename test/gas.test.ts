@@ -3,7 +3,8 @@ import { migrate, openDb } from "../src/db/index.js";
 import { gasSpentSince, networkFee } from "../src/invoices/network-fee.js";
 import { lowGas } from "../src/notify/messages.js";
 import { createSweep, updateSweep } from "../src/sweep/common.js";
-import { collectionsLeft } from "../src/sweep/gas.js";
+import { saveEnergy } from "../src/sweep/energy.js";
+import { collectionsLeft, transferCosts, type GasBalance } from "../src/sweep/gas.js";
 
 const trx = (n: number) => BigInt(Math.round(n * 1e6));
 
@@ -13,6 +14,25 @@ it("counts the collections a balance covers, the first one dearer", () => {
   expect(collectionsLeft(trx(50), trx(8.9))).toBe(5);
   expect(collectionsLeft(trx(16.7), trx(8.9), trx(16.8))).toBe(0);
   expect(collectionsLeft(trx(50), trx(8.9), trx(16.8))).toBe(4);
+});
+
+it("shows what a collection costs in each case and which one is next", () => {
+  const db = openDb(":memory:");
+  migrate(db);
+  db.prepare("INSERT INTO rates (asset, usd, sources, updated_at) VALUES ('TRX', '0.25', '{}', 1)").run();
+  const tron: GasBalance = { network: "usdt_trc20", address: "T", coin: "TRX", balance: "20", low: false, lasts: 2, per: "8.9", first: null };
+  const bsc: GasBalance = { network: "usdt_bep20", address: "0x", coin: "BNB", balance: "1", low: false, lasts: 99, per: "0.0000034", first: null };
+  const next = (list: GasBalance[]) => transferCosts(db, list).filter((c) => c.now).map((c) => c.when);
+
+  expect(transferCosts(db, [tron, bsc])).toEqual([
+    { network: "usdt_trc20", when: "holds", coin: "TRX", gas: "7.5", usd: "1.87", need: "8.9", now: true },
+    { network: "usdt_trc20", when: "empty", coin: "TRX", gas: "14.1", usd: "3.52", need: "16.8", now: false },
+    { network: "usdt_trc20", when: "rent", coin: "TRX", gas: "3", usd: "0.75", need: "2.1", now: false },
+    { network: "usdt_bep20", when: "any", coin: "BNB", gas: "0.0000034", usd: null, need: "0.0000034", now: true },
+  ]);
+  expect(next([{ ...tron, first: "16.8" }])).toEqual(["empty"]);
+  saveEnergy(db, { enabled: true, apiKey: "k", apiSecret: "s" });
+  expect(next([tron])).toEqual(["rent"]);
 });
 
 it("sums what collections cost in the period, per network", () => {

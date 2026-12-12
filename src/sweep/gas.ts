@@ -3,7 +3,7 @@ import type { Keyring } from "../chain/keys.js";
 import { isTestnet, TOKEN_NETWORKS } from "../chain/chains.js";
 import { getSetting, setSetting } from "../db/settings.js";
 import { getRules } from "../invoices/rules.js";
-import { fromUnits, toUnits } from "../money/decimal.js";
+import { formatCents, fromUnits, toUnits, unitsToCents } from "../money/decimal.js";
 import { START_GAS, recentGasAverage } from "../invoices/network-fee.js";
 import { notify } from "../notify/telegram.js";
 import { lowGas as lowGasMessage } from "../notify/messages.js";
@@ -24,6 +24,8 @@ const GAS = {
  * no USDT. With rental the address gets only 1 TRX, the energy is paid from the service's balance.
  */
 const TRX_PER_COLLECTION = { burn: "8.9", burnToEmpty: "16.8", rent: "2.1" };
+/** TRX that is really spent: the same without the margin (what is not burned stays on the address). Rental: the service's price plus the activation. */
+const TRX_SPENT = { burn: "7.5", burnToEmpty: "14.1", rent: "3" };
 /** Warn when the gas wallet covers fewer collections than this. */
 const LOW_COLLECTIONS = 3;
 
@@ -83,6 +85,45 @@ export async function gasBalances(db: DB, keyring: Keyring, now = Date.now()): P
   );
   setSetting(db, "gas_balances", { testnet, at: now, list } satisfies Saved);
   return list;
+}
+
+export interface TransferCost {
+  network: keyof typeof GAS;
+  /** TRON: the receiving wallet holds USDT, holds none, or the energy is rented. BSC costs the same always. */
+  when: "any" | "holds" | "empty" | "rent";
+  coin: string;
+  /** Spent by one collection, in the coin, and at today's rate (null: no rate, or test coins that cost nothing). */
+  gas: string;
+  usd: string | null;
+  /** What the gas wallet must hold for it. */
+  need: string;
+  /** This is what the next collection will cost. */
+  now: boolean;
+}
+
+/** What one collection costs in each case, for the owner to read; `list` comes from `gasBalances`. */
+export function transferCosts(db: DB, list: GasBalance[]): TransferCost[] {
+  const testnet = isTestnet(db);
+  const rented = !!getEnergy(db);
+  return list.flatMap(({ network, coin, per, first }) => {
+    const { decimals } = GAS[network];
+    const rate = testnet ? undefined : (db.prepare("SELECT usd FROM rates WHERE asset = ?").get(coin) as { usd: string } | undefined);
+    const row = (when: TransferCost["when"], gas: string, need: string, now: boolean): TransferCost => ({
+      network,
+      when,
+      coin,
+      gas,
+      usd: rate ? formatCents(unitsToCents(toUnits(gas, decimals), rate.usd, decimals)) : null,
+      need,
+      now,
+    });
+    if (network !== "usdt_trc20") return [row("any", per, per, true)];
+    return [
+      row("holds", TRX_SPENT.burn, TRX_PER_COLLECTION.burn, !rented && first === null),
+      row("empty", TRX_SPENT.burnToEmpty, TRX_PER_COLLECTION.burnToEmpty, !rented && first !== null),
+      row("rent", TRX_SPENT.rent, TRX_PER_COLLECTION.rent, rented),
+    ];
+  });
 }
 
 /** Low balances from the last check, for the overview. */

@@ -85,6 +85,20 @@ export interface GasBalance {
   first: string | null;
 }
 
+/** What one transfer to the owner costs in each case. */
+export interface TransferCost {
+  network: NetworkId;
+  when: "any" | "holds" | "empty" | "rent";
+  coin: string;
+  gas: string;
+  /** null: no rate, or test coins. */
+  usd: string | null;
+  /** What the gas wallet must hold for it. */
+  need: string;
+  /** The next transfer costs this. */
+  now: boolean;
+}
+
 export interface PayLink {
   id: string;
   slug: string;
@@ -393,7 +407,7 @@ export const api = {
     get<{ deposits: Deposit[]; addresses: DepositAddress[] }>(`/api/admin/deposits${customer_id ? `?customer_id=${encodeURIComponent(customer_id)}` : ""}`),
   createDeposit: (b: { customer_id: string; network: NetworkId }) => post<DepositAddress>("/api/admin/deposits", b),
 
-  gas: () => get<{ data: GasBalance[] }>("/api/admin/wallet/gas"),
+  gas: () => get<{ data: GasBalance[]; costs: TransferCost[] }>("/api/admin/wallet/gas"),
   recheckSweep: (id: string) => post<{ ok: true }>(`/api/admin/wallet/sweeps/${encodeURIComponent(id)}/recheck`),
 
   rules: () => get<RulesResponse>("/api/admin/rules"),

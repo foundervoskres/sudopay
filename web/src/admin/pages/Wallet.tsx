@@ -9,7 +9,7 @@ import { useSession } from "../session";
 import { TestnetCoins } from "../TestnetCoins";
 import { Addr, Async, CopyButton, Dot, FormError, Spinner, Switch, useAction, useLoad, useT, type Tone } from "../ui";
 import { NetIcon } from "../../NetIcon";
-import { ChangeAddressModal, CONFIRM_LEVELS, EnergyModal, gasCoin, GasModal, LevelModal, ModeModal, SweepJournal, XpubModal } from "./WalletParts";
+import { ChangeAddressModal, CONFIRM_LEVELS, EnergyModal, gasCoin, GasModal, LevelModal, ModeModal, SweepJournal, TransferCosts, XpubModal } from "./WalletParts";
 
 /** What each coin's card needs from the server. Balances come later: they are asked from the blockchain. */
 type Data = { nets: Networks; wallet: Wallet; rules: RulesResponse };
@@ -89,6 +89,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
                 />
               ))}
             </div>
+            {!!gas.data?.costs.length && <TransferCosts costs={gas.data.costs} direct={nets.enabled.filter(isKeyCoin)} />}
             <SweepJournal sweeps={wallet.sweeps} reload={reload} />
             <TestnetCoins nets={nets} />
 
@@ -235,7 +236,7 @@ function CoinCard({
             ) : (
               <span className={gas.low ? "a-amb" : undefined}>
                 {gasAmount(gas.balance)} {gas.coin}
-                {gas.lasts !== null && <small className="a-wlasts">{w.gasLasts(gas.lasts)}</small>}
+                {gas.lasts !== null && <small className="a-wlasts">{gas.lasts ? w.gasLasts(gas.lasts) : w.gasNeed(`${gasAmount(gas.first ?? gas.per)} ${gas.coin}`)}</small>}
               </span>
             )
           ) : gasLoading ? (

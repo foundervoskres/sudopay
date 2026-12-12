@@ -1977,6 +1977,14 @@
   gap: 20px;
   font-size: 13px;
 }
+.a-cost-table .a-tr {
+  grid-template-columns: 96px minmax(250px, 1.4fr) minmax(150px, 1fr) minmax(150px, 1fr);
+  gap: 20px;
+  font-size: 13px;
+}
+.a-cost-table .a-tr > span:not(:first-child) {
+  gap: 8px;
+}
 .a-hook-table .a-tr {
   grid-template-columns: 116px minmax(150px, 1.2fr) minmax(96px, 1fr) 110px 120px 150px;
 }
@@ -2916,8 +2924,15 @@
     gap: 10px;
   }
   .a-sweep-table .a-tr {
-    grid-template-columns: 84px minmax(80px, 1fr) 66px 78px 102px 122px 116px;
-    gap: 10px;
+    grid-template-columns: 78px minmax(68px, 1fr) 64px 86px 102px 120px 128px;
+    gap: 8px;
+  }
+  .a-cost-table .a-tr {
+    grid-template-columns: 72px minmax(0, 1fr) 164px 100px;
+    gap: 12px;
+  }
+  .a-cost-table .a-tr > span {
+    white-space: normal;
   }
   .a-inv-table .a-tr {
     grid-template-columns: 88px 72px minmax(80px, 1fr) 136px 170px 80px;
@@ -2944,7 +2959,7 @@
     display: none;
   }
   .a-sweep-table .a-tr {
-    grid-template-columns: 84px minmax(76px, 1fr) 64px 78px 122px 116px;
+    grid-template-columns: 78px minmax(66px, 1fr) 64px 86px 120px 128px;
     gap: 8px;
   }
   .a-sweep-table .a-tr > :nth-child(5) {
@@ -3119,6 +3134,18 @@
   .a-sweep-table .a-tr > :nth-child(5) { grid-area: gas; font-size: 12px; }
   .a-sweep-table .a-tr > :nth-child(6) { grid-area: transfer; font-size: 12px; }
   .a-sweep-table .a-tr > :nth-child(7) { grid-area: status; }
+  .a-cost-table .a-tr {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    grid-template-areas: "net spent" "when when" "need need";
+    gap: 6px 12px;
+  }
+  .a-cost-table .a-tr > :nth-child(1) { grid-area: net; }
+  .a-cost-table .a-tr > :nth-child(2) { grid-area: when; }
+  .a-cost-table .a-tr > :nth-child(3) { grid-area: spent; }
+  .a-cost-table .a-tr > :nth-child(4) { grid-area: need; font-size: 12px; }
+  .a-cost-table .a-tr > [data-label]::before {
+    content: attr(data-label);
+  }
   .a-link-table .a-tr {
     grid-template-areas: "title switch" "link link" "amount paid";
   }
