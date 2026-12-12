@@ -77,7 +77,7 @@ export function timeOnly(v: string | number): string {
 
 /** A file's size: 120 KB, 1.4 MB. */
 export function fileSize(bytes: number, t: ADict): string {
-  return bytes < 1_000_000 ? t.size.kb(Math.max(1, Math.round(bytes / 1000))) : t.size.mb((bytes / 1_000_000).toFixed(1));
+  return bytes < 1_000_000 ? t.size.kb(Math.max(1, Math.round(bytes / 1000))) : t.size.mb((bytes / 1_000_000).toFixed(1).replace(".0", ""));
 }
 
 /** "3 min ago" for freshness. */

@@ -267,8 +267,10 @@ export interface Backup {
   key_confirmed: boolean;
   /** About how many bytes the file weighs now; null: no copy to judge by yet. */
   size: number | null;
+  /** The server can lock a file with the login password; false only until the next login after an update. */
+  has_password: boolean;
   /** The same file sent to the linked chat once a day. */
-  telegram: { linked: boolean; on: boolean; last_at: number | null; error: { code: "no_key" | "too_big" | "telegram"; text: string | null } | null };
+  telegram: { max_size: number; linked: boolean; on: boolean; last_at: number | null; error: { code: "no_key" | "too_big" | "telegram"; text: string | null } | null };
   auto: { last_at: number | null; keep: number };
 }
 

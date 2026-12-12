@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Link } from "../router";
 import { api, downloadBackup, type Backup, type Reauth } from "../api";
 import { ago, dt, fileSize } from "../fmt";
+import { IcFile, IcLock } from "../icons";
 import { useSession } from "../session";
-import { Async, Badge, Card, Cmd, Field, FormError, How, Modal, ReauthField, ReauthModal, reauthFilled, Spinner, Switch, useAction, useI18n, useLoad, useT } from "../ui";
+import { Async, Badge, Card, Cmd, Field, FormError, How, Modal, ReauthModal, Spinner, Switch, useAction, useI18n, useLoad, useT } from "../ui";
 import { WordCheck, WordGrid } from "./Wallet";
 
 /** What brings the shop back when the server is gone: the file (everything) and the words (the money only). */
@@ -18,7 +19,8 @@ export function BackupSettings() {
         {(b) => (
           <>
             <FileCard b={b} reload={reload} />
-            <DailyCard tg={b.telegram} reload={reload} />
+            <DailyCard b={b} reload={reload} />
+            <LockCard />
             <WordsCard confirmed={b.key_confirmed} reload={reload} />
             <LostCard />
             <AutoNote auto={b.auto} />
@@ -29,110 +31,182 @@ export function BackupSettings() {
   );
 }
 
-function FileCard({ b, reload }: { b: Backup; reload: () => void }) {
+/** "Locked with your admin password": the same line under both files. */
+function Locked() {
   const t = useT();
-  const s = useSession();
-  const [open, setOpen] = useState(false);
-  const at = b.downloaded_at;
-  const safe = !!at || !!b.telegram.last_at;
   return (
-    <Card title={t.backup.fileTitle} id="file" aside={at ? <Badge tone="green">{t.backup.downloaded(ago(at, t))}</Badge> : safe ? null : <Badge tone="amber">{t.backup.never}</Badge>}>
-      <p className="a-text a-sec">
-        {t.backup.fileText} {b.size !== null && t.backup.size(fileSize(b.size, t))}
-      </p>
-      <div className="a-row">
-        <button type="button" className={`a-btn${safe ? "" : " primary"}`} onClick={() => setOpen(true)}>
-          {t.backup.download}
-        </button>
-      </div>
-      {open && (
-        <LockModal
-          title={t.backup.download}
-          text={t.backup.lockText}
-          note={t.backup.lockNote}
-          submit={t.backup.downloadGo}
-          run={downloadBackup}
-          onClose={() => setOpen(false)}
-          onDone={() => {
-            setOpen(false);
-            reload();
-            s.refresh();
-          }}
-        />
-      )}
-    </Card>
+    <span className="a-locked">
+      <IcLock /> {t.backup.locked}
+    </span>
   );
 }
 
-/** The same file to the linked Telegram chat once a day, so there is always a fresh one off the server. */
-function DailyCard({ tg, reload }: { tg: Backup["telegram"]; reload: () => void }) {
+function FileCard({ b, reload }: { b: Backup; reload: () => void }) {
   const t = useT();
   const s = useSession();
-  const b = t.backup;
   const [asking, setAsking] = useState(false);
-  const off = useAction();
+  const act = useAction();
+  const at = b.downloaded_at;
+  const safe = !!at || !!b.telegram.last_at;
   const done = () => {
     setAsking(false);
     reload();
     s.refresh();
   };
   return (
+    <Card title={t.backup.fileTitle} id="file" aside={at ? <Badge tone="green">{t.backup.downloaded(ago(at, t))}</Badge> : safe ? null : <Badge tone="amber">{t.backup.never}</Badge>}>
+      <p className="a-text a-sec">{t.backup.fileText}</p>
+      <div className="a-file">
+        <span className="a-file-ic" aria-hidden="true">
+          <IcFile />
+        </span>
+        <span className="a-file-text">
+          <span className="a-file-size">{b.size === null ? t.backup.fileName : `≈ ${fileSize(b.size, t)}`}</span>
+          <Locked />
+        </span>
+        <button
+          type="button"
+          className={`a-btn${safe ? "" : " primary"}`}
+          disabled={act.busy}
+          onClick={async () => {
+            if (!b.has_password) return setAsking(true);
+            if (await act.run(() => downloadBackup({}).then(() => true))) done();
+          }}
+        >
+          {act.busy && <Spinner />}
+          {t.backup.download}
+        </button>
+      </div>
+      <FormError error={act.error} />
+      {asking && <PasswordModal title={t.backup.download} submit={t.backup.downloadGo} run={downloadBackup} onClose={() => setAsking(false)} onDone={done} />}
+    </Card>
+  );
+}
+
+/** The same file to the linked Telegram chat once a day, so there is always a fresh one off the server. */
+function DailyCard({ b, reload }: { b: Backup; reload: () => void }) {
+  const t = useT();
+  const s = useSession();
+  const d = t.backup;
+  const tg = b.telegram;
+  const [asking, setAsking] = useState(false);
+  const act = useAction();
+  const done = () => {
+    setAsking(false);
+    reload();
+    s.refresh();
+  };
+  const turnOn = async () => {
+    if (!b.has_password) return setAsking(true);
+    if (await act.run(() => api.startDailyBackup({}))) done();
+  };
+  return (
     <Card
-      title={b.dailyTitle}
+      title={d.dailyTitle}
       id="daily"
       aside={
         (tg.linked || tg.on) && (
-          <Switch
-            label={b.dailyTitle}
-            checked={tg.on}
-            disabled={off.busy}
-            onChange={async (on) => {
-              if (on) setAsking(true);
-              else if (await off.run(() => api.stopDailyBackup())) done();
-            }}
-          />
+          <span className="a-row">
+            {act.busy && <Spinner />}
+            <Switch
+              label={d.dailyTitle}
+              checked={tg.on}
+              disabled={act.busy}
+              onChange={async (on) => {
+                if (on) await turnOn();
+                else if (await act.run(() => api.stopDailyBackup())) done();
+              }}
+            />
+          </span>
         )
       }
     >
-      <p className="a-text a-sec">{b.dailyText}</p>
+      <p className="a-text a-sec">{d.dailyText}</p>
+      <Locked />
+      {b.size !== null && <Limit size={b.size} max={tg.max_size} />}
       {!tg.linked ? (
         <div className="a-row">
-          <span className="a-hint">{b.dailyNoTg}</span>
+          <span className="a-hint">{d.dailyNoTg}</span>
           <Link className="a-btn sm" to="/admin/settings/telegram">
-            {b.dailyLink}
+            {d.dailyLink}
           </Link>
         </div>
       ) : (
         tg.on && (
           <>
-            {tg.error && (
-              <div className="a-callout-mini">
-                {tg.error.code === "telegram" ? b.dailyError.telegram(tg.error.text ?? "") : b.dailyError[tg.error.code]}
-              </div>
-            )}
+            {tg.error && <div className="a-callout-mini">{tg.error.code === "telegram" ? d.dailyError.telegram(tg.error.text ?? "") : d.dailyError[tg.error.code]}</div>}
             {tg.error?.code === "no_key" && (
               <div className="a-row">
-                <button type="button" className="a-btn primary" onClick={() => setAsking(true)}>
-                  {b.dailyAgain}
+                <button type="button" className="a-btn primary" disabled={act.busy} onClick={() => void turnOn()}>
+                  {d.dailyAgain}
                 </button>
               </div>
             )}
-            {tg.last_at && <p className="a-hint">{b.dailyLast(ago(tg.last_at, t))}</p>}
+            {tg.last_at && <p className="a-hint">{d.dailyLast(ago(tg.last_at, t))}</p>}
           </>
         )
       )}
-      <FormError error={off.error} />
-      {asking && <LockModal title={b.dailyTitle} text={b.dailyLockText} note={b.dailyLockNote} submit={b.dailyGo} run={api.startDailyBackup} onClose={() => setAsking(false)} onDone={done} />}
+      <FormError error={act.error} />
+      {asking && <PasswordModal title={d.dailyTitle} submit={d.dailyGo} run={api.startDailyBackup} onClose={() => setAsking(false)} onDone={done} />}
     </Card>
   );
 }
 
-/** The login password locks the file, so there is nothing new to make up or remember. */
-function LockModal({ title, text, note, submit, run, onClose, onDone }: { title: string; text: ReactNode; note: ReactNode; submit: string; run: (b: Reauth) => Promise<unknown>; onClose: () => void; onDone: () => void }) {
+/** How close the file is to the largest one a bot may send. */
+function Limit({ size, max }: { size: number; max: number }) {
   const t = useT();
-  const s = useSession();
+  const b = t.backup;
+  const pct = (size / max) * 100;
+  const [tone, text] = pct > 100 ? ["red", b.limitOver] : pct > 80 ? ["amber", b.limitNear] : ["green", b.limitFar];
+  return (
+    <div className="a-limit">
+      <div className="a-limit-top">
+        <span>{b.limitTitle}</span>
+        <span>
+          <b>{fileSize(size, t)}</b> {b.limitOf(fileSize(max, t))}
+        </span>
+      </div>
+      <div className={`a-limit-bar tone-${tone}`} aria-hidden="true">
+        <i style={{ width: `${Math.min(100, pct)}%` }} />
+      </div>
+      <p className="a-hint">{text}</p>
+    </div>
+  );
+}
+
+/** What opens the files, and what a new password changes. */
+function LockCard() {
+  const t = useT();
+  const b = t.backup;
+  return (
+    <Card title={b.lockTitle} id="lock">
+      <p className="a-text a-sec">{b.lockText}</p>
+      <div className="a-keys">
+        <div className="a-keys-col">
+          <span className="a-keys-when">{b.before}</span>
+          <span className="a-keys-what">
+            <IcLock size={15} /> {b.oldPassword}
+          </span>
+          <span className="a-hint">{b.beforeText}</span>
+        </div>
+        <div className="a-keys-mid">{b.changed}</div>
+        <div className="a-keys-col is-new">
+          <span className="a-keys-when">{b.after}</span>
+          <span className="a-keys-what">
+            <IcLock size={15} /> {b.newPassword}
+          </span>
+          <span className="a-hint">{b.afterText}</span>
+        </div>
+      </div>
+      <p className="a-hint">{b.forgotText}</p>
+    </Card>
+  );
+}
+
+/** Only until the first login after an update: the server has not seen the password yet. */
+function PasswordModal({ title, submit, run, onClose, onDone }: { title: string; submit: string; run: (b: Reauth) => Promise<unknown>; onClose: () => void; onDone: () => void }) {
+  const t = useT();
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
   const act = useAction();
   return (
     <Modal open onClose={onClose} title={title}>
@@ -140,25 +214,19 @@ function LockModal({ title, text, note, submit, run, onClose, onDone }: { title:
         className="a-stack"
         onSubmit={async (e) => {
           e.preventDefault();
-          const ok = await act.run(async () => {
-            await run({ password, ...(s.twoFa ? { code } : {}) });
-            return true;
-          });
-          if (ok) onDone();
+          if (await act.run(() => run({ password }).then(() => true))) onDone();
         }}
       >
-        <p className="a-text">{text}</p>
+        <p className="a-text">{t.backup.onceText}</p>
         <Field label={t.reauth.password}>
           <input className="a-input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus required />
         </Field>
-        {s.twoFa && <ReauthField twoFa value={{ code }} onChange={(r) => setCode(r.code ?? "")} />}
-        <p className="a-hint">{note}</p>
         <FormError error={act.error} />
         <div className="a-row a-end">
           <button type="button" className="a-btn" onClick={onClose}>
             {t.cancel}
           </button>
-          <button type="submit" className="a-btn primary" disabled={act.busy || !password || (s.twoFa && !reauthFilled({ code }, true))}>
+          <button type="submit" className="a-btn primary" disabled={act.busy || !password}>
             {act.busy && <Spinner />}
             {submit}
           </button>

@@ -28,9 +28,9 @@ import { explorerPrefix } from "../chain/explorer.js";
 import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
 import { saveAml, type AmlSettings } from "../aml/didit.js";
-import { newLock, packBackup } from "../db/archive.js";
+import { packBackup } from "../db/archive.js";
 import { DAILY_KEEP, listBackups, packedSize } from "../db/backup.js";
-import { backupFileName, getAutoBackup, relockAutoBackup, startAutoBackup, stopAutoBackup } from "../notify/auto-backup.js";
+import { backupFileName, getAutoBackup, MAX_FILE_BYTES, readLock, setBackupPassword, startAutoBackup, stopAutoBackup } from "../notify/auto-backup.js";
 import { getXpubText, setXpub } from "../chain/merchant-xpub.js";
 import { XpubError } from "../chain/xpub.js";
 import { ENERGY_PROVIDERS, energyProvider, getEnergy, providerAvailable, providerOf, saveEnergy, type EnergySettings } from "../sweep/energy.js";
@@ -410,7 +410,9 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const daily = getAutoBackup(db);
     return {
       size: await packedSize(dir),
-      telegram: { linked: !!getTelegram(db)?.chatId, on: !!daily, last_at: daily?.lastAt ?? null, error: daily?.error ?? null },
+      /** False only until the first login after an update: then the password is asked once. */
+      has_password: !!readLock(ctx.dataDir),
+      telegram: { max_size: MAX_FILE_BYTES, linked: !!getTelegram(db)?.chatId, on: !!daily, last_at: daily?.lastAt ?? null, error: daily?.error ?? null },
       downloaded_at: getSetting<number>(db, "backup_downloaded_at") ?? null,
       key_confirmed: getSetting<boolean>(db, "backup_key_confirmed") ?? false,
       /** The server's own daily copy of the database; it lies on the same server. */
@@ -418,19 +420,20 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     };
   });
 
-  // The login password locks the file. The server keeps only its hash, so it has to be typed
-  // (and the 2FA code when 2FA is on).
-  const lockPassword = async (body: unknown) => {
-    const b = Reauth.parse(body ?? {});
-    const owner = getOwner(db);
-    if (!owner || !b.password || !(await checkPassword(db, owner.username, b.password))) throw new ApiError(403, "reauth_failed", "Wrong password");
-    if (owner.totpSecret) await reauth(b);
-    return b.password;
+  // The file is useless without the login password, so an open session is enough to take it. The
+  // password comes with the login; one is asked here only when the server has not seen it yet.
+  const backupLock = async (body: unknown) => {
+    const { password } = Reauth.parse(body ?? {});
+    if (!readLock(ctx.dataDir)) {
+      if (!password || !(await checkPassword(db, getOwner(db)!.username, password))) throw new ApiError(403, "reauth_failed", "Wrong password");
+      setBackupPassword(db, ctx.dataDir, password);
+    }
+    return readLock(ctx.dataDir)!;
   };
 
   // "Download backup": database + receiving seed file.
   app.post("/backup", async (req, reply) => {
-    const file = packBackup(db, ctx.dataDir, newLock(await lockPassword(req.body)));
+    const file = packBackup(db, ctx.dataDir, await backupLock(req.body));
     setSetting(db, "backup_downloaded_at", now());
     return reply
       .header("content-type", "application/octet-stream")
@@ -440,13 +443,13 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
 
   // The same file to Telegram every day.
   app.put("/backup/telegram", async (req) => {
-    const password = await lockPassword(req.body);
+    await backupLock(req.body);
     if (!getTelegram(db)?.chatId) throw new ApiError(409, "telegram_not_linked", "Link Telegram first");
-    const { error } = await startAutoBackup(db, ctx.dataDir, password);
+    const { error } = await startAutoBackup(db, ctx.dataDir);
     return { on: true, error };
   });
   app.delete("/backup/telegram", async () => {
-    stopAutoBackup(db, ctx.dataDir);
+    stopAutoBackup(db);
     return { on: false };
   });
 
@@ -465,7 +468,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const weak = validatePassword(b.password);
     if (weak) throw new ApiError(400, "weak_password", weak);
     await setPassword(db, b.password);
-    relockAutoBackup(db, ctx.dataDir, b.password);
+    setBackupPassword(db, ctx.dataDir, b.password);
     return { ok: true, logged_out: true };
   });
 

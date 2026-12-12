@@ -62,6 +62,18 @@ export const IcCheck = () => (
     <path d="M5 12.5l4.5 4.5L19 7.5" />
   </svg>
 );
+export const IcFile = () => (
+  <svg {...p} width={20} height={20} strokeWidth={1.7}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5" />
+  </svg>
+);
+export const IcLock = ({ size = 13 }: { size?: number }) => (
+  <svg {...p} width={size} height={size} strokeWidth={2}>
+    <rect x="5" y="11" width="14" height="10" rx="2.5" />
+    <path d="M8 11V7.5a4 4 0 0 1 8 0V11" />
+  </svg>
+);
 export const IcChevron = () => (
   <svg {...p} width={16} height={16} strokeWidth={2}>
     <path d="M9 6l6 6-6 6" />

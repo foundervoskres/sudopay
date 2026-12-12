@@ -60,9 +60,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("sends the file at once when turned on, then once a day", async () => {
   const { call } = await admin();
-  expect((await call("PUT", "/backup/telegram", { password: "wrong" })).statusCode).toBe(403);
-  expect(files).toHaveLength(0);
-  expect((await call("PUT", "/backup/telegram", { password: PASSWORD })).json()).toEqual({ on: true, error: null });
+  expect((await call("PUT", "/backup/telegram", {})).json()).toEqual({ on: true, error: null });
   expect(files).toHaveLength(1);
   expect(files[0]).toMatchObject({ chat: "7", silent: "true", name: expect.stringMatching(/^sudopay-backup-.*\.sudopay$/), caption: expect.stringContaining("Бэкап магазина") });
   expect(unpackBackup(files[0]!.bytes, PASSWORD).seed).toBe(fs.readFileSync(seedPath(dir), "utf8").trim());
@@ -77,30 +75,31 @@ it("sends the file at once when turned on, then once a day", async () => {
   await call("DELETE", "/backup/telegram");
   await autoBackupTick(db, dir, telegram, sent + 99 * HOUR);
   expect(files).toHaveLength(2);
-  expect(fs.existsSync(path.join(dir, "backup-key.json"))).toBe(false);
 });
 
 it("needs a linked chat", async () => {
   setSetting(db, "telegram", null);
   const { call } = await admin();
-  expect((await call("PUT", "/backup/telegram", { password: PASSWORD })).json().error.code).toBe("telegram_not_linked");
+  expect((await call("PUT", "/backup/telegram", {})).json().error.code).toBe("telegram_not_linked");
 });
 
 it("locks the next file with the new password as soon as it changes", async () => {
-  const { call } = await admin();
-  await call("PUT", "/backup/telegram", { password: PASSWORD });
+  const { call, login } = await admin();
+  await call("PUT", "/backup/telegram", {});
   expect((await call("POST", "/password", { current: PASSWORD, password: NEW_PASSWORD })).statusCode).toBe(200);
   await autoBackupTick(db, dir, telegram);
   expect(files).toHaveLength(2);
   expect(unpackBackup(files[1]!.bytes, NEW_PASSWORD).seed).toBeTruthy();
   expect(() => unpackBackup(files[1]!.bytes, PASSWORD)).toThrow();
+  await login(NEW_PASSWORD);
+  expect(unpackBackup((await call("POST", "/backup", {})).rawPayload, NEW_PASSWORD).seed).toBeTruthy();
 });
 
 it("keeps the reason of a failure and tries again in an hour", async () => {
   const { call } = await admin();
   refuse = "Forbidden: bot was blocked by the user";
-  await call("PUT", "/backup/telegram", { password: PASSWORD });
-  expect((await call("GET", "/backup")).json().telegram).toEqual({ linked: true, on: true, last_at: null, error: { code: "telegram", text: refuse } });
+  await call("PUT", "/backup/telegram", {});
+  expect((await call("GET", "/backup")).json().telegram).toEqual({ max_size: 50_000_000, linked: true, on: true, last_at: null, error: { code: "telegram", text: refuse } });
   refuse = null;
   await autoBackupTick(db, dir, telegram, Date.now() + HOUR / 2);
   expect(files).toHaveLength(0);
@@ -109,9 +108,9 @@ it("keeps the reason of a failure and tries again in an hour", async () => {
   expect(getAutoBackup(db)!.error).toBeNull();
 });
 
-it("asks for the password once after a restore: the key stays out of the database", async () => {
-  const { call } = await admin();
-  await call("PUT", "/backup/telegram", { password: PASSWORD });
+it("needs a login after a restore: the key stays out of the database", async () => {
+  const { call, login } = await admin();
+  await call("PUT", "/backup/telegram", {});
   const { key } = JSON.parse(fs.readFileSync(path.join(dir, "backup-key.json"), "utf8"));
   expect(JSON.stringify(getSetting(db, "backup_auto"))).not.toContain(key);
   expect(unpackBackup(files[0]!.bytes, PASSWORD).db.includes(Buffer.from(key))).toBe(false);
@@ -123,12 +122,26 @@ it("asks for the password once after a restore: the key stays out of the databas
   expect(getAutoBackup(db)!.error?.code).toBe("no_key");
   await telegramTick(db, "https://pay.example.com", telegram);
   expect(texts).toEqual([expect.stringContaining("Бэкап не отправлен")]); // said once
+  await login(PASSWORD);
+  await autoBackupTick(db, dir, telegram, t + 2 * HOUR);
+  expect(files).toHaveLength(2);
+});
+
+it("asks for the password once when the server was updated during an open session", async () => {
+  const { call } = await admin();
+  fs.rmSync(path.join(dir, "backup-key.json"));
+  expect((await call("GET", "/backup")).json().has_password).toBe(false);
+  expect((await call("POST", "/backup", {})).statusCode).toBe(403);
+  expect((await call("PUT", "/backup/telegram", { password: "wrong" })).statusCode).toBe(403);
+  expect((await call("POST", "/backup", { password: PASSWORD })).statusCode).toBe(200);
+  expect((await call("PUT", "/backup/telegram", {})).json()).toEqual({ on: true, error: null });
+  expect(unpackBackup(files[0]!.bytes, PASSWORD).seed).toBeTruthy();
 });
 
 it("shows about how much the file weighs", async () => {
   backupNow(db, path.join(dir, "backups"));
   const { call } = await admin();
-  const real = (await call("POST", "/backup", { password: PASSWORD })).rawPayload.length;
+  const real = (await call("POST", "/backup", {})).rawPayload.length;
   const { size } = (await call("GET", "/backup")).json();
   expect(Math.abs(size - real)).toBeLessThan(real * 0.2);
 });

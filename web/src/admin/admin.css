@@ -291,8 +291,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 8px 22px;
+  padding: 4px 8px 16px;
   min-width: 0;
+}
+.a-side-create {
+  margin-bottom: 14px;
 }
 .a-brand-logo {
   width: 32px;
@@ -1415,6 +1418,142 @@
   }
 }
 
+/* ---- backup: the file, Telegram's limit, what opens it ---------------------------------- */
+
+.a-file {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--inset);
+}
+.a-file-ic {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--surf);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--sec);
+}
+.a-file-text {
+  flex: 1 1 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.a-file-size {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.a-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--grnT);
+}
+.a-locked svg {
+  flex: none;
+}
+.a-limit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--inset);
+}
+.a-limit-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--sec);
+}
+.a-limit-top b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.a-limit-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+  overflow: hidden;
+}
+.a-limit-bar i {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+  border-radius: 3px;
+  background: var(--grn);
+}
+.a-limit-bar.tone-amber i {
+  background: var(--amb);
+}
+.a-limit-bar.tone-red i {
+  background: #dc2626;
+}
+.a-keys {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.a-keys-col {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--inset);
+}
+.a-keys-when {
+  font-size: 13px;
+  color: var(--sec);
+}
+.a-keys-what {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.a-keys-col.is-new .a-keys-what {
+  color: var(--grnT);
+}
+.a-keys-mid {
+  font-size: 12px;
+  text-align: center;
+  color: var(--mute);
+}
+.a-keys-mid::after {
+  content: "→";
+  display: block;
+  font-size: 16px;
+}
+@media (max-width: 860px) {
+  .a-keys {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .a-keys-mid::after {
+    content: "↓";
+    display: inline;
+    margin-left: 6px;
+    font-size: 13px;
+  }
+}
+
 /* ---- Telegram: who it writes to, what it sends ------------------------------------------ */
 
 .a-kv-mid {
@@ -2256,7 +2395,6 @@
 }
 
 @media (max-width: 860px) {
-  .desk-only,
   .a-side {
     display: none !important;
   }

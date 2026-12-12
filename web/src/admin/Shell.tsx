@@ -116,10 +116,8 @@ export function AdminShell({ loc }: { loc: Loc }) {
   );
 }
 
-/** Page header: title, the always-there "Create invoice", optional back link and actions. */
+/** Page header: title, optional back link and the page's own actions. */
 export function Page({ title, sub, back, actions, children, wide }: { title: ReactNode; sub?: ReactNode; back?: { to: string; label: string }; actions?: ReactNode; children: ReactNode; wide?: boolean }) {
-  const t = useT();
-  const s = useSession();
   return (
     <div className={`a-page${wide ? " is-wide" : ""}`}>
       {back && (
@@ -133,13 +131,7 @@ export function Page({ title, sub, back, actions, children, wide }: { title: Rea
           <h1 className="a-h1">{title}</h1>
           {sub && <div className="a-page-sub">{sub}</div>}
         </div>
-        <div className="a-row a-page-actions">
-          {actions}
-          <button type="button" className="a-btn primary desk-only" onClick={s.createInvoice}>
-            <IcPlus />
-            {t.createInvoice}
-          </button>
-        </div>
+        {actions && <div className="a-row a-page-actions">{actions}</div>}
       </header>
       {children}
     </div>
@@ -175,6 +167,10 @@ function Sidebar({ section }: { section: string }) {
           <span className="a-brand-sub">sudopay</span>
         </span>
       </div>
+      <button type="button" className="a-btn primary a-side-create" onClick={s.createInvoice}>
+        <IcPlus />
+        {t.createInvoice}
+      </button>
       <nav className="a-nav" aria-label={t.nav.label}>
         <NavItem to="/admin" icon={<IcOverview />} label={t.nav.overview} active={section === ""} />
         <NavItem to="/admin/invoices" icon={<IcInvoices />} label={t.nav.invoices} active={section === "invoices"} badge={needsDecision(s.overview)} />

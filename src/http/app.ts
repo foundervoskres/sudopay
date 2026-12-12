@@ -22,6 +22,7 @@ import type { Keyring } from "../chain/keys.js";
 import { InvoiceError } from "../invoices/service.js";
 import { ApiError } from "./errors.js";
 import { BackupError, stageRestore, unpackBackup } from "../db/archive.js";
+import { readLock, setBackupPassword } from "../notify/auto-backup.js";
 import path from "node:path";
 import fs from "node:fs";
 import fastifyStatic from "@fastify/static";
@@ -146,6 +147,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     const weak = validatePassword(body.password);
     if (weak) throw new ApiError(400, "weak_password", weak);
     await createOwner(ctx.db, body.username, body.password);
+    setBackupPassword(ctx.db, ctx.dataDir, body.password);
     ctx.setupCode = undefined;
     setSessionCookie(req, reply, createSession(ctx.db));
     return { ok: true };
@@ -189,6 +191,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       throw new ApiError(401, "totp_required", "Enter the code from your authenticator app");
     }
     limiter.succeed(req.ip);
+    if (!readLock(ctx.dataDir)) setBackupPassword(ctx.db, ctx.dataDir, body.password);
     setSessionCookie(req, reply, createSession(ctx.db));
     return { ok: true };
   });

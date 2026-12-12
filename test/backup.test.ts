@@ -34,13 +34,12 @@ describe("backup archive", () => {
       downloaded_at: null,
       key_confirmed: false,
       size: null,
-      telegram: { linked: false, on: false, last_at: null, error: null },
+      has_password: true, // came with the setup
+      telegram: { max_size: 50_000_000, linked: false, on: false, last_at: null, error: null },
       auto: { last_at: null, keep: 14 },
     });
-    expect((await admin("POST", "/backup", {})).statusCode).toBe(403);
-    expect((await admin("POST", "/backup", { password: "not the password" })).statusCode).toBe(403);
     expect((await admin("GET", "/overview")).json().checklist.backup_file).toBe(false);
-    const dl = await admin("POST", "/backup", { password: PASSWORD });
+    const dl = await admin("POST", "/backup", {});
     expect((await admin("GET", "/backup")).json().downloaded_at).toBeGreaterThan(0);
     expect((await admin("GET", "/overview")).json().checklist.backup_file).toBe(true);
     expect(dl.statusCode).toBe(200);

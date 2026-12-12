@@ -234,7 +234,7 @@ export function backupFailed(l: Lang, d: { reason: "no_key" | "too_big" }): Mess
     title: t("Daily backup was not sent", "Бэкап не отправлен"),
     lines: [
       d.reason === "no_key"
-        ? t("The server was restored. Turn the daily backup on again with your password.", "Сервер восстановлен из файла. Включите ежедневный бэкап заново, нужен ваш пароль.")
+        ? t("Log in to the admin again: the server needs your password to lock the file.", "Войдите в админку заново: серверу нужен ваш пароль, чтобы закрыть файл.")
         : t("The file is over 50 MB, Telegram doesn't take it. Download it in the admin.", "Файл больше 50 МБ, Telegram такой не берёт. Скачайте его в админке."),
     ],
     buttons: [{ text: t("Open backup", "Открыть бэкап"), to: "/admin/settings/backup" }],
