@@ -34,7 +34,6 @@ describe("backup archive", () => {
       downloaded_at: null,
       key_confirmed: false,
       size: null,
-      has_password: true, // came with the setup
       telegram: { max_size: 50_000_000, linked: false, on: false, last_at: null, error: null },
       auto: { last_at: null, keep: 14 },
     });

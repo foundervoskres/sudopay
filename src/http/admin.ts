@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getAddress, isAddress } from "viem";
 import type { DB } from "../db/index.js";
 import { getSetting, setSetting } from "../db/settings.js";
-import { checkPassword, checkReauth, getOwner, setPassword, setTotpSecret, validatePassword } from "../auth/owner.js";
+import { checkReauth, getOwner, setPassword, setTotpSecret, validatePassword } from "../auth/owner.js";
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "../auth/totp.js";
 import { isTronAddress, seedPath, tronAddressFromEvmBytes, type Keyring } from "../chain/keys.js";
 import { isTestnet, tokenChain, TOKEN_NETWORKS } from "../chain/chains.js";
@@ -14,6 +14,7 @@ import { formatCents, fromUnits, parseUsdCents } from "../money/decimal.js";
 import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
 import { getRules, saveRules, sweepThresholdCents, type Rules } from "../invoices/rules.js";
 import { gasSpentSince, networkFee } from "../invoices/network-fee.js";
+import { receivedTotals } from "../invoices/received.js";
 import { acceptInvoice, cancelInvoice, createInvoice, invoiceToApi, listInvoiceRows, markRefunded } from "../invoices/service.js";
 import { listRates } from "../rates/rates.js";
 import { getCollectAddress, recheckSweep, setCollectAddress } from "../sweep/common.js";
@@ -337,6 +338,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       .all() as { network: NetworkId; amount: string }[]).map((s) => ({ ...s, amount: fromUnits(BigInt(s.amount), NETWORKS[s.network].decimals) })),
     /** Cost of the collections of the last 30 days. */
     spent: gasSpentSince(db, now() - 30 * 86_400_000),
+    received: receivedTotals(db),
   }));
 
   app.get("/wallet/gas", async () => ({ data: await gasBalances(db, ctx.keyring, now()) }));
@@ -410,8 +412,6 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const daily = getAutoBackup(db);
     return {
       size: await packedSize(dir),
-      /** False only until the first login after an update: then the password is asked once. */
-      has_password: !!readLock(ctx.dataDir),
       telegram: { max_size: MAX_FILE_BYTES, linked: !!getTelegram(db)?.chatId, on: !!daily, last_at: daily?.lastAt ?? null, error: daily?.error ?? null },
       downloaded_at: getSetting<number>(db, "backup_downloaded_at") ?? null,
       key_confirmed: getSetting<boolean>(db, "backup_key_confirmed") ?? false,
@@ -420,20 +420,16 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     };
   });
 
-  // The file is useless without the login password, so an open session is enough to take it. The
-  // password comes with the login; one is asked here only when the server has not seen it yet.
-  const backupLock = async (body: unknown) => {
-    const { password } = Reauth.parse(body ?? {});
-    if (!readLock(ctx.dataDir)) {
-      if (!password || !(await checkPassword(db, getOwner(db)!.username, password))) throw new ApiError(403, "reauth_failed", "Wrong password");
-      setBackupPassword(db, ctx.dataDir, password);
-    }
-    return readLock(ctx.dataDir)!;
+  // The file is useless without the login password, so an open session is enough to take it.
+  const backupLock = () => {
+    const lock = readLock(ctx.dataDir);
+    if (!lock) throw new ApiError(409, "login_again", "Log out and log in again: the file is locked with the password from the login");
+    return lock;
   };
 
   // "Download backup": database + receiving seed file.
-  app.post("/backup", async (req, reply) => {
-    const file = packBackup(db, ctx.dataDir, await backupLock(req.body));
+  app.post("/backup", async (_req, reply) => {
+    const file = packBackup(db, ctx.dataDir, backupLock());
     setSetting(db, "backup_downloaded_at", now());
     return reply
       .header("content-type", "application/octet-stream")
@@ -442,8 +438,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   });
 
   // The same file to Telegram every day.
-  app.put("/backup/telegram", async (req) => {
-    await backupLock(req.body);
+  app.put("/backup/telegram", async () => {
+    backupLock();
     if (!getTelegram(db)?.chatId) throw new ApiError(409, "telegram_not_linked", "Link Telegram first");
     const { error } = await startAutoBackup(db, ctx.dataDir);
     return { on: true, error };

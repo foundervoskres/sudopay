@@ -227,10 +227,10 @@ export class UtxoWatcher {
       this.db
         .prepare(
           `INSERT INTO payments (id, invoice_id, deposit_id, network, address, from_address, tx_hash, output_index, amount, usd_cents,
-             status, seen_at, block_height, confirmations, confirmed_at, created_at, aml)
-           VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'detected', ?, ?, 0, NULL, ?, ?)`,
+             status, seen_at, block_height, confirmations, confirmed_at, created_at, aml, testnet)
+           VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'detected', ?, ?, 0, NULL, ?, ?, ?)`,
         )
-        .run(id, addr?.invoice_id ?? null, addr?.deposit_id ?? null, this.coin, t.address, t.txid, t.vout, t.value.toString(), unitsToCents(t.value, rate, 8), t.time, t.height, now, initialAml(this.db));
+        .run(id, addr?.invoice_id ?? null, addr?.deposit_id ?? null, this.coin, t.address, t.txid, t.vout, t.value.toString(), unitsToCents(t.value, rate, 8), t.time, t.height, now, initialAml(this.db), this.mode === "testnet" ? 1 : 0);
       this.log(`${this.coin}: seen ${t.value} sat to ${t.address} (tx ${t.txid}${t.height ? `, block ${t.height}` : ", mempool"})`);
       return addr?.invoice_id ?? null;
     }

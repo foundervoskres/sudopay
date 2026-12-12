@@ -167,10 +167,6 @@ function Sidebar({ section }: { section: string }) {
           <span className="a-brand-sub">sudopay</span>
         </span>
       </div>
-      <button type="button" className="a-btn primary a-side-create" onClick={s.createInvoice}>
-        <IcPlus />
-        {t.createInvoice}
-      </button>
       <nav className="a-nav" aria-label={t.nav.label}>
         <NavItem to="/admin" icon={<IcOverview />} label={t.nav.overview} active={section === ""} />
         <NavItem to="/admin/invoices" icon={<IcInvoices />} label={t.nav.invoices} active={section === "invoices"} badge={needsDecision(s.overview)} />
@@ -179,6 +175,10 @@ function Sidebar({ section }: { section: string }) {
         <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
         <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
       </nav>
+      <button type="button" className="a-nav-item a-side-create" onClick={s.createInvoice}>
+        <IcPlus />
+        <span className="a-nav-label">{t.createInvoice}</span>
+      </button>
       <SideFooter />
     </aside>
   );
@@ -212,9 +212,6 @@ function SideFooter() {
           { value: "en", label: "EN" },
         ]}
       />
-      <button type="button" className="a-nav-item a-logout" onClick={() => void logout()}>
-        {t.logout}
-      </button>
       <div className="a-version">
         <span className="a-mono">v{__APP_VERSION__}</span>
         <a href={RELEASES} target="_blank" rel="noopener noreferrer">
@@ -225,7 +222,7 @@ function SideFooter() {
   );
 }
 
-async function logout() {
+export async function logout() {
   await api.logout().catch(() => undefined);
   navigate("/login", { replace: true });
 }
@@ -270,6 +267,9 @@ function TabBar({ section }: { section: string }) {
             <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
             <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
           </nav>
+          <button type="button" className="a-nav-item a-logout" onClick={() => void logout()}>
+            {t.logout}
+          </button>
           <SideFooter />
         </div>
       </Modal>

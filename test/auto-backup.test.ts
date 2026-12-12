@@ -127,13 +127,12 @@ it("needs a login after a restore: the key stays out of the database", async () 
   expect(files).toHaveLength(2);
 });
 
-it("asks for the password once when the server was updated during an open session", async () => {
-  const { call } = await admin();
+it("asks to log in again when the server has no key yet", async () => {
+  const { call, login } = await admin();
   fs.rmSync(path.join(dir, "backup-key.json"));
-  expect((await call("GET", "/backup")).json().has_password).toBe(false);
-  expect((await call("POST", "/backup", {})).statusCode).toBe(403);
-  expect((await call("PUT", "/backup/telegram", { password: "wrong" })).statusCode).toBe(403);
-  expect((await call("POST", "/backup", { password: PASSWORD })).statusCode).toBe(200);
+  expect((await call("POST", "/backup", {})).json().error.code).toBe("login_again");
+  expect((await call("PUT", "/backup/telegram", {})).json().error.code).toBe("login_again");
+  await login(PASSWORD);
   expect((await call("PUT", "/backup/telegram", {})).json()).toEqual({ on: true, error: null });
   expect(unpackBackup(files[0]!.bytes, PASSWORD).seed).toBeTruthy();
 });

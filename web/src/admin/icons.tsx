@@ -74,6 +74,12 @@ export const IcLock = ({ size = 13 }: { size?: number }) => (
     <path d="M8 11V7.5a4 4 0 0 1 8 0V11" />
   </svg>
 );
+export const IcLogout = () => (
+  <svg {...p} width={15} height={15} strokeWidth={2}>
+    <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4" />
+    <path d="M15 8l4 4-4 4M19 12H9" />
+  </svg>
+);
 export const IcChevron = () => (
   <svg {...p} width={16} height={16} strokeWidth={2}>
     <path d="M9 6l6 6-6 6" />

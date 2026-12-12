@@ -332,8 +332,8 @@ export class TokenWatcher {
       this.db
         .prepare(
           `INSERT INTO payments (id, invoice_id, deposit_id, network, address, from_address, tx_hash, output_index, amount, usd_cents,
-             status, seen_at, block_height, confirmations, confirmed_at, created_at, aml)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             status, seen_at, block_height, confirmations, confirmed_at, created_at, aml, testnet)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -353,6 +353,7 @@ export class TokenWatcher {
           status === "confirmed" ? t.time : null,
           now,
           initialAml(this.db),
+          this.mode === "testnet" ? 1 : 0,
         );
       this.log(`${this.chain.network}: ${status} ${t.amount} to ${t.to} (tx ${t.txHash})`);
     } else if (status === "confirmed" && existing.status !== "confirmed") {

@@ -236,6 +236,14 @@ export const MIGRATIONS: Migration[] = [
         SELECT network, address, derivation_index, NULL, id FROM deposit_addresses;
     `,
   },
+  {
+    version: 6,
+    name: "test payments apart from real ones",
+    sql: `
+      ALTER TABLE payments ADD COLUMN testnet INTEGER NOT NULL DEFAULT 0;
+      UPDATE payments SET testnet = 1 WHERE (SELECT value FROM settings WHERE key = 'testnet') = 'true';
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

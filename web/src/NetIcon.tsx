@@ -18,6 +18,8 @@ const LOGO: Record<string, { bg: string; d: string }> = {
   },
 };
 
+export const netColor = (id: string) => LOGO[id]?.bg;
+
 /** Decorative: the network's name always stands next to it. */
 export function NetIcon({ id, size = 36 }: { id: string; size?: number }) {
   const logo = LOGO[id];

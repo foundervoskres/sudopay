@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, type Energy, type EnergyProvider, type NetworkId, type Reauth, type Sweep, type Wallet } from "../api";
-import { addressUrl, coin, dt, gasAmount, isEvm, isTron, netShort, shortAddr, shortHash, TOKEN_NETS, txUrl } from "../fmt";
+import { addressUrl, assetOf, cents, coin, dt, gasAmount, isEvm, isTron, netShort, shortAddr, shortHash, toCents, TOKEN_NETS, txUrl, usd } from "../fmt";
+import { writeClipboard } from "../../clipboard";
+import { NetIcon, netColor } from "../../NetIcon";
 import { NetLabel } from "../NetworkMode";
 import { useSession } from "../session";
 import {
@@ -52,8 +54,7 @@ function WalletBody({ w, reload }: { w: Wallet; reload: () => void }) {
   return (
     <>
       <How>{t.wallet.how}</How>
-      <CollectCard w={w} reload={reload} />
-      {(enabled.includes("btc") || enabled.includes("ltc") || w.xpubs.btc || w.xpubs.ltc) && <XpubCard w={w} reload={reload} />}
+      <MoneyCard w={w} reload={reload} coins={[...TOKEN_NETS, ...(["btc", "ltc"] as const).filter((c) => enabled.includes(c) || w.xpubs[c] || w.received.some((r) => r.network === c))]} />
       <GasCard w={w} />
       <EnergyCard />
       <SweepJournal sweeps={w.sweeps} reload={reload} />
@@ -62,32 +63,104 @@ function WalletBody({ w, reload }: { w: Wallet; reload: () => void }) {
   );
 }
 
-// ---- collection addresses ------------------------------------------------------------
+// ---- where the money goes ------------------------------------------------------------
 
-function CollectCard({ w, reload }: { w: Wallet; reload: () => void }) {
+/** Every coin in one list: what came through SudoPay and the address (or public key) it goes to. */
+function MoneyCard({ w, reload, coins }: { w: Wallet; reload: () => void; coins: NetworkId[] }) {
   const t = useT();
   const [editing, setEditing] = useState<NetworkId | null>(null);
+  const got = (n: NetworkId) => w.received.find((r) => r.network === n);
+  const paid = coins.filter((n) => Number(got(n)?.usd ?? 0) > 0);
+  const total = w.received.reduce((sum, r) => sum + (toCents(r.usd) ?? 0), 0);
   return (
     <Card title={t.wallet.collectTitle}>
-      <p className="a-text a-sec">{t.wallet.collectText}</p>
-      <div className="a-kvs">
-        {TOKEN_NETS.map((n) => {
-          const a = w.collect[n] ?? null;
+      {total > 0 && (
+        <div className="a-money-total">
+          <span className="a-big">{usd(cents(total))}</span>
+          <span className="a-sec">{t.wallet.received}</span>
+        </div>
+      )}
+      {paid.length > 1 && (
+        <div className="a-money-bar" aria-hidden>
+          {paid.map((n) => (
+            <span key={n} style={{ flexGrow: Number(got(n)!.usd), background: netColor(n) }} />
+          ))}
+        </div>
+      )}
+      <div className="a-money">
+        {coins.map((n) => {
+          const key = n === "btc" || n === "ltc" ? w.xpubs[n]?.xpub : undefined;
+          const to = key ?? w.collect[n] ?? null;
+          const r = got(n);
           return (
-            <div key={n} className="a-kv a-kv-wide">
-              <span className="a-kv-k"><NetLabel id={n}>USDT · {n === "usdt_trc20" ? "TRON" : "BSC"}</NetLabel></span>
-              <span className="a-kv-v a-row a-between a-wrap a-gap-sm">
-                {a ? <Addr value={a} /> : <Badge tone="amber">{t.wallet.notSet}</Badge>}
-                <button type="button" className="a-btn sm" onClick={() => setEditing(n)}>
-                  {a ? t.wallet.change : t.wallet.set}
-                </button>
-              </span>
+            <div key={n} className="a-money-row">
+              <NetIcon id={n} size={32} />
+              <div className="a-money-main">
+                <span className="a-money-name">{n === "usdt_trc20" ? "USDT · TRON" : n === "usdt_bep20" ? "USDT · BSC" : netShort(n)}</span>
+                {to ? <Destination value={to} label={key ? t.wallet.key : null} /> : <span className="a-hint">{t.wallet.notSet}</span>}
+              </div>
+              {r && (
+                <div className="a-money-sum">
+                  <span className="a-mono a-num">
+                    {coin(r.amount)} {assetOf(n)}
+                  </span>
+                  {r.on_way ? (
+                    <span className="a-hint a-money-way">{t.wallet.onWay(coin(r.on_way))}</span>
+                  ) : (
+                    <span className="a-hint">
+                      {TOKEN_NETS.includes(n) ? "" : `≈ ${usd(r.usd)} · `}
+                      {t.wallet.payments(r.payments)}
+                    </span>
+                  )}
+                </div>
+              )}
+              <button type="button" className="a-btn sm" onClick={() => setEditing(n)}>
+                {to ? t.wallet.change : t.wallet.set}
+              </button>
             </div>
           );
         })}
       </div>
-      {editing && <ChangeAddressModal network={editing} current={w.collect[editing] ?? null} onClose={() => setEditing(null)} onDone={reload} />}
+      <p className="a-hint">{t.wallet.collectText}</p>
+      {editing === "btc" || editing === "ltc" ? (
+        <XpubModal coin={editing} onClose={() => setEditing(null)} onDone={reload} />
+      ) : (
+        editing && <ChangeAddressModal network={editing} current={w.collect[editing] ?? null} onClose={() => setEditing(null)} onDone={reload} />
+      )}
     </Card>
+  );
+}
+
+/** Short until pressed; a press shows the whole address and copies it. */
+function Destination({ value, label }: { value: string; label: string | null }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), 1800);
+    return () => clearTimeout(id);
+  }, [copied]);
+  return (
+    <button
+      type="button"
+      className="a-money-to"
+      title={t.copy}
+      aria-expanded={open}
+      onClick={() => {
+        if (!open) {
+          void writeClipboard(value);
+          setCopied(true);
+        }
+        setOpen(!open);
+      }}
+    >
+      {label && <span>{label} </span>}
+      <span className="a-mono">{open ? value : `${value.slice(0, label ? 8 : 4)}…${value.slice(-4)}`}</span>
+      <span className="a-money-copied" aria-live="polite">
+        {copied && t.copied}
+      </span>
+    </button>
   );
 }
 
@@ -146,41 +219,6 @@ function ChangeAddressModal({ network, current, onClose, onDone }: { network: Ne
 }
 
 // ---- BTC / LTC public keys --------------------------------------------------------------
-
-function XpubCard({ w, reload }: { w: Wallet; reload: () => void }) {
-  const t = useT();
-  const [editing, setEditing] = useState<"btc" | "ltc" | null>(null);
-  return (
-    <Card title={t.wallet.xpubTitle}>
-      <p className="a-text a-sec">{t.wallet.xpubText}</p>
-      <div className="a-kvs">
-        {(["btc", "ltc"] as const).map((c) => {
-          const x = w.xpubs[c];
-          return (
-            <div key={c} className="a-kv a-kv-wide">
-              <span className="a-kv-k">
-                <NetLabel id={c} />
-              </span>
-              <span className="a-kv-v a-row a-between a-wrap a-gap-sm">
-                {x ? (
-                  <span className="a-mono a-ellipsis" title={x.xpub}>
-                    {x.xpub.slice(0, 12)}…{x.xpub.slice(-8)} <span className="a-sec">· {x.type}</span>
-                  </span>
-                ) : (
-                  <span className="a-mute">{t.wallet.notSet}</span>
-                )}
-                <button type="button" className="a-btn sm" onClick={() => setEditing(c)}>
-                  {x ? t.wallet.change : t.wallet.set}
-                </button>
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      {editing && <XpubModal coin={editing} onClose={() => setEditing(null)} onDone={reload} />}
-    </Card>
-  );
-}
 
 export function needsType(xpub: string): boolean {
   return /^(xpub|tpub)/.test(xpub.trim());

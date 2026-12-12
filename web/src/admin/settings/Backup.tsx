@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "../router";
-import { api, downloadBackup, type Backup, type Reauth } from "../api";
+import { api, downloadBackup, type Backup } from "../api";
 import { ago, dt, fileSize } from "../fmt";
 import { IcFile, IcLock } from "../icons";
 import { useSession } from "../session";
@@ -44,12 +44,10 @@ function Locked() {
 function FileCard({ b, reload }: { b: Backup; reload: () => void }) {
   const t = useT();
   const s = useSession();
-  const [asking, setAsking] = useState(false);
   const act = useAction();
   const at = b.downloaded_at;
   const safe = !!at || !!b.telegram.last_at;
   const done = () => {
-    setAsking(false);
     reload();
     s.refresh();
   };
@@ -69,8 +67,7 @@ function FileCard({ b, reload }: { b: Backup; reload: () => void }) {
           className={`a-btn${safe ? "" : " primary"}`}
           disabled={act.busy}
           onClick={async () => {
-            if (!b.has_password) return setAsking(true);
-            if (await act.run(() => downloadBackup({}).then(() => true))) done();
+            if (await act.run(() => downloadBackup().then(() => true))) done();
           }}
         >
           {act.busy && <Spinner />}
@@ -78,7 +75,6 @@ function FileCard({ b, reload }: { b: Backup; reload: () => void }) {
         </button>
       </div>
       <FormError error={act.error} />
-      {asking && <PasswordModal title={t.backup.download} submit={t.backup.downloadGo} run={downloadBackup} onClose={() => setAsking(false)} onDone={done} />}
     </Card>
   );
 }
@@ -89,16 +85,10 @@ function DailyCard({ b, reload }: { b: Backup; reload: () => void }) {
   const s = useSession();
   const d = t.backup;
   const tg = b.telegram;
-  const [asking, setAsking] = useState(false);
   const act = useAction();
   const done = () => {
-    setAsking(false);
     reload();
     s.refresh();
-  };
-  const turnOn = async () => {
-    if (!b.has_password) return setAsking(true);
-    if (await act.run(() => api.startDailyBackup({}))) done();
   };
   return (
     <Card
@@ -113,8 +103,7 @@ function DailyCard({ b, reload }: { b: Backup; reload: () => void }) {
               checked={tg.on}
               disabled={act.busy}
               onChange={async (on) => {
-                if (on) await turnOn();
-                else if (await act.run(() => api.stopDailyBackup())) done();
+                if (await act.run<unknown>(() => (on ? api.startDailyBackup() : api.stopDailyBackup()))) done();
               }}
             />
           </span>
@@ -135,19 +124,11 @@ function DailyCard({ b, reload }: { b: Backup; reload: () => void }) {
         tg.on && (
           <>
             {tg.error && <div className="a-callout-mini">{tg.error.code === "telegram" ? d.dailyError.telegram(tg.error.text ?? "") : d.dailyError[tg.error.code]}</div>}
-            {tg.error?.code === "no_key" && (
-              <div className="a-row">
-                <button type="button" className="a-btn primary" disabled={act.busy} onClick={() => void turnOn()}>
-                  {d.dailyAgain}
-                </button>
-              </div>
-            )}
             {tg.last_at && <p className="a-hint">{d.dailyLast(ago(tg.last_at, t))}</p>}
           </>
         )
       )}
       <FormError error={act.error} />
-      {asking && <PasswordModal title={d.dailyTitle} submit={d.dailyGo} run={api.startDailyBackup} onClose={() => setAsking(false)} onDone={done} />}
     </Card>
   );
 }
@@ -200,39 +181,6 @@ function LockCard() {
       </div>
       <p className="a-hint">{b.forgotText}</p>
     </Card>
-  );
-}
-
-/** Only until the first login after an update: the server has not seen the password yet. */
-function PasswordModal({ title, submit, run, onClose, onDone }: { title: string; submit: string; run: (b: Reauth) => Promise<unknown>; onClose: () => void; onDone: () => void }) {
-  const t = useT();
-  const [password, setPassword] = useState("");
-  const act = useAction();
-  return (
-    <Modal open onClose={onClose} title={title}>
-      <form
-        className="a-stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await act.run(() => run({ password }).then(() => true))) onDone();
-        }}
-      >
-        <p className="a-text">{t.backup.onceText}</p>
-        <Field label={t.reauth.password}>
-          <input className="a-input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus required />
-        </Field>
-        <FormError error={act.error} />
-        <div className="a-row a-end">
-          <button type="button" className="a-btn" onClick={onClose}>
-            {t.cancel}
-          </button>
-          <button type="submit" className="a-btn primary" disabled={act.busy || !password}>
-            {act.busy && <Spinner />}
-            {submit}
-          </button>
-        </div>
-      </form>
-    </Modal>
   );
 }
 

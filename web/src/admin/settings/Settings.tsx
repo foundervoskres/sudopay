@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Link, type Loc } from "../router";
-import { Page } from "../Shell";
+import { IcLogout } from "../icons";
+import { logout, Page } from "../Shell";
 import { useT } from "../ui";
 import { ShopSettings } from "./Shop";
 import { WalletSettings } from "./Wallet";
@@ -62,6 +63,9 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
             {label[s]}
           </Link>
         ))}
+        <button type="button" className="a-tabs-end" onClick={() => void logout()}>
+          <IcLogout /> {t.logout}
+        </button>
       </nav>
       <div className="a-settings-body">
         {cur === "shop" && <ShopSettings />}

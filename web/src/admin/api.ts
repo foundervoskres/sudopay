@@ -235,6 +235,8 @@ export interface Wallet {
   sweeps: Sweep[];
   /** Last 30 days. */
   spent: { network: NetworkId; collections: number; gas: string; usd: string | null }[];
+  /** All time; only networks that had payments. */
+  received: { network: NetworkId; amount: string; usd: string; payments: number; on_way: string | null }[];
 }
 
 export interface Shop {
@@ -267,8 +269,6 @@ export interface Backup {
   key_confirmed: boolean;
   /** About how many bytes the file weighs now; null: no copy to judge by yet. */
   size: number | null;
-  /** The server can lock a file with the login password; false only until the next login after an update. */
-  has_password: boolean;
   /** The same file sent to the linked chat once a day. */
   telegram: { max_size: number; linked: boolean; on: boolean; last_at: number | null; error: { code: "no_key" | "too_big" | "telegram"; text: string | null } | null };
   auto: { last_at: number | null; keep: number };
@@ -363,7 +363,7 @@ export const api = {
   energy: () => get<Energy>("/api/admin/energy"),
   saveEnergy: (b: { provider?: EnergyProvider; enabled?: boolean; api_key?: string; api_secret?: string; max_trx?: string }) => put<Energy>("/api/admin/energy", b),
   backup: () => get<Backup>("/api/admin/backup"),
-  startDailyBackup: (b: Reauth) => put<{ on: true }>("/api/admin/backup/telegram", b),
+  startDailyBackup: () => put<{ on: true }>("/api/admin/backup/telegram", {}),
   stopDailyBackup: () => del<{ on: false }>("/api/admin/backup/telegram"),
   telegram: () => get<Telegram>("/api/admin/telegram"),
   connectTelegram: (bot_token: string, lang: "en" | "ru") => post<{ link: string }>("/api/admin/telegram", { bot_token, lang }),
@@ -375,12 +375,12 @@ export const api = {
 };
 
 /** "Download backup": an encrypted archive, saved through a temporary link. */
-export async function downloadBackup(b: Reauth): Promise<void> {
+export async function downloadBackup(): Promise<void> {
   const res = await fetch("/api/admin/backup", {
     method: "POST",
     credentials: "same-origin",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(b),
+    body: "{}",
   });
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;

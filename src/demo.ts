@@ -97,8 +97,8 @@ export function seedDemo(
     const cents = Number(units / 10n ** BigInt(NETWORKS[network].decimals - 2));
     db.prepare(
       `INSERT INTO payments (id, invoice_id, deposit_id, network, address, from_address, tx_hash, output_index, amount, usd_cents, status,
-         seen_at, confirmations, confirmed_at, created_at, aml)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         seen_at, confirmations, confirmed_at, created_at, aml, testnet)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       `${network}:${hash}:0`,
       to.invoice_id,
@@ -115,6 +115,7 @@ export function seedDemo(
       confirmed ? at + MIN : null,
       at,
       initialAml(db),
+      opts.testnet ? 1 : 0,
     );
     return hash;
   }
