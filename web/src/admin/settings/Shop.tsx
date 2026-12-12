@@ -1,9 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Shop as PublicShop } from "../../api";
-import { ShopLogo } from "../../Frame";
-import { dicts } from "../../i18n";
-import { NetIcon } from "../../NetIcon";
-import { netMeta } from "../../networks";
+import { PREVIEW_READY, type PreviewState } from "../../Preview";
 import { api, type NetworkId, type Shop } from "../api";
 import { useSession } from "../session";
 import { Async, FormError, Segmented, Spinner, useAction, useLoad, useT } from "../ui";
@@ -22,7 +19,7 @@ function ShopForm({ shop, onSaved }: { shop: Shop; onSaved: (s: Shop) => void })
   const [support, setSupport] = useState(shop.support ?? "");
   const [color, setColor] = useState(shop.color ?? "#0e1116");
   const [logo, setLogo] = useState(shop.logo ?? "");
-  const [language, setLanguage] = useState<"en" | "ru">(shop.language ?? "en");
+  const [language, setLanguage] = useState<NonNullable<Shop["language"]>>(shop.language ?? "auto");
   const [logoError, setLogoError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const act = useAction();
@@ -96,6 +93,7 @@ function ShopForm({ shop, onSaved }: { shop: Shop; onSaved: (s: Shop) => void })
             value={language}
             onChange={setLanguage}
             options={[
+              { value: "auto", label: t.shop.languageAuto },
               { value: "ru", label: "Русский" },
               { value: "en", label: "English" },
             ]}
@@ -111,7 +109,7 @@ function ShopForm({ shop, onSaved }: { shop: Shop; onSaved: (s: Shop) => void })
         </div>
       </form>
       <aside className="a-preview">
-        <CheckoutPreview shop={{ name: name.trim() || "SudoPay", logo, color: validColor ? color : null, language, support: support.trim() || null }} networks={s.networks?.enabled ?? []} />
+        <CheckoutPreview shop={{ name: name.trim(), logo, color: validColor ? color : null, language: language === "auto" ? null : language, support: support.trim() || null }} networks={s.networks?.enabled ?? []} />
         <p className="a-sub">{t.shop.preview}</p>
       </aside>
     </div>
@@ -135,46 +133,40 @@ function SetRow({ label, hint, error, htmlFor, children }: { label: string; hint
   );
 }
 
-/** The first step of the checkout, from its own parts and texts, so it can't drift from the real page. */
+/** The real payment page in a phone-sized frame, with a made-up invoice: changes as the owner types. */
 function CheckoutPreview({ shop, networks }: { shop: PublicShop; networks: NetworkId[] }) {
-  const lang = shop.language;
-  const c = dicts[lang];
+  const t = useT();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [ready, setReady] = useState(false);
+  const [screen, setScreen] = useState<PreviewState["screen"]>("pay");
+  const state = JSON.stringify({ shop, networks, screen } satisfies PreviewState);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.source === frame.current?.contentWindow && e.data === PREVIEW_READY) setReady(true);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+  useEffect(() => {
+    if (ready) frame.current?.contentWindow?.postMessage(JSON.parse(state), window.location.origin);
+  }, [ready, state]);
+
   return (
-    <div className="a-checkout" aria-hidden="true">
-      <div className="a-checkout-head">
-        <div className="shop">
-          <ShopLogo shop={shop} />
-          <span className="shop-text">
-            <span className="shop-name">{shop.name}</span>
-            <span className="muted12">{c.order("1074")}</span>
-          </span>
-        </div>
-        <span className="hero-amount">
-          <span className="hero-num">
-            60<span className="hero-dot">.</span>00
-          </span>
-          <span className="hero-unit">USD</span>
-        </span>
+    <>
+      <Segmented
+        label={t.shop.preview}
+        value={screen}
+        onChange={setScreen}
+        options={[
+          { value: "net", label: t.shop.screenNet },
+          { value: "pay", label: t.shop.screenPay },
+          { value: "paid", label: t.shop.screenPaid },
+        ]}
+      />
+      <div className="a-phone">
+        <iframe ref={frame} src="/pay/preview" title={t.shop.preview} tabIndex={-1} />
       </div>
-      <div className="a-checkout-body">
-        <span className="t14b">{c.pickTitle}</span>
-        <div className="pick-list">
-          {networks.map((n) => {
-            const meta = netMeta(n);
-            return (
-              <div key={n} className="pick-row">
-                <NetIcon id={n} size={28} />
-                <span className="pick-main">
-                  <span className="t14m">{meta.coin}</span>
-                  <span className="muted12">{meta.sub[lang]}</span>
-                </span>
-                <span className="mono-amt">{meta.usdPegged ? "60.00 USDT" : "$60.00"}</span>
-              </div>
-            );
-          })}
-        </div>
-        {shop.support && <span className="muted12">{c.support("1074")}</span>}
-      </div>
-    </div>
+    </>
   );
 }

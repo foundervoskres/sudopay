@@ -2,6 +2,8 @@
 
 export type Lang = "en" | "ru";
 
+export const browserLang = (): Lang => (navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en");
+
 const ru = {
   order: (n: string) => `Заказ #${n}`,
   noNetwork: "Сеть не выбрана",

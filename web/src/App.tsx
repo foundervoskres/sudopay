@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/react/drawer";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { ApiError, chooseNetwork, getInvoice, type Invoice, type Payment } from "./api";
-import { dicts, type Dict, type Lang } from "./i18n";
+import { browserLang, dicts, type Dict, type Lang } from "./i18n";
 import {
   addressChunks,
   clock,
@@ -39,9 +39,12 @@ function isSettled(inv: Invoice, now: number): boolean {
   return inv.status === "expired" && now >= Date.parse(inv.late_until);
 }
 
-export function App() {
+/** `sample`: a made-up invoice for the preview in the admin, never loaded from the server. */
+export function App({ sample }: { sample?: Invoice }) {
   const id = useRef(invoiceId()).current;
-  const [inv, setInv] = useState<Invoice | null>(null);
+  const [loaded, setInv] = useState<Invoice | null>(null);
+  const inv = sample ?? loaded;
+  const isSample = !!sample;
   const [notFound, setNotFound] = useState(false);
   const [failures, setFailures] = useState(0);
   const [lang, setLang] = useState<Lang | null>(null);
@@ -64,6 +67,7 @@ export function App() {
 
   // Poll every 3 s until the invoice can't change on its own any more.
   useEffect(() => {
+    if (isSample) return;
     if (!id) {
       setNotFound(true);
       return;
@@ -92,7 +96,7 @@ export function App() {
       stop = true;
       clearTimeout(timer);
     };
-  }, [id]);
+  }, [id, isSample]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -134,7 +138,7 @@ export function App() {
     [id],
   );
 
-  const l: Lang = lang ?? inv?.shop.language ?? (navigator.language.startsWith("ru") ? "ru" : "en");
+  const l: Lang = lang ?? inv?.shop.language ?? browserLang();
   const t = dicts[l];
 
   useEffect(() => {

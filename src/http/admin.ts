@@ -513,7 +513,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     name: z.string().trim().max(80).optional(),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
     logo: z.string().max(200_000).optional(), // data URL
-    language: z.enum(["en", "ru"]).optional(),
+    /** The payment page's; "auto" or unset: each customer's browser decides. */
+    language: z.enum(["auto", "en", "ru"]).optional(),
     /** Where customers ask for help: a link, @telegram or an email. Shown on the checkout. */
     support: z.string().trim().max(200).optional(),
   });

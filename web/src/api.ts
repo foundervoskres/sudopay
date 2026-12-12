@@ -15,7 +15,8 @@ export interface Shop {
   name: string;
   color: string | null;
   logo: string | null;
-  language: "en" | "ru";
+  /** null: by the customer's browser. */
+  language: "en" | "ru" | null;
   support: string | null;
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, getLink, payLink, type PayLink } from "./api";
 import { dec, supportHref, usd } from "./format";
 import { Foot, ShopLogo } from "./Frame";
-import { dicts, type Lang } from "./i18n";
+import { browserLang, dicts, type Lang } from "./i18n";
 
 const slugOf = () => decodeURIComponent(window.location.pathname.match(/\/l\/([^/?#]+)/)?.[1] ?? "");
 /** "1 200,5" -> "1200.5"; null when it isn't a dollar amount. */
@@ -44,7 +44,7 @@ export function LinkPage() {
     };
   }, [slug]);
 
-  const l: Lang = lang ?? link?.shop.language ?? (navigator.language.startsWith("ru") ? "ru" : "en");
+  const l: Lang = lang ?? link?.shop.language ?? browserLang();
   const t = dicts[l];
   useEffect(() => {
     document.documentElement.lang = l;

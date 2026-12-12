@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type Attention, type NetworkId, type Overview } from "../api";
+import { api, type Attention, type NetworkId, type Overview, type ReceivedOver } from "../api";
 import { assetOf, NETWORK_ORDER, usd } from "../fmt";
 import { Link } from "../router";
 import { CreateButton, Page } from "../Shell";
 import { useSession } from "../session";
-import { Card, Cmd, Empty, FormError, Loading, Modal, Money, Spinner, useAction, useLoad, useT } from "../ui";
+import { SkipTwoFa } from "../SkipTwoFa";
+import { Card, Cmd, Empty, ErrorState, FormError, Loading, type Loaded, Money, useLoad, useT } from "../ui";
 import { IcCheck } from "../icons";
 import { AttentionDecision, GapNotice, InvoiceDecision } from "./Decisions";
 import { InvoiceTable } from "./InvoiceTable";
@@ -15,7 +16,12 @@ export function OverviewPage() {
   const s = useSession();
   const o = s.overview;
   const decisions = useLoad(() => api.invoices({ status: "underpaid,review", limit: 20 }), []);
-  const recent = useLoad(() => api.invoices({ limit: 8 }), []);
+  const recent = useLoad(() => api.invoices({ limit: RECENT }), []);
+  const [days, setDays] = useState(30);
+  const money = useLoad(() => api.receivedOver(days), [days]);
+  // The overview is asked for every 30 seconds and after every action: the money follows it.
+  const { reload: reloadMoney } = money;
+  useEffect(() => void reloadMoney(), [o, reloadMoney]);
 
   // A new invoice from the header shows up here right away.
   useEffect(() => {
@@ -44,6 +50,9 @@ export function OverviewPage() {
     ...other.map((a) => <AttentionDecision key={`${a.kind}:${"id" in a ? a.id : "network" in a ? a.network : ""}`} item={a} onDone={reloadAll} />),
     ...gaps.map((g) => <GapNotice key={`${g.index}:${g.at}`} item={g} onDone={reloadAll} />),
   ];
+  // Everything comes in at once: until then boxes of the same size, so nothing jumps.
+  const ready = [decisions, recent, money].every((l) => l.data || l.error);
+  const waiting = o.attention.filter((a) => a.kind === "invoice_underpaid" || a.kind === "invoice_review").length + other.length + gaps.length;
   const noInvoices = recent.data !== null && recent.data.data.length === 0;
 
   return (
@@ -58,9 +67,9 @@ export function OverviewPage() {
         </>
       }
     >
-      <MoneyCards o={o} hideEmpty={noInvoices} />
-      {needs.length > 0 && <Needs items={needs} />}
-      {noInvoices && (
+      {ready ? <MoneyCards o={o} load={money} days={days} setDays={setDays} hideEmpty={noInvoices} /> : <MoneySkeleton coins={s.networks?.enabled.length ?? 4} />}
+      {ready ? needs.length > 0 && <Needs items={needs} /> : waiting > 0 && <Rows className="a-card a-needs" n={waiting > NEEDS_SHOWN + 1 ? NEEDS_SHOWN : waiting} more={waiting > NEEDS_SHOWN + 1} />}
+      {ready && noInvoices && (
         <Card>
           <Empty title={t.ov.emptyTitle} text={t.ov.emptyText}>
             <div className="a-row a-center-row">
@@ -75,7 +84,7 @@ export function OverviewPage() {
         </Card>
       )}
       <SetupChecklist o={o} />
-      {!noInvoices && (
+      {!(ready && noInvoices) && (
         <section className="a-recent">
           <header className="a-card-head">
             <h2 className="a-h2">{t.ov.recent}</h2>
@@ -83,27 +92,53 @@ export function OverviewPage() {
               {t.ov.allInvoices}
             </Link>
           </header>
-          {recent.data ? <InvoiceTable rows={recent.data.data} /> : <Loading />}
+          {!ready ? <Rows n={RECENT} /> : recent.data ? <InvoiceTable rows={recent.data.data} /> : <ErrorState error={recent.error} retry={() => void recent.reload()} />}
         </section>
       )}
     </Page>
   );
 }
 
+const RECENT = 8;
+
+function MoneySkeleton({ coins }: { coins: number }) {
+  return (
+    <div className="a-money-cards a-skel" aria-busy="true">
+      <div className="a-card a-got">
+        <div className="a-got-text">
+          <i style={{ width: "20%" }} />
+          <i style={{ width: "45%", height: 34, marginTop: 8 }} />
+          <i style={{ width: "60%", marginTop: 8 }} />
+        </div>
+      </div>
+      <Rows className="a-card a-where" n={coins} />
+    </div>
+  );
+}
+
+/** Grey lines in place of a list that is loading. */
+function Rows({ n, more, className = "" }: { n: number; more?: boolean; className?: string }) {
+  return (
+    <div className={`a-skel ${className}`} aria-busy="true">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="a-skel-row">
+          <i style={{ width: `${34 + ((i * 17) % 24)}%` }} />
+          <i style={{ width: 64 }} />
+        </div>
+      ))}
+      {more && <div className="a-skel-row is-more" />}
+    </div>
+  );
+}
+
 const PERIODS = [7, 30, 90];
 
 /** The main number with its chart, and next to it which coins it came in. */
-function MoneyCards({ o, hideEmpty }: { o: Overview; hideEmpty: boolean }) {
+function MoneyCards({ o, load, days, setDays, hideEmpty }: { o: Overview; load: Loaded<ReceivedOver>; days: number; setDays: (n: number) => void; hideEmpty: boolean }) {
   const t = useT();
   const s = useSession();
-  const [days, setDays] = useState(30);
-  const load = useLoad(() => api.receivedOver(days), [days]);
-  // The overview is asked for every 30 seconds and after every action: the money follows it.
-  const { reload } = load;
-  useEffect(() => void reload(), [o, reload]);
-
   const r = load.data;
-  if (!r) return load.error ? <FormError error={load.error} /> : <div className="a-money-cards is-loading" aria-busy="true" />;
+  if (!r) return <FormError error={load.error} />;
   if (hideEmpty && !r.payments) return null;
   const total = Number(r.total);
   const before = Number(r.previous);
@@ -212,7 +247,6 @@ function SetupChecklist({ o }: { o: Overview }) {
   const t = useT();
   const s = useSession();
   const { checklist } = o;
-  const [skipping, setSkipping] = useState(false);
   const [domainOpen, setDomainOpen] = useState(() => window.location.hash === "#domain");
   useEffect(() => {
     const on = () => window.location.hash === "#domain" && setDomainOpen(true);
@@ -232,9 +266,7 @@ function SetupChecklist({ o }: { o: Overview }) {
             sub: checklist.two_fa ? t.ck.twoFaDone : t.ck.twoFaSub,
             action: (
               <>
-                <button type="button" className="a-chk-skip" onClick={() => setSkipping(true)}>
-                  {t.ck.skip}
-                </button>
+                <SkipTwoFa className="a-chk-skip" />
                 <Link to="/admin/settings/access#twofa" className="a-btn sm">
                   {t.ck.enable}
                 </Link>
@@ -290,42 +322,7 @@ function SetupChecklist({ o }: { o: Overview }) {
           </div>
         ))}
       </div>
-      {skipping && <SkipTwoFa onClose={() => setSkipping(false)} />}
     </Card>
-  );
-}
-
-/** "Without 2FA for sure?": takes the item off the list. The banner and the switch in Access stay. */
-function SkipTwoFa({ onClose }: { onClose: () => void }) {
-  const t = useT();
-  const s = useSession();
-  const act = useAction();
-  return (
-    <Modal open onClose={onClose} title={t.ck.skipTitle}>
-      <div className="a-stack">
-        <p className="a-text">{t.ck.skipText}</p>
-        <p className="a-hint">{t.ck.skipLater}</p>
-        <FormError error={act.error} />
-        <div className="a-row a-end">
-          <button
-            type="button"
-            className="a-btn"
-            disabled={act.busy}
-            onClick={async () => {
-              if (!(await act.run(() => api.twoFaSkip()))) return;
-              onClose();
-              s.refresh();
-            }}
-          >
-            {act.busy && <Spinner />}
-            {t.ck.skipGo}
-          </button>
-          <Link to="/admin/settings/access#twofa" className="a-btn primary">
-            {t.ck.skipEnable}
-          </Link>
-        </div>
-      </div>
-    </Modal>
   );
 }
 

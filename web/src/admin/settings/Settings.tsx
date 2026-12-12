@@ -10,8 +10,8 @@ import { ApiSettings } from "./Api";
 import { AccessSettings } from "./Access";
 import { BackupSettings } from "./Backup";
 
-export const SECTIONS = ["shop", "rules", "telegram", "api", "access", "backup"] as const;
-export type Section = (typeof SECTIONS)[number];
+const SECTIONS = ["shop", "rules", "telegram", "api", "access", "backup"] as const;
+type Section = (typeof SECTIONS)[number];
 
 export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
   const t = useT();
@@ -25,7 +25,7 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
     backup: t.backup.how,
   };
 
-  // The menu on the left lists the sections; on a phone there is no menu, so they are tabs. The tabs scroll sideways: keep the open one in sight.
+  // On a phone the tabs scroll sideways: keep the open one in sight.
   const tabs = useRef<HTMLElement>(null);
   useEffect(() => {
     const center = () => {
@@ -53,7 +53,7 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
 
   return (
     <Page
-      title={t.settings[cur]}
+      title={t.nav.settings}
       how={how[cur]}
       tabs={
         <nav ref={tabs} className="a-tabs-line a-set-tabs" aria-label={t.nav.settings}>

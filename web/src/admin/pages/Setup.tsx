@@ -3,6 +3,7 @@ import { api, ApiError, type NetworkId, type Networks, type Reauth } from "../ap
 import { NETWORK_ORDER, isEvm, isTron, TOKEN_NETS, cents } from "../fmt";
 import { navigate } from "../router";
 import { Addr, Badge, Callout, Cmd, CopyButton, Ends, ExtLink, Field, FormError, Loading, QrCode, ReauthField, reauthFilled, Spinner, Switch, useAction, useI18n, useT } from "../ui";
+import { Splash } from "../../Splash";
 import { AuthFrame } from "./AuthFrame";
 import { TwoFaSetup } from "../settings/Access";
 import { WordCheck, WordGrid } from "../words";
@@ -80,13 +81,7 @@ export function Setup() {
     window.scrollTo(0, 0);
   };
 
-  if (!state) {
-    return (
-      <AuthFrame>
-        <Loading />
-      </AuthFrame>
-    );
-  }
+  if (!state) return <Splash />;
 
   const idx = STEPS.indexOf(state.step);
   return (

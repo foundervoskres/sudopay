@@ -61,7 +61,7 @@ export function disconnectBot(db: DB): void {
 }
 
 export function telegramLang(db: DB): Lang {
-  return getTelegram(db)?.lang ?? getSetting<{ language?: Lang }>(db, "shop")?.language ?? "en";
+  return getTelegram(db)?.lang ?? (getSetting<{ language?: string }>(db, "shop")?.language === "ru" ? "ru" : "en");
 }
 
 export function setTelegramLang(db: DB, lang: Lang): void {

@@ -76,8 +76,6 @@ const ru = {
     twoFaTitle: "2FA выключена.",
     twoFaText: "Кто узнает пароль, сможет сменить адрес сбора и забирать новые платежи себе.",
     twoFaAction: "Включить за 1 минуту",
-    collapse: "Свернуть",
-    expand: "Подробнее",
   },
 
   status: {
@@ -248,7 +246,7 @@ const ru = {
     skip: "Не нужна",
     skipTitle: "Точно без 2FA?",
     skipText: "Кто узнает ваш пароль, сможет сменить адрес сбора и забирать новые платежи себе. С 2FA ему понадобится ещё и ваш телефон. Включить её занимает минуту.",
-    skipLater: "Если откажетесь, пункт исчезнет из списка. Включить 2FA можно в любой момент: Настройки → Доступ.",
+    skipLater: "Если откажетесь, напоминания исчезнут. Включить 2FA можно в любой момент: Настройки → Доступ.",
     skipGo: "Обойдусь без неё",
     skipEnable: "Включить 2FA",
     connect: "Подключить",
@@ -529,7 +527,10 @@ const ru = {
 
   shop: {
     how: "Название, логотип и цвет видит клиент на странице оплаты. Контакт поддержки показывается в каждом состоянии счёта.",
-    preview: "Так видит клиент",
+    preview: "Так видит клиент. Счёт для примера.",
+    screenNet: "Выбор сети",
+    screenPay: "Оплата",
+    screenPaid: "Оплачено",
     name: "Название",
     nameHint: "Шапка страницы оплаты и уведомления.",
     support: "Поддержка",
@@ -544,7 +545,8 @@ const ru = {
     colorHint: "Фон буквы-логотипа.",
     colorInvalid: "Формат #RRGGBB, например #4F46E5.",
     language: "Язык чекаута",
-    languageHint: "По умолчанию; клиент может переключить язык сам.",
+    languageAuto: "Авто",
+    languageHint: "«Авто» — по языку браузера клиента: русский или английский. Клиент может переключить сам.",
   },
 
   wallet: {
@@ -1053,8 +1055,6 @@ const en: ADict = {
     twoFaTitle: "2FA is off.",
     twoFaText: "Whoever learns the password can change the collection address and take new payments.",
     twoFaAction: "Turn on in 1 minute",
-    collapse: "Hide",
-    expand: "More",
   },
 
   status: {
@@ -1225,7 +1225,7 @@ const en: ADict = {
     skip: "Not needed",
     skipTitle: "Without 2FA for sure?",
     skipText: "Whoever learns your password can change the collection address and take new payments. With 2FA they need your phone too. Turning it on takes a minute.",
-    skipLater: "If you go without it, the item leaves the list. You can turn 2FA on at any time: Settings → Access.",
+    skipLater: "If you go without it, the reminders go away. You can turn 2FA on at any time: Settings → Access.",
     skipGo: "Go without it",
     skipEnable: "Turn on 2FA",
     connect: "Connect",
@@ -1505,7 +1505,10 @@ const en: ADict = {
 
   shop: {
     how: "The customer sees the name, logo and color on the payment page. The support contact is shown in every invoice state.",
-    preview: "What the customer sees",
+    preview: "What the customer sees. The invoice is an example.",
+    screenNet: "Network",
+    screenPay: "Payment",
+    screenPaid: "Paid",
     name: "Name",
     nameHint: "Payment page header and notifications.",
     support: "Support",
@@ -1520,7 +1523,8 @@ const en: ADict = {
     colorHint: "Background of the letter logo.",
     colorInvalid: "Format #RRGGBB, e.g. #4F46E5.",
     language: "Checkout language",
-    languageHint: "The default; customers can switch it themselves.",
+    languageAuto: "Auto",
+    languageHint: "Auto follows the customer's browser: Russian or English. Customers can switch it themselves.",
   },
 
   wallet: {

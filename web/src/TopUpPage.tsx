@@ -3,7 +3,7 @@ import { ApiError, getDeposit, type DepositPage } from "./api";
 import { writeClipboard } from "./clipboard";
 import { addressChunks, dec, safeUrl, shortAddress, supportHref, usd, when } from "./format";
 import { Foot, ShopLogo } from "./Frame";
-import { dicts, type Lang } from "./i18n";
+import { browserLang, dicts, type Lang } from "./i18n";
 import { CheckIcon, CopyIcon, WarnIcon } from "./icons";
 import { NetIcon } from "./NetIcon";
 import { netMeta } from "./networks";
@@ -50,7 +50,7 @@ export function TopUpPage() {
     return () => clearTimeout(timer);
   }, [copied]);
 
-  const l: Lang = lang ?? d?.shop.language ?? (navigator.language.startsWith("ru") ? "ru" : "en");
+  const l: Lang = lang ?? d?.shop.language ?? browserLang();
   const t = dicts[l];
   useEffect(() => {
     document.documentElement.lang = l;

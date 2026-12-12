@@ -294,7 +294,7 @@ export interface Shop {
   name?: string;
   color?: string;
   logo?: string;
-  language?: "en" | "ru";
+  language?: "auto" | "en" | "ru";
   support?: string;
 }
 

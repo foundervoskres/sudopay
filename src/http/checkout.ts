@@ -20,7 +20,7 @@ interface ShopSettings {
   name?: string;
   color?: string;
   logo?: string;
-  language?: "en" | "ru";
+  language?: "auto" | "en" | "ru";
   support?: string;
 }
 
@@ -108,7 +108,8 @@ class RateLimit {
 
 function shopView(db: DB) {
   const shop = getSetting<ShopSettings>(db, "shop") ?? {};
-  return { name: shop.name ?? "", color: shop.color ?? null, logo: shop.logo ?? null, language: shop.language ?? "en", support: shop.support ?? null };
+  const language = shop.language === "en" || shop.language === "ru" ? shop.language : null; // null: by the browser
+  return { name: shop.name ?? "", color: shop.color ?? null, logo: shop.logo ?? null, language, support: shop.support ?? null };
 }
 
 function publicView(db: DB, id: string) {

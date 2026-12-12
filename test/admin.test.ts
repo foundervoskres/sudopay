@@ -83,6 +83,16 @@ describe("admin", () => {
     expect((await call("POST", "/wallet/backup-key", { code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(200);
   });
 
+  it("leaves the checkout language to the customer's browser until the shop picks one", async () => {
+    const inv = (await call("POST", "/invoices", { amount: "5.00" })).json();
+    const language = async () => (await app.inject({ url: `/api/pay/${inv.id}` })).json().shop.language;
+    expect(await language()).toBeNull();
+    await call("PUT", "/shop", { language: "ru" });
+    expect(await language()).toBe("ru");
+    await call("PUT", "/shop", { language: "auto" });
+    expect(await language()).toBeNull();
+  });
+
   it("stops asking for 2FA when the owner goes without it, and asks again after it was on", async () => {
     const skipped = async () => (await call("GET", "/overview")).json().two_fa_skipped;
     expect(await skipped()).toBe(false);
@@ -213,6 +223,11 @@ describe("admin", () => {
       expect(res.headers["content-security-policy"]).toContain("default-src 'self'");
       expect(res.headers["cache-control"]).toBe("no-store");
     }
+    // Nobody may frame a payment page; the admin frames only the example one.
+    const frames = async (url: string) => /frame-ancestors ('\w+')/.exec(String((await web.inject({ url })).headers["content-security-policy"]))?.[1];
+    expect(await frames("/pay/inv_1")).toBe("'none'");
+    expect(await frames("/admin")).toBe("'none'");
+    expect(await frames("/pay/preview")).toBe("'self'");
     expect((await web.inject({ method: "GET", url: "/nope" })).statusCode).toBe(404);
     await web.close();
   });

@@ -1,0 +1,88 @@
+/* First load of the admin. It is on screen before admin.css is, so the colors of the admin are repeated here. */
+.splash {
+  --sp-bg: #ffffff;
+  --sp-ink: #1b1d29;
+  --sp-track: #eaecf1;
+  --sp-acc: #3555e8;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: var(--sp-bg);
+  color: var(--sp-ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .splash {
+    --sp-bg: #14151b;
+    --sp-ink: #eceef5;
+    --sp-track: #262832;
+    --sp-acc: #8ea2ff;
+  }
+}
+:root[data-theme="dark"] .splash {
+  --sp-bg: #14151b;
+  --sp-ink: #eceef5;
+  --sp-track: #262832;
+  --sp-acc: #8ea2ff;
+}
+.splash-in {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: splash-in 0.3s ease-out both;
+}
+.splash-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: var(--sp-ink);
+  color: var(--sp-bg);
+  font-size: 28px;
+  font-weight: 600;
+}
+.splash-name {
+  margin: 14px 0 22px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.splash-bar {
+  width: 120px;
+  height: 3px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--sp-track);
+}
+.splash-bar > span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--sp-acc);
+  animation: splash-run 1.3s ease-in-out infinite;
+}
+@keyframes splash-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes splash-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-in {
+    animation: none;
+  }
+  .splash-bar > span {
+    animation-duration: 4s;
+  }
+}

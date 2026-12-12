@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Splash } from "../Splash";
 import { api, type Networks, type Overview } from "./api";
 import { getTheme, setTheme, type Theme } from "./theme";
 import { Link, match, navigate, type Loc } from "./router";
 import { SessionContext, useSession } from "./session";
-import { Loading, Modal, Segmented, useI18n, useT } from "./ui";
+import { SkipTwoFa } from "./SkipTwoFa";
+import { Modal, Segmented, useI18n, useT } from "./ui";
 import { IcAuto, IcBack, IcHealth, IcInvoices, IcLinks, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSun, IcTopups, IcWallet, IcWarn } from "./icons";
 import { CreateInvoiceModal } from "./pages/CreateInvoice";
 import { OverviewPage } from "./pages/Overview";
@@ -13,7 +15,7 @@ import { HealthPage } from "./pages/Health";
 import { LinksPage } from "./pages/Links";
 import { TopupsPage } from "./pages/Topups";
 import { TransfersPage, WalletPage } from "./pages/Wallet";
-import { SECTIONS, SettingsPage, type Section } from "./settings/Settings";
+import { SettingsPage } from "./settings/Settings";
 
 const RELEASES = "https://github.com/foundervoskres/sudopay/releases";
 const REFRESH_MS = 30_000;
@@ -26,6 +28,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [networks, setNetworks] = useState<Networks | null>(null);
   const [shopName, setShopName] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
   const [creating, setCreating] = useState(false);
 
   // Session check first: no session → /login, fresh install → /setup.
@@ -45,14 +48,19 @@ export function AdminShell({ loc }: { loc: Loc }) {
     };
   }, []);
 
-  const refresh = useCallback(() => {
-    api.overview().then(setOverview, () => undefined);
-    api.networks().then(setNetworks, () => undefined);
-    api.shop().then((s) => setShopName(s.name?.trim() || null), () => undefined);
-  }, []);
+  const refresh = useCallback(
+    () =>
+      Promise.all([
+        api.overview().then(setOverview, () => undefined),
+        api.networks().then(setNetworks, () => undefined),
+        api.shop().then((s) => setShopName(s.name?.trim() || null), () => undefined),
+      ]),
+    [],
+  );
   useEffect(() => {
     if (!username) return;
-    refresh();
+    // Banners, menu and shop name appear together with the page, not one by one.
+    void refresh().then(() => setReady(true));
     const id = setInterval(() => {
       if (document.visibilityState === "visible") api.overview().then(setOverview, () => undefined);
     }, REFRESH_MS);
@@ -67,13 +75,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
     document.title = shopName ? `${shopName} — SudoPay` : "SudoPay";
   }, [shopName]);
 
-  if (!username) {
-    return (
-      <div className="a-center">
-        <Loading />
-      </div>
-    );
-  }
+  if (!username || !ready) return <Splash />;
 
   const session = {
     username,
@@ -82,7 +84,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
     shopName,
     twoFa: overview?.checklist.two_fa ?? false,
     testnet: overview?.testnet ?? networks?.testnet ?? false,
-    refresh,
+    refresh: () => void refresh(),
     createInvoice: () => setCreating(true),
   };
 
@@ -114,7 +116,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
   return (
     <SessionContext.Provider value={session}>
       <div className="a-app">
-        <Sidebar section={section} sub={loc.path.split("/")[3] ?? "shop"} />
+        <Sidebar section={section} />
         <div className="a-main">
           <Banners />
           {page}
@@ -164,7 +166,7 @@ export function CreateButton() {
   );
 }
 
-function NavItem({ to, icon, label, active, badge }: { to: string; icon?: ReactNode; label: string; active?: boolean; badge?: number }) {
+function NavItem({ to, icon, label, active, badge }: { to: string; icon: ReactNode; label: string; active?: boolean; badge?: number }) {
   return (
     <Link to={to} className={`a-nav-item${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined}>
       {icon}
@@ -178,8 +180,7 @@ function needsDecision(o: { attention: { kind: string }[] } | null): number {
   return o ? o.attention.filter((a) => a.kind === "invoice_underpaid" || a.kind === "invoice_review" || a.kind === "payment_without_invoice" || a.kind === "deposit_review").length : 0;
 }
 
-/** Menu; inside Settings it lists the settings sections instead, with a way back on top. */
-function Sidebar({ section, sub }: { section: string; sub: string }) {
+function Sidebar({ section }: { section: string }) {
   const t = useT();
   const s = useSession();
   const name = s.shopName ?? "SudoPay";
@@ -193,20 +194,6 @@ function Sidebar({ section, sub }: { section: string; sub: string }) {
           <span className="a-brand-name">{name}</span>
         </span>
       </div>
-      {section === "settings" ? (
-        <nav className="a-nav" aria-label={t.nav.settings}>
-          <Link to="/admin" className="a-nav-item a-nav-back">
-            <IcBack />
-            <span className="a-nav-label">{t.nav.settings}</span>
-          </Link>
-          {SECTIONS.map((s: Section) => (
-            <NavItem key={s} to={`/admin/settings/${s}`} label={t.settings[s]} active={sub === s} />
-          ))}
-          <button type="button" className="a-nav-item a-logout" onClick={() => void logout()}>
-            {t.logout}
-          </button>
-        </nav>
-      ) : (
       <nav className="a-nav" aria-label={t.nav.label}>
         <NavItem to="/admin" icon={<IcOverview />} label={t.nav.overview} active={section === ""} />
         <NavItem to="/admin/invoices" icon={<IcInvoices />} label={t.nav.invoices} active={section === "invoices"} badge={needsDecision(s.overview)} />
@@ -216,7 +203,6 @@ function Sidebar({ section, sub }: { section: string; sub: string }) {
         <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
         <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
       </nav>
-      )}
       <SideFooter />
     </aside>
   );
@@ -318,18 +304,9 @@ function TabBar({ section }: { section: string }) {
   );
 }
 
-const DISMISS_2FA = "sudopay:hide-2fa-banner";
-
 function Banners() {
   const t = useT();
   const s = useSession();
-  const [hide2fa, setHide2fa] = useState(() => {
-    try {
-      return sessionStorage.getItem(DISMISS_2FA) === "1";
-    } catch {
-      return false;
-    }
-  });
   if (!s.overview) return null;
   const http = window.location.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
   const items: ReactNode[] = [];
@@ -338,25 +315,19 @@ function Banners() {
       <Banner key="http" title={t.banner.httpTitle} text={t.banner.httpText} action={<Link to="/admin#domain" className="a-btn sm">{t.banner.httpAction}</Link>} />,
     );
   if (s.testnet) items.push(<Banner key="testnet" title={t.banner.testnetTitle} text={t.banner.testnetText} action={<Link to="/admin/wallet#testnet" className="a-btn sm">{t.banner.testnetAction}</Link>} />);
-  if (!s.twoFa && !s.overview.demo)
+  if (!s.twoFa && !s.overview.two_fa_skipped && !s.overview.demo)
     items.push(
       <Banner
         key="2fa"
         title={t.banner.twoFaTitle}
         text={t.banner.twoFaText}
-        collapsed={hide2fa}
-        onCollapse={() => {
-          try {
-            sessionStorage.setItem(DISMISS_2FA, hide2fa ? "0" : "1");
-          } catch {
-            /* ignore */
-          }
-          setHide2fa(!hide2fa);
-        }}
         action={
-          <Link to="/admin/settings/access#twofa" className="a-btn sm">
-            {t.banner.twoFaAction}
-          </Link>
+          <>
+            <SkipTwoFa className="a-banner-skip" />
+            <Link to="/admin/settings/access#twofa" className="a-btn sm">
+              {t.banner.twoFaAction}
+            </Link>
+          </>
         }
       />,
     );
@@ -364,24 +335,16 @@ function Banners() {
   return <div className="a-banners">{items}</div>;
 }
 
-function Banner({ title, text, action, collapsed, onCollapse }: { title: string; text: string; action?: ReactNode; collapsed?: boolean; onCollapse?: () => void }) {
-  const t = useT();
+function Banner({ title, text, action }: { title: string; text: string; action: ReactNode }) {
   return (
-    <div className={`a-banner${collapsed ? " is-collapsed" : ""}`}>
+    <div className="a-banner">
       <span className="a-banner-ic">
         <IcWarn />
       </span>
       <p className="a-banner-text">
-        <b>{title}</b> <span className="a-banner-more">{text}</span>
+        <b>{title}</b> {text}
       </p>
-      <div className="a-banner-actions">
-        {action}
-        {onCollapse && (
-          <button type="button" className="a-banner-toggle phone-only" onClick={onCollapse} aria-expanded={!collapsed}>
-            {collapsed ? t.banner.expand : t.banner.collapse}
-          </button>
-        )}
-      </div>
+      <div className="a-banner-actions">{action}</div>
     </div>
   );
 }

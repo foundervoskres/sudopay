@@ -229,12 +229,6 @@
   gap: 22px;
   min-width: 0;
 }
-.a-center {
-  min-height: 60vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
 .a-center-row {
   justify-content: center;
 }
@@ -352,12 +346,6 @@
   background: var(--hov);
   font-weight: 500;
 }
-.a-nav-item.a-nav-back {
-  padding-left: 6px;
-  gap: 6px;
-  margin-bottom: 4px;
-  font-weight: 500;
-}
 .a-nav-item.a-logout {
   margin-top: 10px;
   color: var(--sec);
@@ -443,6 +431,7 @@
 }
 .a-banner-text {
   flex: 1;
+  text-wrap: pretty;
   min-width: 0;
 }
 .a-banner-text b {
@@ -454,19 +443,22 @@
   align-items: center;
   flex: none;
 }
-.a-banner .a-btn {
+.a-banner-actions > .a-btn {
   background: var(--surf);
   color: var(--ambT);
 }
-.a-banner-toggle {
+.a-banner-skip {
   border: 0;
   background: none;
   color: var(--ambT);
-  font-size: 12px;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 6px;
+  white-space: nowrap;
+}
+.a-banner-skip:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
-  cursor: pointer;
-  padding: 4px;
 }
 
 /* page: one column */
@@ -490,9 +482,10 @@
 .a-top > .a-how {
   margin-top: -10px;
 }
-/* settings sections are in the menu; tabs stand in for it on a phone */
-.a-tabs-line.a-set-tabs {
-  display: none;
+/* settings: what the open section is for stands under the tabs, so its length doesn't move them */
+.a-top:has(.a-set-tabs) > .a-how {
+  order: 1;
+  margin-top: 0;
 }
 .a-back {
   display: inline-flex;
@@ -543,8 +536,68 @@
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   gap: 20px;
 }
-.a-money-cards.is-loading {
-  min-height: 336px;
+/* Overview while it loads: empty boxes of the same size as what comes */
+.a-skel {
+  animation: a-appear 0.3s 0.15s both;
+}
+.a-skel i {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--hov);
+  animation: a-skel 1.6s ease-in-out infinite alternate;
+}
+@keyframes a-skel {
+  to {
+    opacity: 0.5;
+  }
+}
+.a-skel .a-got {
+  min-height: 323px;
+}
+.a-card.a-skel.a-where {
+  padding-top: 49px;
+  gap: 0;
+}
+.a-skel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 62.5px;
+}
+.a-recent .a-skel {
+  padding-top: 40px;
+}
+.a-recent .a-skel-row {
+  height: 48px;
+}
+.a-needs .a-skel-row {
+  height: 92px;
+}
+.a-needs .a-skel-row.is-more {
+  height: 44px;
+}
+@media (max-width: 1080px) {
+  .a-needs .a-skel-row:not(.is-more) {
+    height: 132px;
+  }
+}
+@media (max-width: 860px) {
+  .a-skel .a-got {
+    min-height: 267px;
+  }
+  .a-needs .a-skel-row:not(.is-more) {
+    height: 173px;
+  }
+  .a-recent .a-skel {
+    padding-top: 0;
+  }
+  .a-recent .a-skel-row {
+    height: 90px;
+  }
+}
+.a-skel-row + .a-skel-row {
+  border-top: 1px solid var(--line);
 }
 .a-card.a-got {
   padding: 0;
@@ -849,38 +902,27 @@
   gap: 12px;
   text-align: center;
 }
-.a-checkout {
-  text-align: left;
-  border-radius: 16px;
-  box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgba(20, 22, 34, 0.07);
+.a-preview .a-seg {
+  align-self: center;
+}
+/* a 390×740 phone drawn at 340 px */
+.a-phone {
+  width: 340px;
+  max-width: 100%;
+  height: 645px;
+  margin: 0 auto;
+  border-radius: 28px;
   overflow: hidden;
-  background: var(--inset);
+  box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgba(20, 22, 34, 0.07);
 }
-.a-checkout-head {
-  background: var(--surf);
-  border-bottom: 1px solid var(--line);
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.a-checkout-body {
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.a-checkout .pick-list {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-.a-checkout .pick-row {
-  min-height: 56px;
-  padding: 8px 12px;
-  gap: 10px;
-}
-.a-checkout .mono-amt {
-  font-size: 12px;
+.a-phone iframe {
+  display: block;
+  width: 390px;
+  height: 740px;
+  border: 0;
+  transform: scale(0.8718);
+  transform-origin: 0 0;
+  pointer-events: none; /* an example: nothing to press, no address to copy */
 }
 /* values stand next to their labels, not at the far edge of a wide card */
 @media (min-width: 861px) {
@@ -1058,6 +1100,12 @@
   padding: 40px 0;
   color: var(--sec);
   font-size: 13px;
+  animation: a-appear 0.2s 0.3s both; /* a fast answer shows no spinner */
+}
+@keyframes a-appear {
+  from {
+    opacity: 0;
+  }
 }
 .a-spin {
   width: 14px;
@@ -2891,14 +2939,8 @@
     display: none !important;
   }
   .a-tabs-line.a-set-tabs {
-    display: flex;
     margin: 0 -16px;
     padding: 0 16px;
-  }
-  /* under the tabs its length doesn't move them */
-  .a-top:has(.a-set-tabs) > .a-how {
-    order: 1;
-    margin-top: 0;
   }
   .a-set-row {
     grid-template-columns: minmax(0, 1fr);
@@ -2936,18 +2978,10 @@
     flex-wrap: wrap;
     padding: 10px 12px;
   }
-  .a-banner.is-collapsed .a-banner-more,
-  .a-banner.is-collapsed .a-banner-actions > .a-btn {
-    display: none;
-  }
   .a-banner-actions {
     width: 100%;
     justify-content: space-between;
     padding-left: 28px;
-  }
-  .a-banner.is-collapsed .a-banner-actions {
-    width: auto;
-    padding-left: 0;
   }
   .a-card {
     padding: 16px;

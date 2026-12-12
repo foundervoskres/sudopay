@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import "./admin.css";
 import { api, UNAUTHORIZED_EVENT } from "./api";
 import { adminDicts, type Lang } from "./i18n";
+import { browserLang } from "../i18n";
 import { navigate, useLocation } from "./router";
-import { I18nContext, Loading } from "./ui";
+import { I18nContext } from "./ui";
+import { Splash } from "../Splash";
 import { Login } from "./pages/Login";
 import { Setup } from "./pages/Setup";
 import { AdminShell } from "./Shell";
-import { applyTheme, getTheme } from "./theme";
 
 const LANG_KEY = "sudopay:lang";
 
@@ -31,7 +32,7 @@ export default function Root() {
   const [lang, setLangState] = useState<Lang>(() => {
     const s = stored(LANG_KEY);
     if (s === "ru" || s === "en") return s;
-    return navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
+    return browserLang();
   });
   const i18n = useMemo(
     () => ({
@@ -45,7 +46,6 @@ export default function Root() {
     [lang],
   );
 
-  useEffect(() => applyTheme(getTheme()), []);
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
@@ -77,9 +77,5 @@ function Home() {
       () => navigate("/admin", { replace: true }),
     );
   }, []);
-  return (
-    <div className="a-center">
-      <Loading />
-    </div>
-  );
+  return <Splash />;
 }

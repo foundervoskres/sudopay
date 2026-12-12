@@ -92,13 +92,14 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   const webDir = ctx.webDir ?? path.resolve(import.meta.dirname, "../../web/dist");
   if (fs.existsSync(path.join(webDir, "index.html"))) {
     await app.register(fastifyStatic, { root: webDir, prefix: "/", index: false, wildcard: false });
-    const csp =
+    const csp = (frames: "'none'" | "'self'") =>
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-      "connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-    const page = (_req: FastifyRequest, reply: FastifyReply) =>
+      `connect-src 'self'; font-src 'self'; frame-ancestors ${frames}; base-uri 'none'; form-action 'self'`;
+    // Only the example checkout may be framed, and only by the admin itself (Settings → Shop).
+    const page = (req: FastifyRequest, reply: FastifyReply) =>
       reply
         .header("cache-control", "no-store")
-        .header("content-security-policy", csp)
+        .header("content-security-policy", csp(req.url === "/pay/preview" ? "'self'" : "'none'"))
         .header("referrer-policy", "no-referrer")
         .sendFile("index.html", { cacheControl: false });
     // One page app: the checkout, payment links, top-up pages, the owner's login, the setup wizard and the admin.
