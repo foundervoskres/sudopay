@@ -2494,30 +2494,29 @@
   letter-spacing: -0.02em;
   line-height: 1.3;
 }
+/* like the rows of System status: the name on the left, the value on the right */
 .a-wrow {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 42px;
+  min-height: 48px;
   padding: 8px 0;
   border-top: 1px solid var(--line);
   font-size: 14px;
 }
-.a-wrow:last-child {
-  padding-bottom: 0;
-}
 .is-main .a-wrow {
   min-height: 56px;
 }
+.a-wcoin:not(.is-main) .a-wrow {
+  padding-bottom: 0;
+}
 .a-wrow-k {
   flex: none;
-  width: 118px;
-  font-size: 13px;
-  color: var(--sec);
 }
 .a-wrow-v {
   flex: 1;
   min-width: 0;
+  text-align: right;
   overflow-wrap: anywhere;
 }
 .a-wrow-v small {
@@ -2531,30 +2530,42 @@
 .a-wcoin:not(.is-main) .a-mono {
   white-space: nowrap;
 }
-.a-wcoin:not(.is-main) .a-wrow-k {
+/* the values of the large card end on one line, whatever the link next to them says */
+.is-main .a-wrow > .a-link-btn {
+  min-width: 84px;
+  text-align: right;
+}
+.is-main .a-wrow:not(:has(button))::after {
+  content: "";
+  flex: none;
   width: 84px;
 }
 .a-wcosts {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 8px;
-  padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 .a-wcosts h3 {
-  margin: 0 0 2px;
+  margin: 0;
+  padding: 16px 0 10px;
+  font-size: 14px;
   font-weight: 400;
 }
 .a-wcosts .a-hint {
-  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 .a-wcost {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  font-size: 13px;
+  min-height: 42px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
   color: var(--sec);
+}
+.a-wcost > .a-dotted {
+  gap: 12px;
 }
 .a-wcost > :last-child {
   flex: none;
@@ -2927,12 +2938,6 @@
   .a-inv-table .a-tr {
     grid-template-columns: 88px 72px minmax(80px, 1fr) 136px 170px 80px;
   }
-  .a-wrow-k {
-    width: 96px;
-  }
-  .a-wcoin:not(.is-main) .a-wrow-k {
-    width: auto;
-  }
   .a-addr-table .a-tr {
     grid-template-columns: minmax(80px, 1fr) 110px 200px 240px;
   }
@@ -3077,8 +3082,8 @@
   .is-main .a-wfig-n {
     font-size: 26px;
   }
-  .a-wrow-k {
-    width: 88px;
+  .is-main .a-wrow:not(:has(button))::after {
+    content: none;
   }
   .a-search {
     max-width: none;

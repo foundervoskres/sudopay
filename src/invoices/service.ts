@@ -321,6 +321,7 @@ export function invoiceToApi(db: DB, id: string, checkoutBase?: string) {
     cancel_url: inv.cancel_url,
     created_at: iso(inv.created_at),
     expires_at: iso(inv.expires_at),
+    late_until: iso(inv.late_until),
     paid_at: iso(inv.paid_at),
     addresses: addresses.map((a) => ({
       network: a.network,

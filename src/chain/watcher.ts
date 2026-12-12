@@ -416,6 +416,7 @@ export function observedUntilFor(db: DB, invoiceId: string, now: number): number
 
 export interface ChainGap {
   network: string;
+  /** The period nobody read, ms. */
   from: number;
   to: number;
   invoices: string[];

@@ -6,7 +6,7 @@ import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
 import { TestnetCoinsModal } from "../TestnetCoins";
-import { Async, FormError, Spinner, Switch, useAction, useLoad, useT } from "../ui";
+import { Async, Dot, FormError, Spinner, Switch, useAction, useLoad, useT } from "../ui";
 import { NetIcon } from "../../NetIcon";
 import { ChangeAddressModal, CONFIRM_LEVELS, EnergyModal, gasCoin, GasModal, LevelModal, ModeModal, SweepJournal, XpubModal } from "./WalletParts";
 
@@ -93,7 +93,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
                 />
               ))}
             </div>
-            <SweepJournal count={wallet.sweeps} reload={reload} />
+            <SweepJournal count={wallet.sweeps} rules={rules.rules} reload={reload} />
 
             {opened?.what === "address" &&
               (isKeyCoin(opened.id) ? (
@@ -252,7 +252,13 @@ function Gas({ gas, loading, waiting, onTopUp }: { gas: GasBalance | undefined; 
     <Figure
       label={empty ? w.gasShort : w.gasFor}
       value={balance === null ? (loading ? <Spinner /> : "—") : empty || gas!.lasts === null ? balance : w.about(w.transfers(gas!.lasts))}
-      note={balance === null ? (loading ? "" : w.gasUnknown) : empty ? [w.gasNeed(`${gasAmount(gas!.first ?? gas!.per)} ${gas!.coin}`), waiting && w.gasWaiting(`${coin(waiting)} USDT`)].filter(Boolean).join(" ") : w.gasHas(balance)}
+      note={
+        balance === null ? (
+          !loading && <Dot tone="gray">{w.gasUnknown}</Dot>
+        ) : (
+          <Dot tone={gas!.low ? "amber" : "green"}>{empty ? [w.gasNeed(`${gasAmount(gas!.first ?? gas!.per)} ${gas!.coin}`), waiting && w.gasWaiting(`${coin(waiting)} USDT`)].filter(Boolean).join(" ") : w.gasHas(balance)}</Dot>
+        )
+      }
       warn={!!gas?.low}
       action={
         <button type="button" className={`a-btn sm${gas?.low ? " primary" : ""}`} onClick={onTopUp}>
@@ -281,7 +287,7 @@ function Confirmations({ id, rules, onEdit }: { id: "btc" | "ltc"; rules: RulesR
   );
 }
 
-function Figure({ label, value, note, warn, action }: { label: string; value: ReactNode; note: string; warn?: boolean; action: ReactNode }) {
+function Figure({ label, value, note, warn, action }: { label: string; value: ReactNode; note: ReactNode; warn?: boolean; action: ReactNode }) {
   return (
     <div className="a-wfig">
       <div>
@@ -294,6 +300,7 @@ function Figure({ label, value, note, warn, action }: { label: string; value: Re
   );
 }
 
+/** The name on the left, the value on the right, like on System status. */
 function Row({ label, children, action }: { label: ReactNode; children: ReactNode; action?: ReactNode }) {
   return (
     <div className="a-wrow">
@@ -327,13 +334,15 @@ function Costs({ costs }: { costs: TransferCost[] }) {
   const w = useT().wallet;
   return (
     <div className="a-wcosts">
-      <h3 className="a-sub">{w.costs}</h3>
+      <h3>{w.costs}</h3>
       {costs.map((c) => (
         <div key={c.when} className={`a-wcost${c.now ? " is-now" : ""}`}>
-          <span>
-            {w.costWhen[c.when]}
-            {c.now && <small>{w.costNow}</small>}
-          </span>
+          <Dot tone={c.now ? "green" : "gray"}>
+            <span>
+              {w.costWhen[c.when]}
+              {c.now && <small>{w.costNow}</small>}
+            </span>
+          </Dot>
           <span>
             ~{gasAmount(c.gas)} {c.coin}
             {c.usd && <small>≈ ${c.usd}</small>}

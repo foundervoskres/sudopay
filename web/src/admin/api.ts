@@ -200,6 +200,8 @@ export interface Invoice {
   cancel_url: string | null;
   created_at: string;
   expires_at: string;
+  /** A payment that comes later no longer counts. */
+  late_until: string;
   paid_at: string | null;
   addresses: InvoiceAddress[];
   payments: InvoicePayment[];

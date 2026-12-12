@@ -93,6 +93,7 @@ function WebhooksCard({ h, reload }: { h: Webhooks; reload: () => void }) {
         <span className="a-hint">{t.apiS.secretHint}</span>
       </div>
       <span className="a-label">{t.apiS.journal}</span>
+      {h.url && <p className="a-hint">{t.apiS.retries}</p>}
       <EventLog hasUrl={!!h.url} />
     </Card>
   );

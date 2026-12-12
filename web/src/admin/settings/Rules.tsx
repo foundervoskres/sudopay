@@ -149,7 +149,7 @@ function FeeRules({ data, onSaved }: { data: RulesResponse; onSaved: () => void 
   };
 
   return (
-    <Card title={t.rules.feeTitle}>
+    <Card id="sweep-min" title={t.rules.feeTitle}>
       <form
         noValidate
         className="a-stack"

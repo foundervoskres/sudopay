@@ -9,7 +9,8 @@ import { useSession } from "../session";
 import { Async, Card, Dot, useI18n, useLoad, useT } from "../ui";
 import { dec } from "../../format";
 
-const STALE_MS = 15 * 60_000;
+/** Same as on the server: with an older rate customers can't pick BTC or LTC. */
+const STALE_MS = 10 * 60_000;
 
 /** The server's links with the outside: data sources, rates, webhooks. Coins, gas and transfers are on the Wallet page. */
 export function HealthPage() {
@@ -89,7 +90,7 @@ export function HealthPage() {
 function RatesCard({ rates }: { rates: Rate[] }) {
   const t = useT();
   return (
-    <Card id="rates" title={t.health.rates} aside={<span className="a-hint">{t.health.ratesFrom}</span>}>
+    <Card id="rates" title={t.health.rates} aside={<span className="a-hint">{t.health.ratesEvery}</span>}>
       <p className="a-text a-sec">{t.health.ratesHow}</p>
       {rates.length ? (
         <div>
@@ -104,7 +105,7 @@ function RatesCard({ rates }: { rates: Rate[] }) {
                   <span className="a-num">${dec.norm(r.usd)}</span>
                   <Dot tone={stale ? "amber" : "green"}>
                     {ago(r.updated_at, t)}
-                    <span className="a-sec"> · {t.health.answer(Object.keys(r.sources).length, r.asked.length)}</span>
+                    <span className="a-sec"> · {stale && (r.asset === "BTC" || r.asset === "LTC") ? t.health.staleRate(r.asset) : t.health.answer(Object.keys(r.sources).length, r.asked.length)}</span>
                   </Dot>
                   <span className="a-src-open">
                     <IcChevron />

@@ -271,7 +271,7 @@ export function seedDemo(
   // One block range the public source did not return.
   {
     const ids = (db.prepare("SELECT id FROM invoices WHERE status = 'expired' LIMIT 2").all() as { id: string }[]).map((r) => r.id);
-    setSetting(db, "chain_gaps", [{ network: "usdt_bep20", from: 45_118_220, to: 45_118_740, invoices: ids, at: NOW - 5 * HOUR }]);
+    setSetting(db, "chain_gaps", [{ network: "usdt_bep20", from: NOW - 9 * HOUR, to: NOW - 5 * HOUR, invoices: ids, at: NOW - 5 * HOUR }]);
   }
   // Events the status changes above queued: delivered, dated by the invoice; one stays queued.
   db.prepare(

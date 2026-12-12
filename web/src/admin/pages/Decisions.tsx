@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { api, type Attention, type Invoice } from "../api";
-import { addressUrl, assetOf, chainOf, fromUnits, gasAmount, NET, shortAddr, txUrl, usd } from "../fmt";
+import { addressUrl, assetOf, chainOf, dt, fromUnits, gasAmount, NET, shortAddr, txUrl, usd } from "../fmt";
 import { Link } from "../router";
 import { useSession } from "../session";
-import { ConfirmModal, ExtLink, FormError, Spinner, useAction, useT } from "../ui";
+import { ConfirmModal, ExtLink, FormError, Spinner, useAction, useI18n, useT } from "../ui";
 import { NetIcon } from "../../NetIcon";
 import { invoiceNetwork } from "./InvoiceTable";
 
@@ -146,7 +146,7 @@ export function AttentionDecision({ item, onDone }: { item: Attention; onDone: (
 }
 
 export function GapNotice({ item, onDone }: { item: Extract<Attention, { kind: "chain_gap" }>; onDone: () => void }) {
-  const t = useT();
+  const { t, lang } = useI18n();
   const [busy, setBusy] = useState(false);
   return (
     <Notice
@@ -154,7 +154,7 @@ export function GapNotice({ item, onDone }: { item: Extract<Attention, { kind: "
       title={t.dec.gapTitle(chainOf(item.network))}
       text={
         <>
-          {t.dec.gapWhat(item.from, item.to, item.invoices.length)}{" "}
+          {t.dec.gapWhat(dt(item.from, lang), dt(item.to, lang), item.invoices.length)}{" "}
           {item.invoices.slice(0, 5).map((id) => (
             <Link key={id} to={`/admin/invoices/${id}`} className="a-link a-mono a-notice-id">
               {id}

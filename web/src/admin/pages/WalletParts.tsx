@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { api, type Energy, type EnergyProvider, type GasBalance, type NetworkId, type Networks, type Reauth, type RulesResponse, type Wallet } from "../api";
-import { addressUrl, coin, coinOf, dt, gasAmount, isEvm, isTron, shortAddr, shortHash, TOKEN_NETS, txUrl } from "../fmt";
+import { api, type Energy, type EnergyProvider, type GasBalance, type NetworkId, type Networks, type Reauth, type Rules, type RulesResponse, type Wallet } from "../api";
+import { addressUrl, cents, chainOf, coin, coinOf, dt, gasAmount, isEvm, isTron, shortAddr, shortHash, TOKEN_NETS, txUrl, usd } from "../fmt";
 import { NetIcon } from "../../NetIcon";
 import { NetLabel } from "../NetworkMode";
+import { Link } from "../router";
 import { useSession } from "../session";
 import { Addr, Async, Badge, Card, CopyButton, Empty, Ends, ExtLink, Field, FormError, Loading, Modal, More, QrCode, ReauthField, reauthFilled, Segmented, Spinner, useAction, useI18n, useLoad, usePages, useT } from "../ui";
 
@@ -384,12 +385,14 @@ function EnergyForm({ e, rent, onClose }: { e: Energy; rent: boolean; onClose: (
 // ---- collection journal ----------------------------------------------------------------
 
 /** Every transfer from the server's addresses to the owner's, the newest first. Color only where something is not done yet. */
-export function SweepJournal({ count, reload }: { count: Wallet["sweeps"]; reload: () => void }) {
+export function SweepJournal({ count, rules, reload }: { count: Wallet["sweeps"]; rules: Rules; reload: () => void }) {
   const { t, lang } = useI18n();
   const s = useSession();
   const [filter, setFilter] = useState<"all" | "review" | "open">("all");
   // Five at first: the log shares the page with the coins.
   const list = usePages((before) => api.sweeps({ status: filter === "all" ? undefined : filter, limit: before ? 50 : 5, before }), [filter]);
+  // The same number the server compares with: sweepThresholdCents.
+  const mins = TOKEN_NETS.filter((n) => rules.enabledNetworks.includes(n)).map((n) => `${usd(cents(rules.sweepMinCents[n] ?? rules.minAmountCents[n])).replace(/\.00$/, "")} ${chainOf(n)}`);
   const recheck = async (id: string) => {
     await api.recheckSweep(id).catch(() => undefined);
     void list.reload();
@@ -450,7 +453,16 @@ export function SweepJournal({ count, reload }: { count: Wallet["sweeps"]; reloa
         }
       </Async>
       <More list={list} className="a-btn sm" />
-      {list.data?.some((x) => x.status === "skipped") && <p className="a-hint">{t.wallet.jNote}</p>}
+      {list.data?.some((x) => x.status === "gas") && <p className="a-hint">{t.wallet.jGasNote}</p>}
+      {list.data?.some((x) => x.status === "review") && <p className="a-hint">{t.wallet.jReviewNote}</p>}
+      {mins.length > 0 && list.data?.some((x) => x.status === "skipped") && (
+        <p className="a-hint">
+          {t.wallet.jNote(mins.join(", "))}{" "}
+          <Link to="/admin/settings/rules#sweep-min" className="a-link">
+            {t.wallet.edit}
+          </Link>
+        </p>
+      )}
     </Card>
   );
 }

@@ -50,6 +50,7 @@ Send the customer to `checkout_url` from the answer:
   "cancel_url": null,
   "created_at": "2026-12-12T08:40:00.000Z",
   "expires_at": "2026-12-12T09:10:00.000Z",
+  "late_until": "2026-12-13T09:10:00.000Z",
   "paid_at": null,
   "addresses": [],
   "payments": []

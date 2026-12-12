@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { api, type Invoice, type Sweep, type WebhookEvent } from "../api";
-import { assetOf, chainOf, coin, dt, shortHash, statusBadge, txUrl, usd } from "../fmt";
+import { addressUrl, assetOf, chainOf, coin, dt, explorerName, shortHash, statusBadge, txUrl, usd } from "../fmt";
 import { NetLabel } from "../NetworkMode";
 import { Link } from "../router";
 import { Page } from "../Shell";
@@ -9,9 +9,10 @@ import { Addr, Async, Badge, Callout, Card, ConfirmModal, CopyButton, ExtLink, F
 import { invoiceTotal } from "./Decisions";
 import { receivedCoin } from "./InvoiceTable";
 import { dec } from "../../format";
+import type { ADict, Lang } from "../i18n";
 
 export function InvoicePage({ id }: { id: string }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const load = useLoad(() => api.invoice(id), [id]);
   const extra = useLoad(() => Promise.all([api.webhookEvents({ invoice_id: id, limit: 100 }).catch(() => null), api.sweeps({ invoice_id: id, limit: 100 }).catch(() => null)]), [id]);
   const inv = load.data;
@@ -20,7 +21,14 @@ export function InvoicePage({ id }: { id: string }) {
   return (
     <Page
       title={title}
-      sub={b && <Badge tone={b.tone}>{b.label}</Badge>}
+      sub={
+        b && (
+          <>
+            <Badge tone={b.tone}>{b.label}</Badge>
+            <span>{whatNext(inv!, t, lang)}</span>
+          </>
+        )
+      }
       back={{ to: "/admin/invoices", label: t.nav.invoices }}
     >
       <Async load={load}>
@@ -39,6 +47,15 @@ export function InvoicePage({ id }: { id: string }) {
       </Async>
     </Page>
   );
+}
+
+/** What happens to the invoice by itself, where the status alone doesn't say it. */
+function whatNext(inv: Invoice, t: ADict, lang: Lang): string | null {
+  const waits = Date.now() < Date.parse(inv.late_until);
+  if (inv.status === "detected") return t.card.nextDetected;
+  if (inv.status === "expired" && inv.addresses.length && waits) return t.card.nextExpired(dt(inv.late_until, lang));
+  if (inv.status === "pending" && !dec.isZero(inv.received)) return t.card.nextPart(dt(inv.late_until, lang));
+  return null;
 }
 
 function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Invoice; events: WebhookEvent[]; sweeps: Sweep[]; onChange: (i: Invoice) => void; reloadEvents: () => void }) {
@@ -121,6 +138,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
             {inv.status === "underpaid" && <KV k={t.card.missing} v={<span className="a-num a-amb">{usd(shortBy)}</span>} />}
             {!dec.isZero(inv.overpaid_amount) && <KV k={t.card.overpaid} v={<span className="a-num">{usd(inv.overpaid_amount)}</span>} />}
           </div>
+          {inv.status === "paid" && !dec.isZero(inv.overpaid_amount) && <p className="a-hint">{t.card.overpaidNote}</p>}
         </Card>
 
         <Card title={t.card.payments} className={inv.payments.length ? "is-flush" : ""}>
@@ -163,6 +181,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
           <Card title={t.card.addresses}>
             {inv.addresses.map((a) => {
               const sw = sweeps.find((x) => x.address === a.address);
+              const url = addressUrl(ex[a.network], a.address);
               return (
                 <div key={a.network} className="a-inset a-stack-sm">
                   <div className="a-row a-between">
@@ -174,7 +193,10 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
                     </span>
                   </div>
                   <Addr value={a.address} />
-                  <span className="a-hint">{t.card.serverAddress}</span>
+                  <span className="a-row a-gap-sm">
+                    <span className="a-hint">{t.card.serverAddress}</span>
+                    {url && <ExtLink href={url}>{explorerName(url)}</ExtLink>}
+                  </span>
                   {sw && <SweepLine sweep={sw} />}
                 </div>
               );
