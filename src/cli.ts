@@ -139,7 +139,7 @@ async function utxoReport(db: DB): Promise<void> {
 /** Prints one receiving address's private key, to import it into any wallet. */
 function exportKey(db: DB, keyring: Keyring, address: string | undefined): void {
   if (!address) throw new Error("Usage: rescue export-key <address>");
-  const row = db.prepare("SELECT derivation_index FROM invoice_addresses WHERE address = ?").get(address) as
+  const row = db.prepare("SELECT derivation_index FROM receiving_addresses WHERE address = ?").get(address) as
     | { derivation_index: number }
     | undefined;
   if (!row) throw new Error(`${address} is not one of this server's receiving addresses`);

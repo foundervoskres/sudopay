@@ -192,6 +192,50 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE chain_cursors ADD COLUMN block_hash TEXT;
     `,
   },
+  {
+    version: 5,
+    name: "payment links, deposit addresses",
+    sql: `
+      CREATE TABLE links (
+        id           TEXT PRIMARY KEY,
+        slug         TEXT NOT NULL UNIQUE,
+        title        TEXT NOT NULL,
+        amount_cents INTEGER,            -- NULL: the customer types the amount
+        success_url  TEXT,
+        active       INTEGER NOT NULL DEFAULT 1,
+        created_at   INTEGER NOT NULL
+      ) STRICT;
+      ALTER TABLE invoices ADD COLUMN link_id TEXT;
+      CREATE INDEX invoices_link ON invoices(link_id);
+
+      -- A customer's permanent address, one per network. family = key family (tron, evm, or the
+      -- merchant's xpub): after the xpub is replaced the customer gets an address of the new wallet.
+      CREATE TABLE deposit_addresses (
+        id               TEXT PRIMARY KEY,
+        customer_id      TEXT NOT NULL,
+        network          TEXT NOT NULL,
+        family           TEXT NOT NULL,
+        address          TEXT NOT NULL,
+        derivation_index INTEGER NOT NULL,
+        created_at       INTEGER NOT NULL,
+        UNIQUE (customer_id, network, family)
+      ) STRICT;
+      CREATE UNIQUE INDEX deposit_addresses_address ON deposit_addresses(network, address);
+
+      ALTER TABLE payments ADD COLUMN deposit_id TEXT REFERENCES deposit_addresses(id);
+      ALTER TABLE payments ADD COLUMN fee_cents INTEGER;      -- deposits: network fee taken from the credit
+      ALTER TABLE payments ADD COLUMN credited_cents INTEGER; -- deposits: what the customer was credited
+      ALTER TABLE payments ADD COLUMN settled_at INTEGER;     -- deposit credited / "no invoice" notice sent
+      ALTER TABLE payments ADD COLUMN handled_at INTEGER;     -- the merchant dealt with it by hand
+      CREATE INDEX payments_deposit ON payments(deposit_id);
+
+      -- Every address this server ever gave out.
+      CREATE VIEW receiving_addresses AS
+        SELECT network, address, derivation_index, invoice_id, NULL AS deposit_id FROM invoice_addresses
+        UNION ALL
+        SELECT network, address, derivation_index, NULL, id FROM deposit_addresses;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

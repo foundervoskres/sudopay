@@ -45,17 +45,17 @@ export function setCollectAddress(db: DB, network: NetworkId, address: string): 
 
 /**
  * Addresses that received confirmed money since their last sweep was started.
- * Addresses of invoices under AML review are left alone until the merchant decides.
+ * Addresses holding a payment under AML review are left alone until the merchant decides.
  */
 export function sweepCandidates(db: DB, network: NetworkId): { address: string; derivation_index: number }[] {
   return db
     .prepare(
-      `SELECT a.address, a.derivation_index FROM invoice_addresses a
-       JOIN invoices i ON i.id = a.invoice_id
-       WHERE a.network = ? AND i.status != 'review'
-         AND (i.accepted_manually = 1 OR NOT EXISTS (
+      `SELECT a.address, a.derivation_index FROM receiving_addresses a
+       LEFT JOIN invoices i ON i.id = a.invoice_id
+       WHERE a.network = ? AND COALESCE(i.status, '') != 'review'
+         AND (COALESCE(i.accepted_manually, 0) = 1 OR NOT EXISTS (
            SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address
-             AND p.status = 'confirmed' AND (p.aml IS NULL OR p.aml IN ('hit', 'error'))))
+             AND p.status = 'confirmed' AND p.handled_at IS NULL AND (p.aml IS NULL OR p.aml IN ('hit', 'error'))))
          AND EXISTS (
            SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address AND p.status = 'confirmed'
              AND p.created_at > COALESCE((SELECT MAX(s.created_at) FROM sweeps s WHERE s.network = a.network AND s.address = a.address), 0))
@@ -105,6 +105,25 @@ export function updateSweep(db: DB, id: string, patch: Partial<SweepRow>, now = 
     updated_at: now,
     id,
   });
+}
+
+/** Reasons that mean the transaction is in a final block and failed: nothing moved, a new one is safe. */
+const FAILED_ON_CHAIN = /failed|reverted/;
+
+/**
+ * "Check again" on a collection under review. Unclear outcome: look for the same transaction again,
+ * same bytes. Failed on chain: start over with a fresh top-up and transfer.
+ */
+export function recheckSweep(db: DB, id: string, now = Date.now()): boolean {
+  const s = db.prepare("SELECT * FROM sweeps WHERE id = ? AND status = 'review'").get(id) as SweepRow | undefined;
+  if (!s) return false;
+  if (FAILED_ON_CHAIN.test(s.error ?? "")) {
+    const clean = { gas_tx: null, gas_raw: null, transfer_tx: null, transfer_raw: null, expires_at: null, energy_order: null, energy_sun: null };
+    updateSweep(db, id, { ...clean, status: "gas", error: null }, now);
+  } else {
+    updateSweep(db, id, { status: s.transfer_tx ? "transfer" : "gas", error: null }, now);
+  }
+  return true;
 }
 
 /** Journal entry for an address left alone because it holds less than the spam threshold. */

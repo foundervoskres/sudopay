@@ -86,7 +86,7 @@ export class EvmSweeper {
   async startAll(destination: string, now = Date.now()): Promise<number> {
     const rows = this.db
       .prepare(
-        `SELECT address, derivation_index FROM invoice_addresses a WHERE network = 'usdt_bep20'
+        `SELECT address, derivation_index FROM receiving_addresses a WHERE network = 'usdt_bep20'
          AND NOT EXISTS (SELECT 1 FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.status IN ('gas', 'transfer'))`,
       )
       .all() as { address: string; derivation_index: number }[];

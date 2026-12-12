@@ -13,9 +13,14 @@ import { formatCents, fromUnits, parseUsdCents } from "../money/decimal.js";
 import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
 import { getRules, saveRules, sweepThresholdCents, type Rules } from "../invoices/rules.js";
 import { networkFee } from "../invoices/network-fee.js";
-import { acceptInvoice, createInvoice, invoiceToApi, listInvoiceRows, markRefunded } from "../invoices/service.js";
+import { acceptInvoice, cancelInvoice, createInvoice, invoiceToApi, listInvoiceRows, markRefunded } from "../invoices/service.js";
 import { listRates } from "../rates/rates.js";
-import { getCollectAddress, setCollectAddress } from "../sweep/common.js";
+import { getCollectAddress, recheckSweep, setCollectAddress } from "../sweep/common.js";
+import { gasBalances, lowGas } from "../sweep/gas.js";
+import { depositAddress, depositAddressToApi, listDeposits, ORPHAN_SQL, resolvePayment, type DepositAddress } from "../invoices/deposits.js";
+import { createLink, linkToApi, listLinks, setLinkActive } from "../invoices/links.js";
+import { networkAvailable, networkReadable } from "../chain/available.js";
+import { CustomerId, LinkBody } from "./schemas.js";
 import { connectBot, disconnectBot, getTelegram, notify, say } from "../notify/telegram.js";
 import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
@@ -84,10 +89,17 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       }[]).map((i) => ({ kind: `invoice_${i.status}`, id: i.id })),
       ...(db
         .prepare(
-          `SELECT p.id, p.network, p.address, p.amount, p.tx_hash FROM payments p JOIN invoices i ON i.id = p.invoice_id
-           WHERE p.status = 'confirmed' AND p.seen_at > i.late_until ORDER BY p.created_at DESC LIMIT 50`,
+          `SELECT p.id, p.network, p.address, p.amount, p.tx_hash, p.invoice_id ${ORPHAN_SQL} ORDER BY p.created_at DESC LIMIT 50`,
         )
         .all() as { id: string }[]).map((p) => ({ kind: "payment_without_invoice", ...p })),
+      ...(db
+        .prepare(
+          `SELECT p.id, p.network, p.address, p.amount, p.tx_hash, d.customer_id FROM payments p JOIN deposit_addresses d ON d.id = p.deposit_id
+           WHERE p.status = 'confirmed' AND p.aml IN ('hit', 'error') AND p.credited_cents IS NULL AND p.handled_at IS NULL
+           ORDER BY p.created_at DESC LIMIT 50`,
+        )
+        .all() as { id: string }[]).map((p) => ({ kind: "deposit_review", ...p })),
+      ...lowGas(db).map((g) => ({ kind: "low_gas", ...g })),
       ...(getSetting<ChainGap[]>(db, "chain_gaps") ?? []).map((g, i) => ({ kind: "chain_gap", index: i, ...g })),
     ];
     return {
@@ -166,6 +178,54 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     return invoiceToApi(db, id, ctx.publicUrl);
   });
 
+  app.post("/invoices/:id/cancel", async (req) => {
+    const { id } = req.params as { id: string };
+    cancelInvoice(db, id, now());
+    return invoiceToApi(db, id, ctx.publicUrl);
+  });
+
+  /** A payment that waited for the merchant: credit a held deposit, or mark it as dealt with by hand. */
+  app.post("/payments/:id/credit", async (req) => {
+    resolvePayment(db, (req.params as { id: string }).id, true, now());
+    return { ok: true };
+  });
+  app.post("/payments/:id/handled", async (req) => {
+    resolvePayment(db, (req.params as { id: string }).id, false, now());
+    return { ok: true };
+  });
+
+  // ---- payment links --------------------------------------------------------------
+
+  app.get("/links", async () => ({ data: listLinks(db).map((l) => linkToApi(db, l, ctx.publicUrl)) }));
+  app.post("/links", async (req) => {
+    const b = LinkBody.parse(req.body);
+    return linkToApi(db, createLink(db, b, now()), ctx.publicUrl);
+  });
+  app.put("/links/:id", async (req) => {
+    const b = z.object({ active: z.boolean() }).strict().parse(req.body);
+    return linkToApi(db, setLinkActive(db, (req.params as { id: string }).id, b.active), ctx.publicUrl);
+  });
+
+  // ---- deposits -------------------------------------------------------------------
+
+  app.get("/deposits", async (req) => {
+    const q = z.object({ customer_id: z.string().trim().optional() }).parse(req.query);
+    const addresses = db
+      .prepare(
+        `SELECT id, customer_id, network, address, created_at FROM deposit_addresses
+         ${q.customer_id ? "WHERE customer_id = ?" : ""} ORDER BY created_at DESC, id LIMIT 200`,
+      )
+      .all(...(q.customer_id ? [q.customer_id] : [])) as DepositAddress[];
+    return {
+      deposits: listDeposits(db, { customerId: q.customer_id || undefined, limit: 200 }),
+      addresses: addresses.map((a) => depositAddressToApi(db, a, ctx.publicUrl)),
+    };
+  });
+  app.post("/deposits", async (req) => {
+    const b = z.object({ customer_id: CustomerId, network: Network }).strict().parse(req.body);
+    return depositAddressToApi(db, depositAddress(db, ctx.keyring, b.customer_id, b.network, now()), ctx.publicUrl);
+  });
+
   // ---- rules ----------------------------------------------------------------------
 
   app.get("/rules", async () => {
@@ -219,7 +279,15 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     return {
       testnet,
       enabled: getRules(db).enabledNetworks,
-      available: NETWORK_IDS.map((id) => ({ id, title: NETWORKS[id].title, released: familyOk(id), ready: networkReady(id) })),
+      available: NETWORK_IDS.map((id) => ({ id, title: NETWORKS[id].title, released: networkReadable(id, testnet), ready: networkReady(id) })),
+      /** How far each network has been read, and when: an old time means its sources don't answer. */
+      read: Object.fromEntries(
+        (db.prepare("SELECT network, block_time, updated_at FROM chain_cursors WHERE mode = ?").all(testnet ? "testnet" : "mainnet") as {
+          network: string;
+          block_time: number;
+          updated_at: number;
+        }[]).map((c) => [c.network, { block_time: c.block_time, updated_at: c.updated_at }]),
+      ),
       rates: listRates(db),
       /** USDT contract per network in the current mode (testnet ones can be overridden by env). */
       tokens,
@@ -232,8 +300,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   app.put("/networks", async (req) => {
     const b = z.object({ enabled: z.array(Network).min(1).optional(), testnet: z.boolean().optional() }).strict().parse(req.body);
     if (b.enabled) {
-      const unreleased = b.enabled.filter((n) => !familyOk(n));
-      if (unreleased.length) throw new ApiError(400, "network_unavailable", `Not available yet: ${unreleased.join(", ")}`);
+      const unreadable = b.enabled.filter((n) => !networkReadable(n, b.testnet ?? isTestnet(db)));
+      if (unreadable.length) throw new ApiError(400, "network_unavailable", `No data source in this mode: ${unreadable.join(", ")}`);
       const noXpub = b.enabled.filter((n) => (n === "btc" || n === "ltc") && !getXpubText(db, n));
       if (noXpub.length) throw new ApiError(400, "xpub_required", `Add the wallet's public key (xpub) first: ${noXpub.join(", ")}`);
       saveRules(db, { enabledNetworks: b.enabled });
@@ -244,8 +312,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
 
   /** Can take payments right now: set up (USDT: collection address; BTC/LTC: xpub) and readable in this mode. */
   function networkReady(n: NetworkId): boolean {
-    if (n === "btc" || n === "ltc") return !!getXpubText(db, n) && !!utxoChain(n, isTestnet(db));
-    return !!getCollectAddress(db, n);
+    return networkAvailable(db, n) && (n === "btc" || n === "ltc" || !!getCollectAddress(db, n));
   }
 
   // ---- wallet ---------------------------------------------------------------------
@@ -262,6 +329,14 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       )
       .all() as { network: NetworkId; amount: string }[]).map((s) => ({ ...s, amount: fromUnits(BigInt(s.amount), NETWORKS[s.network].decimals) })),
   }));
+
+  app.get("/wallet/gas", async () => ({ data: await gasBalances(db, ctx.keyring, now()) }));
+
+  /** "Check again" on a collection under review. */
+  app.post("/wallet/sweeps/:id/recheck", async (req) => {
+    if (!recheckSweep(db, (req.params as { id: string }).id, now())) throw new ApiError(404, "not_found", "No such collection under review");
+    return { ok: true };
+  });
 
   // BTC/LTC: the merchant's public key; returns the first addresses to compare with the wallet.
   app.put("/wallet/xpub", async (req) => {
@@ -503,12 +578,6 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     if (!resendEvent(db, (req.params as { id: string }).id, now())) throw new ApiError(404, "not_found", "Event not found");
     return { ok: true };
   });
-}
-
-/** Networks this build can actually serve (BTC and LTC come later). */
-/** Released network with a data source for the current mode (LTC has none on testnet yet). */
-function familyOk(n: NetworkId): boolean {
-  return (TOKEN_NETWORKS as NetworkId[]).includes(n) || n === "btc" || n === "ltc";
 }
 
 function pickPositions(total: number, count: number): number[] {

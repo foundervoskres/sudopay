@@ -16,9 +16,12 @@ import {
 } from "../invoices/service.js";
 import { ApiError } from "./errors.js";
 import type { AppContext } from "./app.js";
+import { networkAvailable } from "../chain/available.js";
+import { CustomerId, LinkBody, Url } from "./schemas.js";
+import { createLink, linkToApi, listLinks } from "../invoices/links.js";
+import { depositAddress, depositAddressToApi } from "../invoices/deposits.js";
 
 const NetworkEnum = z.enum(NETWORK_IDS as [NetworkId, ...NetworkId[]]);
-const Url = z.url({ protocol: /^https?$/ }).max(2048);
 
 const CreateInvoice = z
   .object({
@@ -105,10 +108,29 @@ export async function registerApiV1(api: FastifyInstance, ctx: AppContext): Prom
     return invoiceToApi(db, id, ctx.publicUrl);
   });
 
+  // ---- payment links ---------------------------------------------------------
+
+  api.post("/links", async (req, reply) =>
+    idempotent(db, req, reply, now(), () => ({
+      status: 201,
+      body: linkToApi(db, wrap(() => createLink(db, LinkBody.parse(req.body), now())), ctx.publicUrl),
+    })),
+  );
+  api.get("/links", async () => ({ data: listLinks(db).map((l) => linkToApi(db, l, ctx.publicUrl)) }));
+
+  // ---- deposits --------------------------------------------------------------
+
+  /** A customer's permanent address; calling again returns the same one. */
+  api.post("/deposits", async (req) => {
+    const b = z.object({ customer_id: CustomerId, network: NetworkEnum }).strict().parse(req.body);
+    const d = wrap(() => depositAddress(db, ctx.keyring, b.customer_id, b.network, now()));
+    return depositAddressToApi(db, d, ctx.publicUrl);
+  });
+
   api.get("/networks", async () => {
     const rules = getRules(db);
     return {
-      data: rules.enabledNetworks.map((id) => ({
+      data: rules.enabledNetworks.filter((id) => networkAvailable(db, id)).map((id) => ({
         id,
         title: NETWORKS[id].title,
         asset: NETWORKS[id].asset,

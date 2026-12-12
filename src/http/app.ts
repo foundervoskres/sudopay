@@ -56,7 +56,8 @@ export interface AppContext {
 /** In the demo only these admin changes are allowed; everything else that writes is refused. */
 const DEMO_ALLOWED = [
   /^POST \/api\/admin\/invoices$/,
-  /^POST \/api\/admin\/invoices\/[^/]+\/(accept|refund)$/,
+  /^POST \/api\/admin\/invoices\/[^/]+\/(accept|refund|cancel)$/,
+  /^POST \/api\/admin\/payments\/[^/]+\/(credit|handled)$/,
   /^POST \/api\/admin\/webhooks\/[^/]+\/resend$/,
   /^DELETE \/api\/admin\/attention\/chain-gaps\/[^/]+$/,
 ];
@@ -98,8 +99,8 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
         .header("content-security-policy", csp)
         .header("referrer-policy", "no-referrer")
         .sendFile("index.html", { cacheControl: false });
-    // One page app: the checkout, the owner's login, the setup wizard and the admin.
-    for (const route of ["/pay/:id", "/", "/login", "/setup", "/admin", "/admin/*"]) app.get(route, page);
+    // One page app: the checkout, payment links, top-up pages, the owner's login, the setup wizard and the admin.
+    for (const route of ["/pay/:id", "/l/:slug", "/d/:id", "/", "/login", "/setup", "/admin", "/admin/*"]) app.get(route, page);
   }
 
   // ---- first-run setup ------------------------------------------------------

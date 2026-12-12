@@ -6,6 +6,7 @@ import { enqueueEvent } from "../webhooks/outbox.js";
 import { notify, say } from "../notify/telegram.js";
 import { EVENT_STATUSES, evaluate, type InvoiceStatus, type PaymentFact } from "./lifecycle.js";
 import { getRules } from "./rules.js";
+import { networkAvailable } from "../chain/available.js";
 
 export interface InvoiceRow {
   id: string;
@@ -25,6 +26,8 @@ export interface InvoiceRow {
   received_cents: number;
   refund_tx: string | null;
   accepted_manually: number;
+  /** The payment link it was made from. */
+  link_id: string | null;
   updated_at: number;
 }
 
@@ -61,6 +64,7 @@ export interface CreateInvoiceInput {
   expiresInSec?: number;
   successUrl?: string;
   cancelUrl?: string;
+  linkId?: string;
 }
 
 export class InvoiceError extends Error {
@@ -74,9 +78,13 @@ export class InvoiceError extends Error {
 
 export function createInvoice(db: DB, input: CreateInvoiceInput, now = Date.now()): InvoiceRow {
   const rules = getRules(db);
-  const networks = input.networks?.length ? [...new Set(input.networks)] : rules.enabledNetworks;
+  const networks = input.networks?.length ? [...new Set(input.networks)] : rules.enabledNetworks.filter((n) => networkAvailable(db, n));
   const disabled = networks.filter((n) => !rules.enabledNetworks.includes(n));
   if (disabled.length) throw new InvoiceError("network_disabled", `Networks not enabled: ${disabled.join(", ")}`);
+  const off = networks.filter((n) => !networkAvailable(db, n));
+  if (off.length || !networks.length) {
+    throw new InvoiceError("network_unavailable", `No network can take payments now${off.length ? `: ${off.join(", ")}` : ""}`);
+  }
   // Only networks whose minimum the amount reaches are offered.
   const usable = networks.filter((n) => input.amountCents >= rules.minAmountCents[n]);
   if (!usable.length) {
@@ -103,13 +111,14 @@ export function createInvoice(db: DB, input: CreateInvoiceInput, now = Date.now(
     received_cents: 0,
     refund_tx: null,
     accepted_manually: 0,
+    link_id: input.linkId ?? null,
     updated_at: now,
   };
   db.prepare(
     `INSERT INTO invoices (id, status, amount_cents, order_id, description, metadata, networks, success_url,
-       cancel_url, created_at, expires_at, late_until, paid_at, late, received_cents, updated_at)
+       cancel_url, created_at, expires_at, late_until, paid_at, late, received_cents, link_id, updated_at)
      VALUES (@id, @status, @amount_cents, @order_id, @description, @metadata, @networks, @success_url,
-       @cancel_url, @created_at, @expires_at, @late_until, @paid_at, @late, @received_cents, @updated_at)`,
+       @cancel_url, @created_at, @expires_at, @late_until, @paid_at, @late, @received_cents, @link_id, @updated_at)`,
   ).run(row);
   return row;
 }
@@ -307,6 +316,7 @@ export function invoiceToApi(db: DB, id: string, checkoutBase?: string) {
     overpaid_amount: formatCents(overpaidCents),
     late: inv.late === 1,
     order_id: inv.order_id,
+    link_id: inv.link_id,
     description: inv.description,
     metadata: inv.metadata ? (JSON.parse(inv.metadata) as Record<string, unknown>) : null,
     networks: JSON.parse(inv.networks) as NetworkId[],

@@ -8,6 +8,8 @@ import { getSetting, setSetting } from "../db/settings.js";
 import { notify, say } from "../notify/telegram.js";
 import { initialAml } from "../aml/didit.js";
 import { getAddress } from "viem";
+import { ownedAddresses, ownerOf } from "./owned.js";
+import { openCheckouts } from "./open-checkouts.js";
 
 /**
  * Watches USDT transfers to our addresses on one network (TRON or BSC) via eth_getLogs.
@@ -20,8 +22,6 @@ import { getAddress } from "viem";
  */
 
 export const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-/** Addresses stay watched this long after their invoice's late window ends ("payment without invoice"). */
-const WATCH_AFTER_LATE_MS = 30 * 24 * 3_600_000;
 
 interface Log {
   address: string;
@@ -146,7 +146,7 @@ export class TokenWatcher {
 
     // Unfinalized tail: only worth it while someone may be paying right now.
     let detected = 0;
-    if (watched.size && this.hasOpenInvoices(now)) {
+    if (watched.size && this.someonePaying(now)) {
       const latest = Number(await this.rpc<string>("eth_blockNumber", []));
       if (latest > finalized) {
         const from = Math.max(finalized + 1, latest - this.chain.logRange + 1);
@@ -306,19 +306,12 @@ export class TokenWatcher {
 
   /** 0x-hex (lowercase) -> address as we store it. */
   watchedAddresses(now: number): Map<string, string> {
-    const rows = this.db
-      .prepare(
-        `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
-         WHERE a.network = ? AND i.late_until > ?`,
-      )
-      .all(this.chain.network, now - WATCH_AFTER_LATE_MS) as { address: string }[];
-    const map = new Map<string, string>();
-    for (const { address } of rows) map.set(this.toHex(address), address);
-    return map;
+    return new Map(ownedAddresses(this.db, this.chain.network, now).map((a) => [this.toHex(a), a]));
   }
 
-  private hasOpenInvoices(now: number): boolean {
-    return this.openInvoiceIds(now).size > 0;
+  /** An unpaid invoice, or a customer looking at their top-up page. */
+  private someonePaying(now: number): boolean {
+    return this.openInvoiceIds(now).size > 0 || openCheckouts(now).some((id) => id.startsWith("dep_"));
   }
 
   private openInvoiceIds(now: number): Set<string> {
@@ -334,21 +327,20 @@ export class TokenWatcher {
   /** Inserts or upgrades a payment. Returns the invoice it belongs to, if any. */
   private upsertPayment(t: Transfer, status: "detected" | "confirmed", now: number): string | null {
     const id = `${this.chain.network}:${t.txHash}:${t.logIndex}`;
-    const owner = this.db
-      .prepare("SELECT invoice_id FROM invoice_addresses WHERE network = ? AND address = ?")
-      .get(this.chain.network, t.to) as { invoice_id: string } | undefined;
+    const owner = ownerOf(this.db, this.chain.network, t.to);
     const usdCents = unitsToCents(t.amount, "1", this.chain.decimals);
     const existing = this.db.prepare("SELECT status FROM payments WHERE id = ?").get(id) as { status: string } | undefined;
     if (!existing) {
       this.db
         .prepare(
-          `INSERT INTO payments (id, invoice_id, network, address, from_address, tx_hash, output_index, amount, usd_cents,
+          `INSERT INTO payments (id, invoice_id, deposit_id, network, address, from_address, tx_hash, output_index, amount, usd_cents,
              status, seen_at, block_height, confirmations, confirmed_at, created_at, aml)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
           owner?.invoice_id ?? null,
+          owner?.deposit_id ?? null,
           this.chain.network,
           t.to,
           t.from,

@@ -4,10 +4,11 @@ import { unitsToCents } from "../money/decimal.js";
 import { getRate } from "../rates/rates.js";
 import { getRules } from "../invoices/rules.js";
 import { recomputeInvoice } from "../invoices/service.js";
-import { initialAml } from "../aml/didit.js";
+import { getAml, initialAml } from "../aml/didit.js";
 import { isTestnet } from "./chains.js";
 import { observedUntilFor } from "./watcher.js";
 import { openCheckouts } from "./open-checkouts.js";
+import { ownedAddresses, ownerOf } from "./owned.js";
 import { parseBlock } from "./utxo-block.js";
 import { EsploraPool, utxoChain, type UtxoChain } from "./utxo-sources.js";
 import { addressScript, type Coin } from "./xpub.js";
@@ -23,7 +24,6 @@ import { addressScript, type Coin } from "./xpub.js";
  *   back and re-read.
  */
 
-const WATCH_AFTER_LATE_MS = 30 * 24 * 3_600_000;
 const MAX_BLOCKS_PER_TICK = 20;
 const REORG_STEP_BACK = 6;
 /** A mempool payment not mined and gone from the network for this long is treated as dropped. */
@@ -35,6 +35,7 @@ export const DEFAULT_CONFIRMATIONS: Record<Coin, number> = { btc: 2, ltc: 6 };
 interface EsploraTx {
   txid: string;
   status: { confirmed: boolean; block_height?: number };
+  vin?: { prevout?: { scriptpubkey_address?: string } | null }[];
   vout: { scriptpubkey: string; value: number }[];
 }
 
@@ -120,6 +121,11 @@ export class UtxoWatcher {
       }
       if (confs < need) continue;
       if (!(await this.recheck(p))) continue;
+      // AML screens the sender; a BTC/LTC output doesn't name one, so take the first input's address.
+      if (getAml(this.db)) {
+        const tx = await this.pool.json<EsploraTx>(`/tx/${p.tx_hash}`);
+        this.db.prepare("UPDATE payments SET from_address = ? WHERE id = ?").run(tx.vin?.[0]?.prevout?.scriptpubkey_address ?? null, p.id);
+      }
       this.db.prepare("UPDATE payments SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(chainTime, p.id);
       this.log(`${this.coin}: confirmed ${p.amount} sat (tx ${p.tx_hash}:${p.output_index}, ${confs} conf.)`);
       if (p.invoice_id) touched.add(p.invoice_id);
@@ -147,12 +153,14 @@ export class UtxoWatcher {
   private async mempool(now: number, touched: Set<string>): Promise<void> {
     const open = openCheckouts(now);
     if (open.length) {
+      const marks = open.map(() => "?").join(",");
       const rows = this.db
         .prepare(
           `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
-           WHERE a.network = ? AND a.invoice_id IN (${open.map(() => "?").join(",")}) AND i.status IN ('pending', 'detected', 'expired')`,
+           WHERE a.network = ? AND a.invoice_id IN (${marks}) AND i.status IN ('pending', 'detected', 'expired')
+           UNION ALL SELECT address FROM deposit_addresses WHERE network = ? AND id IN (${marks})`,
         )
-        .all(this.coin, ...open) as { address: string }[];
+        .all(this.coin, ...open, this.coin, ...open) as { address: string }[];
       for (const { address } of rows) {
         const script = addressScript(this.coin, this.chain.testnet, address);
         const txs = await this.pool.json<EsploraTx[]>(`/address/${address}/txs/mempool`);
@@ -203,25 +211,23 @@ export class UtxoWatcher {
 
   private upsert(t: { txid: string; vout: number; address: string; value: bigint; height: number | null; time: number }, now: number): string | null {
     const id = `${this.coin}:${t.txid}:${t.vout}`;
-    const addr = this.db
-      .prepare(
-        `SELECT a.invoice_id, a.rate, i.expires_at FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
-         WHERE a.network = ? AND a.address = ?`,
-      )
-      .get(this.coin, t.address) as { invoice_id: string; rate: string; expires_at: number } | undefined;
+    const addr = ownerOf(this.db, this.coin, t.address);
     const existing = this.db.prepare("SELECT status, block_height, seen_at FROM payments WHERE id = ?").get(id) as
       | { status: string; block_height: number | null; seen_at: number }
       | undefined;
     if (!existing) {
-      // In time: the rate fixed when the customer picked the network. Late: today's rate.
-      const rate = addr && t.time <= addr.expires_at ? addr.rate : (getRate(this.db, this.coin === "btc" ? "BTC" : "LTC", Infinity, now) ?? addr?.rate ?? "0");
+      // In time: the rate fixed when the customer picked the network. Late, or a deposit: today's rate.
+      const inTime = addr?.rate && t.time <= addr.expires_at!;
+      const rate = inTime ? addr.rate : (getRate(this.db, this.coin === "btc" ? "BTC" : "LTC", Infinity, now) ?? addr?.rate);
+      // Never value money at zero: stop here, the block is read again once a rate is in.
+      if (!rate) throw new Error(`${this.coin}: no exchange rate yet`);
       this.db
         .prepare(
-          `INSERT INTO payments (id, invoice_id, network, address, from_address, tx_hash, output_index, amount, usd_cents,
+          `INSERT INTO payments (id, invoice_id, deposit_id, network, address, from_address, tx_hash, output_index, amount, usd_cents,
              status, seen_at, block_height, confirmations, confirmed_at, created_at, aml)
-           VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, 'detected', ?, ?, 0, NULL, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'detected', ?, ?, 0, NULL, ?, ?)`,
         )
-        .run(id, addr?.invoice_id ?? null, this.coin, t.address, t.txid, t.vout, t.value.toString(), unitsToCents(t.value, rate, 8), t.time, t.height, now, initialAml(this.db));
+        .run(id, addr?.invoice_id ?? null, addr?.deposit_id ?? null, this.coin, t.address, t.txid, t.vout, t.value.toString(), unitsToCents(t.value, rate, 8), t.time, t.height, now, initialAml(this.db));
       this.log(`${this.coin}: seen ${t.value} sat to ${t.address} (tx ${t.txid}${t.height ? `, block ${t.height}` : ", mempool"})`);
       return addr?.invoice_id ?? null;
     }
@@ -269,14 +275,8 @@ export class UtxoWatcher {
   }
 
   private watchedScripts(now: number): Map<string, string> {
-    const rows = this.db
-      .prepare(
-        `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
-         WHERE a.network = ? AND i.late_until > ?`,
-      )
-      .all(this.coin, now - WATCH_AFTER_LATE_MS) as { address: string }[];
     const map = new Map<string, string>();
-    for (const { address } of rows) {
+    for (const address of ownedAddresses(this.db, this.coin, now)) {
       try {
         map.set(addressScript(this.coin, this.chain.testnet, address), address);
       } catch {

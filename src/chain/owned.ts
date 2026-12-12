@@ -1,0 +1,36 @@
+import type { DB } from "../db/index.js";
+import type { NetworkId } from "../money/networks.js";
+
+/** Addresses the watchers look at, and whose each one is: an invoice's or a customer's permanent one. */
+
+/** Invoice addresses stay watched this long after the late window ends ("payment without invoice"). */
+const WATCH_AFTER_LATE_MS = 30 * 24 * 3_600_000;
+
+export function ownedAddresses(db: DB, network: NetworkId, now: number): string[] {
+  return db
+    .prepare(
+      `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
+       WHERE a.network = ? AND i.late_until > ?
+       UNION ALL SELECT address FROM deposit_addresses WHERE network = ?`,
+    )
+    .pluck()
+    .all(network, now - WATCH_AFTER_LATE_MS, network) as string[];
+}
+
+export interface AddressOwner {
+  invoice_id: string | null;
+  deposit_id: string | null;
+  /** Invoices: the rate fixed for the timer, and when the timer ends. */
+  rate: string | null;
+  expires_at: number | null;
+}
+
+export function ownerOf(db: DB, network: NetworkId, address: string): AddressOwner | undefined {
+  return db
+    .prepare(
+      `SELECT a.invoice_id, NULL AS deposit_id, a.rate, i.expires_at FROM invoice_addresses a
+       JOIN invoices i ON i.id = a.invoice_id WHERE a.network = ? AND a.address = ?
+       UNION ALL SELECT NULL, id, NULL, NULL FROM deposit_addresses WHERE network = ? AND address = ?`,
+    )
+    .get(network, address, network, address) as AddressOwner | undefined;
+}

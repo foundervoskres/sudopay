@@ -10,9 +10,11 @@ import { notify, say } from "../notify/telegram.js";
  * key, ~$0.15 per check) before the payment counts. Off by default.
  *
  * payments.aml: 'off' (AML disabled when it arrived) | NULL (waiting for a check) |
- *               'clear' | 'hit' (risk above threshold or sanctions) | 'error' (Didit kept failing)
+ *               'clear' | 'hit' (risk above threshold or sanctions) | 'error' (Didit kept failing) |
+ *               'accepted' (a held deposit the merchant credited by hand)
  * A payment waiting for a check counts as "seen, not yet confirmed". 'hit' and 'error' put the
- * invoice on `review` and its address is not collected until the merchant decides.
+ * invoice on `review` (a deposit is not credited) and the address is not collected until the
+ * merchant decides. BTC/LTC: the sender is known once the payment has its confirmations.
  */
 
 export interface AmlSettings {
@@ -58,13 +60,15 @@ export async function amlTick(db: DB, opts: { fetchImpl?: typeof fetch; now?: nu
   const now = opts.now ?? Date.now();
   const waiting = db
     .prepare(
-      "SELECT id, invoice_id, network, from_address, created_at FROM payments WHERE aml IS NULL AND status != 'dropped' AND from_address IS NOT NULL",
+      `SELECT id, invoice_id, network, from_address, created_at FROM payments
+       WHERE aml IS NULL AND status != 'dropped' AND (from_address IS NOT NULL OR status = 'confirmed')`,
     )
-    .all() as { id: string; invoice_id: string | null; network: NetworkId; from_address: string; created_at: number }[];
+    .all() as { id: string; invoice_id: string | null; network: NetworkId; from_address: string | null; created_at: number }[];
 
   for (const p of waiting) {
     let verdict: "clear" | "hit" | "error" | null = null;
     try {
+      if (!p.from_address) throw new Error(`${p.id}: sender unknown`);
       const s = await screen(db, aml, p.network, p.from_address, now, opts.fetchImpl ?? fetch);
       verdict = s.sanctions_hit || s.risk_score >= aml.threshold ? "hit" : "clear";
     } catch (err) {
@@ -75,8 +79,8 @@ export async function amlTick(db: DB, opts: { fetchImpl?: typeof fetch; now?: nu
     db.prepare("UPDATE payments SET aml = ? WHERE id = ?").run(verdict, p.id);
     if (verdict !== "clear") {
       notify(db, "attention", say(db, {
-        en: `Payment from ${p.from_address} is held: ${verdict === "hit" ? "high AML risk" : "AML check failed"}. Decide in the admin.`,
-        ru: `Платёж от ${p.from_address} задержан: ${verdict === "hit" ? "высокий AML-риск" : "AML-проверка не прошла"}. Решите в админке.`,
+        en: `Payment from ${p.from_address ?? "an unknown sender"} is held: ${verdict === "hit" ? "high AML risk" : "AML check failed"}. Decide in the admin.`,
+        ru: `Платёж от ${p.from_address ?? "неизвестного отправителя"} задержан: ${verdict === "hit" ? "высокий AML-риск" : "AML-проверка не прошла"}. Решите в админке.`,
       }));
     }
     if (p.invoice_id) recomputeInvoice(db, p.invoice_id, observedUntilFor(db, p.invoice_id, now), now);
