@@ -280,7 +280,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 8px 18px;
+  padding: 0 8px 14px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
   min-width: 0;
 }
 .a-brand-logo {
@@ -320,7 +322,9 @@
 }
 /* money above, the server below */
 .a-nav-gap {
-  height: 14px;
+  height: 1px;
+  margin: 8px 0;
+  background: var(--line);
 }
 .a-nav-item {
   height: 34px;
@@ -370,6 +374,7 @@
 .a-side-foot {
   margin-top: auto;
   padding: 14px 0 0;
+  border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1977,17 +1982,7 @@
   grid-template-columns: minmax(120px, 1fr) 170px 116px 88px;
 }
 .a-sweep-table .a-tr {
-  grid-template-columns: 96px minmax(100px, 1fr) minmax(80px, 1fr) 100px minmax(116px, 1fr) minmax(124px, 1fr) 132px;
-  gap: 20px;
-  font-size: 13px;
-}
-.a-cost-table .a-tr {
-  grid-template-columns: 96px minmax(250px, 1.4fr) minmax(150px, 1fr) minmax(150px, 1fr);
-  gap: 20px;
-  font-size: 13px;
-}
-.a-cost-table .a-tr > span:not(:first-child) {
-  gap: 8px;
+  grid-template-columns: 20px 110px minmax(120px, 1fr) 110px 130px 140px;
 }
 .a-hook-table .a-tr {
   grid-template-columns: 116px minmax(150px, 1.2fr) minmax(96px, 1fr) 110px 120px 150px;
@@ -2399,7 +2394,7 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
 }
 .a-mode button.is-on i {
-  background: var(--grn);
+  background: var(--ink);
 }
 .a-mode button.is-on.is-test {
   background: var(--ambBg);
@@ -2413,33 +2408,39 @@
   cursor: default;
 }
 
-/* ---- Wallet: a card per coin. Is it on, where the money goes, is there gas ---------------- */
+/* ---- Wallet: TRON large, the other coins next to it. Gray logos: color is only for buttons and for what needs attention ---- */
 
 .a-wcoins {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 16px;
 }
 .a-wcoin {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 20px 22px 14px;
-  border-radius: 14px;
-  background: var(--surf);
-  box-shadow: var(--shadow);
+  gap: 0;
+  padding: 18px 22px;
 }
-.a-wcoin.is-off {
-  background: var(--side);
+.a-wcoin.is-main {
+  grid-row: span 3;
+  padding: 22px 26px;
 }
-.a-wcoin.is-off .net-icon {
-  filter: grayscale(1);
+.a-wcoins .net-icon circle,
+.a-sweep-table .net-icon circle {
+  fill: var(--hov);
+}
+.a-wcoins .net-icon path,
+.a-sweep-table .net-icon path {
+  fill: var(--ink);
+}
+.a-wcoin.is-off :is(.net-icon, .a-coin-title) {
+  opacity: 0.55;
 }
 .a-wcoin-head {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding-bottom: 16px;
+  gap: 12px;
+}
+.a-wcoin-head .a-switch {
+  margin-left: auto;
 }
 .a-wcoin-name {
   flex: 1;
@@ -2456,49 +2457,55 @@
   color: var(--sec);
   font-weight: 400;
 }
-.a-wcoin-state {
-  font-size: 13px;
-  color: var(--sec);
-}
-.a-wcoin-state.tone-green {
-  color: var(--grnT);
-}
-.a-wcoin-state.tone-amber {
-  color: var(--ambT);
-}
-.a-wcoin-state .a-dotted {
-  gap: 6px;
-}
-.a-wcoin-state .a-dot {
-  width: 7px;
-  height: 7px;
-}
-.a-wcoin-head .a-switch {
-  width: 46px;
-  height: 28px;
-  border-radius: 14px;
-  padding: 3px;
-}
-.a-wcoin-head .a-switch-thumb {
-  width: 22px;
-  height: 22px;
-}
-.a-wcoin-head .a-switch[data-checked] .a-switch-thumb {
-  transform: translateX(18px);
-}
 .a-wcoin-why {
-  padding: 16px 0 8px;
-  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 14px;
   color: var(--sec);
   line-height: 1.5;
+}
+.a-wfig {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 14px 0;
+}
+.a-wfig > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.a-wfig-n {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.is-main .a-wfig {
+  padding: 26px 0;
+}
+.is-main .a-wfig-n {
+  font-size: 34px;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
 }
 .a-wrow {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 53px;
+  min-height: 42px;
   padding: 8px 0;
   border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.a-wrow:last-child {
+  padding-bottom: 0;
+}
+.is-main .a-wrow {
+  min-height: 56px;
 }
 .a-wrow-k {
   flex: none;
@@ -2509,72 +2516,57 @@
 .a-wrow-v {
   flex: 1;
   min-width: 0;
-}
-.a-wshort {
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 13px;
-  cursor: pointer;
-}
-.a-wshort:hover {
-  color: var(--acc);
-}
-.a-wdest {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
   overflow-wrap: anywhere;
 }
-.a-wcoin-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+.a-wrow-v small {
+  display: block;
   font-size: 12px;
   color: var(--sec);
 }
-.a-wcame {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 10px;
+.a-wrow .a-mono {
+  font-size: 13px;
 }
-.a-more {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  padding: 2px 0;
-  border: 0;
-  background: none;
+.a-wcoin:not(.is-main) .a-mono {
+  white-space: nowrap;
+}
+.a-wcoin:not(.is-main) .a-wrow-k {
+  width: 84px;
+}
+.a-wcosts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.a-wcosts h3 {
+  margin: 0 0 2px;
+  font-weight: 400;
+}
+.a-wcosts .a-hint {
+  margin-top: 4px;
+}
+.a-wcost {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
   font-size: 13px;
   color: var(--sec);
-  cursor: pointer;
 }
-.a-more:hover {
-  color: var(--ink);
+.a-wcost > :last-child {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
-.a-more svg {
-  width: 14px;
-  height: 14px;
-  transform: rotate(90deg);
-}
-.a-more[aria-expanded="true"] svg {
-  transform: rotate(-90deg);
-}
-.a-wmore {
-  margin-top: 12px;
-}
-.a-wlasts {
-  display: block;
-  margin-top: 1px;
+.a-wcost small {
+  margin-left: 6px;
   font-size: 12px;
   color: var(--sec);
 }
-/* the log of transfers under the cards, on lines like every table */
+.a-wcost.is-now {
+  color: var(--ink);
+}
+/* the transfers under the cards, on lines like every table */
 .a-wlog {
   margin-top: 16px;
   scroll-margin-top: 20px;
@@ -2903,6 +2895,9 @@
   :root {
     --a-side: 212px;
   }
+  .a-side-foot .a-seg button {
+    min-width: 30px;
+  }
   .a-page {
     padding: 28px 28px 40px;
   }
@@ -2927,29 +2922,25 @@
     grid-template-columns: 84px minmax(134px, 1.2fr) minmax(104px, 1fr) 80px 118px 130px;
     gap: 10px;
   }
-  .a-sweep-table .a-tr {
-    grid-template-columns: 78px minmax(68px, 1fr) 64px 86px 102px 120px 128px;
-    gap: 8px;
-  }
-  .a-cost-table .a-tr {
-    grid-template-columns: 72px minmax(0, 1fr) 164px 100px;
-    gap: 12px;
-  }
-  .a-cost-table .a-tr > span {
-    white-space: normal;
-  }
   .a-inv-table .a-tr {
     grid-template-columns: 88px 72px minmax(80px, 1fr) 136px 170px 80px;
   }
   .a-wrow-k {
     width: 96px;
   }
+  .a-wcoin:not(.is-main) .a-wrow-k {
+    width: auto;
+  }
 }
 
 @media (max-width: 980px) {
   .a-money-cards,
-  .a-grid-invoice {
+  .a-grid-invoice,
+  .a-wcoins {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .a-wcoin.is-main {
+    grid-row: auto;
   }
 }
 @media (min-width: 861px) and (max-width: 980px) {
@@ -2963,11 +2954,7 @@
     display: none;
   }
   .a-sweep-table .a-tr {
-    grid-template-columns: 78px minmax(66px, 1fr) 64px 86px 120px 128px;
-    gap: 8px;
-  }
-  .a-sweep-table .a-tr > :nth-child(5) {
-    display: none;
+    grid-template-columns: 20px 90px minmax(110px, 1fr) 80px 110px 130px;
   }
   .a-inv-table .c-desc {
     display: none;
@@ -3052,8 +3039,7 @@
   .a-grid-2,
   .a-form-grid,
   .a-choice-grid,
-  .a-gas-grid,
-  .a-wcoins {
+  .a-gas-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .a-desk-spacer {
@@ -3072,8 +3058,16 @@
   .a-mode button {
     padding: 0 8px;
   }
-  .a-wcoin {
-    padding: 18px 18px 14px;
+  .a-wcoin,
+  .a-wcoin.is-main {
+    padding: 18px;
+  }
+  .a-wfig,
+  .is-main .a-wfig {
+    padding: 16px 0;
+  }
+  .is-main .a-wfig-n {
+    font-size: 26px;
   }
   .a-wrow-k {
     width: 88px;
@@ -3128,28 +3122,15 @@
     justify-content: flex-end;
   }
   .a-sweep-table .a-tr {
-    grid-template-columns: auto minmax(0, 1fr) auto !important;
-    grid-template-areas: "net from amount" "time time status" "transfer transfer gas";
+    grid-template-columns: 20px minmax(0, 1fr) auto !important;
+    grid-template-areas: "net tx amount" "net time status";
   }
-  .a-sweep-table .a-tr > :nth-child(1) { grid-area: time; font-size: 12px; }
-  .a-sweep-table .a-tr > :nth-child(2) { grid-area: from; }
-  .a-sweep-table .a-tr > :nth-child(3) { grid-area: net; }
-  .a-sweep-table .a-tr > :nth-child(4) { grid-area: amount; }
-  .a-sweep-table .a-tr > :nth-child(5) { grid-area: gas; font-size: 12px; }
-  .a-sweep-table .a-tr > :nth-child(6) { grid-area: transfer; font-size: 12px; }
-  .a-sweep-table .a-tr > :nth-child(7) { grid-area: status; }
-  .a-cost-table .a-tr {
-    grid-template-columns: minmax(0, 1fr) auto !important;
-    grid-template-areas: "net spent" "when when" "need need";
-    gap: 6px 12px;
-  }
-  .a-cost-table .a-tr > :nth-child(1) { grid-area: net; }
-  .a-cost-table .a-tr > :nth-child(2) { grid-area: when; }
-  .a-cost-table .a-tr > :nth-child(3) { grid-area: spent; }
-  .a-cost-table .a-tr > :nth-child(4) { grid-area: need; font-size: 12px; }
-  .a-cost-table .a-tr > [data-label]::before {
-    content: attr(data-label);
-  }
+  .a-sweep-table .a-tr > :nth-child(1) { grid-area: net; }
+  .a-sweep-table .a-tr > :nth-child(2) { grid-area: time; font-size: 12px; }
+  .a-sweep-table .a-tr > :nth-child(3) { grid-area: tx; }
+  .a-sweep-table .a-tr > :nth-child(4) { display: none; }
+  .a-sweep-table .a-tr > :nth-child(5) { grid-area: amount; }
+  .a-sweep-table .a-tr > :nth-child(6) { grid-area: status; font-size: 12px; }
   .a-link-table .a-tr {
     grid-template-areas: "title switch" "link link" "amount paid";
   }

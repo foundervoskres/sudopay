@@ -104,8 +104,8 @@ export const TESTNET_ITEMS: TestnetItem[] = [
     coin: "CatFee Nile",
     network: "usdt_trc20",
     what: {
-      ru: "проверить аренду энергии TRON: ключ и секрет — в Кошелёк → USDT TRON → Ещё → Энергия",
-      en: "test TRON energy rental: key and secret go to Wallet → USDT TRON → More → Energy",
+      ru: "проверить аренду энергии TRON: ключ и секрет — в Кошелёк → USDT TRON → Энергия",
+      en: "test TRON energy rental: key and secret go to Wallet → USDT TRON → Energy",
     },
     links: [
       { label: { ru: "Кабинет CatFee Nile", en: "CatFee Nile dashboard" }, href: "http://v2.tron-nile.catfee.io" },

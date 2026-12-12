@@ -1,22 +1,21 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, ApiError, type GasBalance, type NetworkId, type Networks, type RulesResponse, type Wallet } from "../api";
-import { assetOf, coin, gasAmount, NETWORK_ORDER, shortAddr, TOKEN_NETS } from "../fmt";
-import { IcChevron } from "../icons";
+import { api, ApiError, type GasBalance, type NetworkId, type Networks, type RulesResponse, type TransferCost, type Wallet } from "../api";
+import { coin, gasAmount, NETWORK_ORDER, shortAddr, TOKEN_NETS } from "../fmt";
 import { ModeSwitch } from "../NetworkMode";
-import { Link, navigate, type Loc } from "../router";
+import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
-import { TestnetCoins } from "../TestnetCoins";
-import { Addr, Async, CopyButton, Dot, FormError, Spinner, Switch, useAction, useLoad, useT, type Tone } from "../ui";
+import { TestnetCoinsModal } from "../TestnetCoins";
+import { Async, FormError, Spinner, Switch, useAction, useLoad, useT } from "../ui";
 import { NetIcon } from "../../NetIcon";
-import { ChangeAddressModal, CONFIRM_LEVELS, EnergyModal, gasCoin, GasModal, LevelModal, ModeModal, SweepJournal, TransferCosts, XpubModal } from "./WalletParts";
+import { ChangeAddressModal, CONFIRM_LEVELS, EnergyModal, gasCoin, GasModal, LevelModal, ModeModal, SweepJournal, XpubModal } from "./WalletParts";
 
 /** What each coin's card needs from the server. Balances come later: they are asked from the blockchain. */
 type Data = { nets: Networks; wallet: Wallet; rules: RulesResponse };
 
-type Opened = { what: "address"; id: NetworkId; turnsOn: boolean } | { what: "gas" | "level"; id: NetworkId } | { what: "mode"; to: "live" | "test" };
+type Opened = { what: "address"; id: NetworkId; turnsOn: boolean } | { what: "gas" | "level"; id: NetworkId } | { what: "energy"; rent: boolean } | { what: "mode"; to: "live" | "test" } | { what: "testnet" };
 
-/** Settings of the coins, one card each: is it on, where its money goes, is there gas. How much came in is the Overview's job. */
+/** Settings of the coins. TRON gets the large card: it is the one to look after. How much came in is the Overview's job. */
 export function WalletPage({ loc }: { loc: Loc }) {
   const t = useT();
   const s = useSession();
@@ -47,7 +46,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
     return save(id, { enabled: NETWORK_ORDER.filter((n) => (n === id ? on : d!.nets.enabled.includes(n))) });
   };
 
-  // "#gas" (Telegram, Overview) opens the gas address that needs attention, "#testnet" and "#log" scroll to their blocks.
+  // "#gas" (Telegram, Overview) opens the gas address that needs attention, "#testnet" opens the free coins, "#log" scrolls to the transfers.
   const gasReady = !!d && !gas.loading;
   useEffect(() => {
     if (loc.hash === "gas" && gasReady) {
@@ -56,7 +55,11 @@ export function WalletPage({ loc }: { loc: Loc }) {
       if (id) setOpened({ what: "gas", id });
       navigate("/admin/wallet", { replace: true });
     }
-    if ((loc.hash === "testnet" || loc.hash === "log") && d) document.getElementById(loc.hash)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (loc.hash === "testnet" && d) {
+      if (d.nets.testnet) setOpened({ what: "testnet" });
+      navigate("/admin/wallet", { replace: true });
+    }
+    if (loc.hash === "log" && d) document.getElementById("log")?.scrollIntoView({ behavior: "smooth", block: "start" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc, gasReady, !!d]);
 
@@ -78,6 +81,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
                   wallet={wallet}
                   rules={rules}
                   gas={gas.data?.data.find((g) => g.network === id)}
+                  costs={gas.data?.costs.filter((c) => c.network === id) ?? []}
                   gasLoading={gas.loading}
                   busy={pending === id}
                   disabled={pending !== null}
@@ -89,19 +93,27 @@ export function WalletPage({ loc }: { loc: Loc }) {
                 />
               ))}
             </div>
-            {!!gas.data?.costs.length && <TransferCosts costs={gas.data.costs} direct={nets.enabled.filter(isKeyCoin)} />}
             <SweepJournal sweeps={wallet.sweeps} reload={reload} />
-            <TestnetCoins nets={nets} />
 
             {opened?.what === "address" &&
               (isKeyCoin(opened.id) ? (
-                <XpubModal coin={opened.id} turnsOn={opened.turnsOn} onClose={() => setOpened(null)} onDone={() => (opened.turnsOn ? void enable(opened.id, true) : reload())} />
+                <XpubModal coin={opened.id} current={wallet.xpubs[opened.id]?.xpub ?? null} turnsOn={opened.turnsOn} onClose={() => setOpened(null)} onDone={() => (opened.turnsOn ? void enable(opened.id, true) : reload())} />
               ) : (
                 <ChangeAddressModal network={opened.id} current={wallet.collect[opened.id] ?? null} turnsOn={opened.turnsOn} onClose={() => setOpened(null)} onDone={() => (opened.turnsOn ? void enable(opened.id, true) : reload())} />
               ))}
             {opened?.what === "gas" && (
               <GasModal network={opened.id} address={opened.id === "usdt_trc20" ? nets.gas.tron : nets.gas.evm} g={gas.data?.data.find((g) => g.network === opened.id)} onClose={() => setOpened(null)} />
             )}
+            {opened?.what === "energy" && (
+              <EnergyModal
+                rent={opened.rent}
+                onClose={() => {
+                  setOpened(null);
+                  void gas.reload();
+                }}
+              />
+            )}
+            {opened?.what === "testnet" && <TestnetCoinsModal nets={nets} onClose={() => setOpened(null)} />}
             {opened?.what === "level" && isKeyCoin(opened.id) && <LevelModal coin={opened.id} rules={rules} onClose={() => setOpened(null)} onDone={reload} />}
             {opened?.what === "mode" && (
               <ModeModal
@@ -135,12 +147,14 @@ export function CoinName({ id }: { id: NetworkId }) {
   );
 }
 
+/** One coin. The cards share only the frame: USDT shows how long the gas lasts, BTC and LTC how many blocks we wait, TRON also its energy. */
 function CoinCard({
   id,
   nets,
   wallet,
   rules,
   gas,
+  costs,
   gasLoading,
   busy,
   disabled,
@@ -152,6 +166,7 @@ function CoinCard({
   wallet: Wallet;
   rules: RulesResponse;
   gas: GasBalance | undefined;
+  costs: TransferCost[];
   gasLoading: boolean;
   busy: boolean;
   disabled: boolean;
@@ -160,146 +175,124 @@ function CoinCard({
 }) {
   const t = useT();
   const w = t.wallet;
-  const [more, setMore] = useState(false);
   const key = isKeyCoin(id);
+  const main = id === "usdt_trc20";
   const here = !!nets.available.find((n) => n.id === id)?.released;
   const on = here && nets.enabled.includes(id);
   const to = destination(wallet, id);
-  const [tone, status]: [Tone, string] = !here ? ["gray", w.notHere] : !on ? ["gray", w.off] : !to ? ["amber", key ? w.noKey : w.noAddress] : gas?.low ? ["amber", w.lowGas] : ["green", w.accepts];
-
-  const head = (
-    <header className="a-wcoin-head">
-      <NetIcon id={id} size={38} />
-      <div className="a-wcoin-name">
-        <CoinName id={id} />
-        <span className={`a-wcoin-state tone-${tone}`}>
-          <Dot tone={tone}>{status}</Dot>
-        </span>
-      </div>
-      {busy && <Spinner />}
-      <Switch label={w.accept(`${NAME[id][0]} ${NAME[id][1]}`)} checked={on} disabled={disabled || !here} onChange={onSwitch} />
-    </header>
-  );
-
-  if (!on) {
-    return (
-      <section className="a-wcoin is-off">
-        {head}
-        <p className="a-wcoin-why">
-          {!here ? w.offNotHere : to ? w.offReady : key ? w.offKey : w.offAddress}
-        </p>
-      </section>
-    );
-  }
-
-  const got = wallet.received.find((r) => r.network === id);
   const spent = wallet.spent.find((x) => x.network === id);
-  const blocks = key ? (rules.rules.confirmations[id] ?? CONFIRM_LEVELS[id].normal[0]) : 0;
+
   return (
-    <section className="a-wcoin">
-      {head}
-      <div className="a-wrows">
-        <Row
-          label={
-            key ? (
-              <>
-                <span className="desk-only">{w.yourKey}</span>
-                <span className="phone-only">{w.yourKeyShort}</span>
-              </>
-            ) : (
-              w.yourAddress
-            )
-          }
-          action={
-            <button type="button" className={`a-btn sm${to ? "" : " primary"}`} onClick={() => open({ what: "address", id, turnsOn: false })}>
-              {to ? w.change : w.set}
-            </button>
-          }
-        >
-          {to ? <Destination value={to} /> : <span className="a-amb">{w.notSet}</span>}
-        </Row>
-        <Row
-          label={w.gas}
-          action={
-            !key && (
-              <button type="button" className={`a-btn sm${gas?.low ? " primary" : ""}`} onClick={() => open({ what: "gas", id })}>
-                {w.topUp}
-              </button>
-            )
-          }
-        >
+    <section className={`a-card a-wcoin${main ? " is-main" : ""}${on ? "" : " is-off"}`}>
+      <header className="a-wcoin-head">
+        <NetIcon id={id} size={28} />
+        <CoinName id={id} />
+        {busy && <Spinner />}
+        <Switch label={w.accept(`${NAME[id][0]} ${NAME[id][1]}`)} checked={on} disabled={disabled || !here} onChange={onSwitch} />
+      </header>
+      {!on ? (
+        <p className="a-wcoin-why">{!here ? w.offNotHere : to ? w.offReady : key ? w.offKey : w.offAddress}</p>
+      ) : (
+        <>
           {key ? (
-            w.gasFree
-          ) : gas ? (
-            gas.balance === null ? (
-              <span className="a-sec">{w.gasUnknown}</span>
-            ) : (
-              <span className={gas.low ? "a-amb" : undefined}>
-                {gasAmount(gas.balance)} {gas.coin}
-                {gas.lasts !== null && <small className="a-wlasts">{gas.lasts ? w.gasLasts(gas.lasts) : w.gasNeed(`${gasAmount(gas.first ?? gas.per)} ${gas.coin}`)}</small>}
-              </span>
-            )
-          ) : gasLoading ? (
-            <Spinner />
+            <Confirmations id={id} rules={rules} onEdit={() => open({ what: "level", id })} />
           ) : (
-            <span className="a-sec">{w.gasUnknown}</span>
+            <Gas gas={gas} loading={gasLoading} waiting={wallet.received.find((r) => r.network === id)?.on_way ?? null} onTopUp={() => open({ what: "gas", id })} />
           )}
-        </Row>
-        <Row
-          label={w.counts}
-          action={
-            key && (
-              <button type="button" className="a-btn sm" onClick={() => open({ what: "level", id })}>
-                {w.edit}
-              </button>
-            )
-          }
-        >
-          {key ? `${t.nets.blocks(blocks)}, ${t.nets.confirmTime(Math.round(blocks * (id === "btc" ? 10 : 2.5)))}` : id === "usdt_trc20" ? w.countsTron : w.countsBsc}
-        </Row>
-      </div>
-      <footer className="a-wcoin-foot">
-        <span className="a-wcame">
-          <span>{got ? `${w.came(`${coin(got.amount)} ${assetOf(id)}`)} · ${w.payments(got.payments)}` : w.cameNone}</span>
-          {got?.on_way && <span className="a-amb">{w.onWay(coin(got.on_way))}</span>}
-        </span>
-        <button type="button" className="a-more" aria-expanded={more} onClick={() => setMore(!more)}>
-          {w.more} <IcChevron />
-        </button>
-      </footer>
-      {more && (
-        <div className="a-wrows a-wmore">
-          {id === "usdt_trc20" && <EnergyRow />}
-          {!key && (
-            <Row label={w.gasMonth}>
-              {spent ? `${gasAmount(spent.gas)} ${gasCoin(id)}${spent.usd ? ` (${spent.usd === "0.00" ? "< $0.01" : `≈ $${spent.usd}`})` : ""}, ${w.transfers(spent.collections)}` : w.gasMonthNone}
-            </Row>
-          )}
-          {!key && (
+          <div className="a-wrows">
             <Row
-              label={w.moveFrom}
+              label={key ? w.yourKeyShort : w.yourAddress}
               action={
-                <Link to="/admin/settings/rules" className="a-btn sm">
-                  {w.edit}
-                </Link>
+                <button type="button" className={to ? "a-link-btn" : "a-btn sm primary"} onClick={() => open({ what: "address", id, turnsOn: false })}>
+                  {to ? w.change : w.set}
+                </button>
               }
             >
-              ${((rules.rules.sweepMinCents[id] ?? rules.rules.minAmountCents[id]) / 100).toFixed(2)}
+              {!to ? (
+                <span className="a-amb">{w.notSet}</span>
+              ) : main ? (
+                <span className="a-mono" title={to}>
+                  <span className="desk-only">{to}</span>
+                  <span className="phone-only">{shortAddr(to)}</span>
+                </span>
+              ) : (
+                <span className="a-mono" title={to}>
+                  {key ? `${to.slice(0, 6)}…${to.slice(-4)}` : shortAddr(to)}
+                </span>
+              )}
             </Row>
-          )}
-          <Row
-            label={w.sources}
-            action={
-              <Link to="/admin/health#sources" className="a-btn sm">
-                {w.open}
-              </Link>
-            }
-          >
-            {w.sourcesShort}
-          </Row>
-        </div>
+            {main && <EnergyRow costs={costs} onEdit={(rent) => open({ what: "energy", rent })} />}
+            {main && (
+              <Row label={w.gasMonth}>
+                {spent ? (
+                  <>
+                    {gasAmount(spent.gas)} {gasCoin(id)}
+                    <small>
+                      {w.transfers(spent.collections)}
+                      {spent.usd && (spent.usd === "0.00" ? ", < $0.01" : `, ≈ $${spent.usd}`)}
+                    </small>
+                  </>
+                ) : (
+                  <span className="a-sec">{w.gasMonthNone}</span>
+                )}
+              </Row>
+            )}
+          </div>
+          {main && costs.length > 0 && <Costs costs={costs} />}
+        </>
       )}
     </section>
+  );
+}
+
+/** The figure of a USDT card: how many transfers the gas is enough for; amber when it is time to top up. */
+function Gas({ gas, loading, waiting, onTopUp }: { gas: GasBalance | undefined; loading: boolean; waiting: string | null; onTopUp: () => void }) {
+  const w = useT().wallet;
+  const balance = gas?.balance ? `${gasAmount(gas.balance)} ${gas.coin}` : null;
+  const empty = gas?.lasts === 0;
+  return (
+    <Figure
+      label={empty ? w.gasShort : w.gasFor}
+      value={balance === null ? (loading ? <Spinner /> : "—") : empty || gas!.lasts === null ? balance : w.about(w.transfers(gas!.lasts))}
+      note={balance === null ? (loading ? "" : w.gasUnknown) : empty ? [w.gasNeed(`${gasAmount(gas!.first ?? gas!.per)} ${gas!.coin}`), waiting && w.gasWaiting(`${coin(waiting)} USDT`)].filter(Boolean).join(" ") : w.gasHas(balance)}
+      warn={!!gas?.low}
+      action={
+        <button type="button" className={`a-btn sm${gas?.low ? " primary" : ""}`} onClick={onTopUp}>
+          {w.topUp}
+        </button>
+      }
+    />
+  );
+}
+
+/** The figure of a BTC or LTC card: there is no gas, only how long a payment waits. */
+function Confirmations({ id, rules, onEdit }: { id: "btc" | "ltc"; rules: RulesResponse; onEdit: () => void }) {
+  const t = useT();
+  const blocks = rules.rules.confirmations[id] ?? CONFIRM_LEVELS[id].normal[0];
+  return (
+    <Figure
+      label={t.wallet.countsAfter}
+      value={t.nets.blocks(blocks)}
+      note={t.wallet.countsNote(t.nets.confirmTime(Math.round(blocks * (id === "btc" ? 10 : 2.5))))}
+      action={
+        <button type="button" className="a-btn sm" onClick={onEdit}>
+          {t.wallet.edit}
+        </button>
+      }
+    />
+  );
+}
+
+function Figure({ label, value, note, warn, action }: { label: string; value: ReactNode; note: string; warn?: boolean; action: ReactNode }) {
+  return (
+    <div className="a-wfig">
+      <div>
+        <span className="a-sub">{label}</span>
+        <span className={`a-wfig-n${warn ? " a-amb" : ""}`}>{value}</span>
+        <span className="a-sub">{note}</span>
+      </div>
+      {action}
+    </div>
   );
 }
 
@@ -313,47 +306,43 @@ function Row({ label, children, action }: { label: ReactNode; children: ReactNod
   );
 }
 
-/** Burn TRX or rent energy: asked only when the rare settings are open. */
-function EnergyRow() {
-  const t = useT();
-  const load = useLoad(() => api.energy(), []);
-  const [editing, setEditing] = useState(false);
-  const e = load.data;
+/** Burn TRX or rent energy. */
+function EnergyRow({ costs, onEdit }: { costs: TransferCost[]; onEdit: (rent: boolean) => void }) {
+  const w = useT().wallet;
+  const rented = !!costs.find((c) => c.when === "rent")?.now;
   return (
     <Row
-      label={t.wallet.energy}
+      label={w.energy}
       action={
-        <button type="button" className="a-btn sm" onClick={() => setEditing(true)}>
-          {t.wallet.edit}
+        <button type="button" className="a-link-btn" onClick={() => onEdit(!rented)}>
+          {rented ? w.edit : w.rentDo}
         </button>
       }
     >
-      {e ? (e.enabled ? t.wallet.rentFrom(e.provider === "catfee" ? "CatFee" : "TronPool") : t.wallet.burn) : load.loading ? <Spinner /> : "—"}
-      {editing && (
-        <EnergyModal
-          onClose={() => {
-            setEditing(false);
-            void load.reload();
-          }}
-        />
-      )}
+      {costs.length ? (rented ? w.rented : w.burning) : "—"}
     </Row>
   );
 }
 
-/** Short until pressed; then whole, to compare and to copy. */
-function Destination({ value }: { value: string }) {
-  const [open, setOpen] = useState(false);
-  if (open)
-    return (
-      <span className="a-wdest">
-        <Addr value={value} />
-        <CopyButton text={value} className="a-btn xs" />
-      </span>
-    );
+/** What one transfer costs on TRON: it depends on the wallet it goes to and on the rental. */
+function Costs({ costs }: { costs: TransferCost[] }) {
+  const w = useT().wallet;
   return (
-    <button type="button" className="a-wshort a-mono" title={value} aria-expanded={false} onClick={() => setOpen(true)}>
-      {value.length > 60 ? `${value.slice(0, 6)}…${value.slice(-4)}` : shortAddr(value)}
-    </button>
+    <div className="a-wcosts">
+      <h3 className="a-sub">{w.costs}</h3>
+      {costs.map((c) => (
+        <div key={c.when} className={`a-wcost${c.now ? " is-now" : ""}`}>
+          <span>
+            {w.costWhen[c.when]}
+            {c.now && <small>{w.costNow}</small>}
+          </span>
+          <span>
+            ~{gasAmount(c.gas)} {c.coin}
+            {c.usd && <small>≈ ${c.usd}</small>}
+          </span>
+        </div>
+      ))}
+      <p className="a-hint">{w.costTip}</p>
+    </div>
   );
 }

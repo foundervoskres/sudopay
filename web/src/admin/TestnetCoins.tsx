@@ -1,20 +1,42 @@
 import type { Networks } from "./api";
 import { TESTNET_ITEMS } from "./testnet";
 import { NetLabel } from "./NetworkMode";
-import { Addr, Card, CopyButton, ExtLink, useI18n } from "./ui";
+import { Addr, Card, CopyButton, ExtLink, Modal, useI18n, useT } from "./ui";
 
-/** «Тестовая сеть: где взять монеты» — shown only in testnet mode. */
-export function TestnetCoins({ nets, only }: { nets: Pick<Networks, "testnet" | "gas" | "tokens">; only?: string[] }) {
-  const { t, lang } = useI18n();
+type Nets = Pick<Networks, "testnet" | "gas" | "tokens">;
+
+/** «Где взять тестовые монеты» in setup, shown only in testnet mode. */
+export function TestnetCoins({ nets }: { nets: Nets }) {
+  const t = useT();
   if (!nets.testnet) return null;
-  const items = only ? TESTNET_ITEMS.filter((i) => only.includes(i.id)) : TESTNET_ITEMS;
+  return (
+    <Card title={t.testnetCoins.title} id="testnet" className="a-testnet">
+      <Faucets nets={nets} />
+    </Card>
+  );
+}
+
+/** The same list in a window: the test mode banner opens it on the Wallet page. */
+export function TestnetCoinsModal({ nets, onClose }: { nets: Nets; onClose: () => void }) {
+  const t = useT();
+  return (
+    <Modal open onClose={onClose} title={t.testnetCoins.title} wide>
+      <div className="a-stack a-testnet">
+        <Faucets nets={nets} />
+      </div>
+    </Modal>
+  );
+}
+
+function Faucets({ nets }: { nets: Nets }) {
+  const { t, lang } = useI18n();
   const value = (show: string | undefined) =>
     show === "gas_evm" ? nets.gas.evm : show === "gas_tron" ? nets.gas.tron : show === "token_bep20" ? nets.tokens.usdt_bep20 : show === "token_trc20" ? nets.tokens.usdt_trc20 : undefined;
   return (
-    <Card title={t.testnetCoins.title} id="testnet" className="a-testnet">
+    <>
       <p className="a-how">{t.testnetCoins.how}</p>
       <div className="a-faucets">
-        {items.map((i) => {
+        {TESTNET_ITEMS.map((i) => {
           const v = value(i.show);
           const cmd = i.command ? i.command.replace("{address}", nets.gas.tron) : null;
           return (
@@ -59,6 +81,6 @@ export function TestnetCoins({ nets, only }: { nets: Pick<Networks, "testnet" | 
           );
         })}
       </div>
-    </Card>
+    </>
   );
 }

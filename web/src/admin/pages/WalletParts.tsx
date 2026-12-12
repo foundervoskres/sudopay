@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { api, type Energy, type EnergyProvider, type GasBalance, type NetworkId, type Networks, type Reauth, type RulesResponse, type Sweep, type TransferCost, type Wallet } from "../api";
+import { api, type Energy, type EnergyProvider, type GasBalance, type NetworkId, type Networks, type Reauth, type RulesResponse, type Sweep, type Wallet } from "../api";
 import { addressUrl, coin, dt, gasAmount, isEvm, isTron, netShort, shortAddr, shortHash, TOKEN_NETS, txUrl } from "../fmt";
+import { NetIcon } from "../../NetIcon";
 import { NetLabel } from "../NetworkMode";
 import { useSession } from "../session";
 import { Addr, Async, Badge, Card, CopyButton, Empty, Ends, ExtLink, Field, FormError, Loading, Modal, QrCode, ReauthField, reauthFilled, Segmented, Spinner, useAction, useI18n, useLoad, useT } from "../ui";
-import { sweepTone } from "./Invoice";
 
 // What the Wallet page opens: the address, the public key, the gas address, the mode, confirmations, TRON energy; and the log of transfers.
 
@@ -70,7 +70,7 @@ export function needsType(xpub: string): boolean {
   return /^(xpub|tpub)/.test(xpub.trim());
 }
 
-export function XpubModal({ coin: c, turnsOn, onClose, onDone }: { coin: "btc" | "ltc"; turnsOn?: boolean; onClose: () => void; onDone: () => void }) {
+export function XpubModal({ coin: c, current, turnsOn, onClose, onDone }: { coin: "btc" | "ltc"; current: string | null; turnsOn?: boolean; onClose: () => void; onDone: () => void }) {
   const t = useT();
   const s = useSession();
   const [xpub, setXpub] = useState("");
@@ -113,6 +113,12 @@ export function XpubModal({ coin: c, turnsOn, onClose, onDone }: { coin: "btc" |
         }}
       >
         {turnsOn && <p className="a-text">{t.wallet.turnsOnKey}</p>}
+        {current && (
+          <div className="a-field">
+            <span className="a-label">{t.wallet.now}</span>
+            <span className="a-mono a-wrap">{current}</span>
+          </div>
+        )}
         <Field label={t.wallet.xpubLabel} hint={t.wallet.xpubHint}>
           <textarea className="a-input a-mono a-textarea" rows={3} value={xpub} onChange={(e) => setXpub(e.target.value)} spellCheck={false} autoFocus />
         </Field>
@@ -258,7 +264,8 @@ const PROVIDER_SITES: Record<EnergyProvider, string> = { catfee: "https://catfee
 /** One rental, about: the same number as in the text below the form. */
 const RENT_TRX = 3;
 
-export function EnergyModal({ onClose }: { onClose: () => void }) {
+/** `rent`: opened by "Rent", so the rental form is already there. */
+export function EnergyModal({ rent, onClose }: { rent: boolean; onClose: () => void }) {
   const t = useT();
   const load = useLoad(() => api.energy(), []);
   return (
@@ -271,15 +278,15 @@ export function EnergyModal({ onClose }: { onClose: () => void }) {
         </NetLabel>
       }
     >
-      <Async load={load}>{(e) => <EnergyForm e={e} onClose={onClose} />}</Async>
+      <Async load={load}>{(e) => <EnergyForm e={e} rent={rent} onClose={onClose} />}</Async>
     </Modal>
   );
 }
 
-function EnergyForm({ e, onClose }: { e: Energy; onClose: () => void }) {
+function EnergyForm({ e, rent, onClose }: { e: Energy; rent: boolean; onClose: () => void }) {
   const t = useT();
   const s = useSession();
-  const [mode, setMode] = useState<"burn" | "rent">(e.enabled ? "rent" : "burn");
+  const [mode, setMode] = useState<"burn" | "rent">(e.enabled || rent ? "rent" : "burn");
   const [provider, setProvider] = useState<EnergyProvider>(e.provider);
   const [key, setKey] = useState("");
   const [secret, setSecret] = useState("");
@@ -374,64 +381,11 @@ function EnergyForm({ e, onClose }: { e: Energy; onClose: () => void }) {
   );
 }
 
-// ---- what a transfer costs --------------------------------------------------------------
-
-/** What one transfer of USDT to the owner costs: for TRON it depends on the wallet it goes to. `direct`: coins that need no transfer. */
-export function TransferCosts({ costs, direct }: { costs: TransferCost[]; direct: NetworkId[] }) {
-  const t = useT();
-  const w = t.wallet;
-  const tron = costs.filter((c) => c.network === "usdt_trc20");
-  return (
-    <Card id="costs" title={w.costs} className="is-flush a-wlog">
-      <p className="a-hint">{w.costsHow}</p>
-      <div className="a-table a-cost-table" role="table">
-        <div className="a-tr a-th" role="row">
-          <span>{t.col.network}</span>
-          <span>{w.costWhenHead}</span>
-          <span>{w.costSpent}</span>
-          <span>{w.costNeed}</span>
-        </div>
-        {costs.map((c) => (
-          <div key={c.network + c.when} className="a-tr" role="row">
-            <NetLabel id={c.network}>{netShort(c.network)}</NetLabel>
-            <span>
-              {w.costWhen[c.when]}
-              {c.now && c.when !== "any" && <Badge tone="blue">{w.costNow}</Badge>}
-            </span>
-            <span>
-              ~{gasAmount(c.gas)} {c.coin}
-              {c.usd && <span className="a-sec">{c.usd === "0.00" ? "< $0.01" : `≈ $${c.usd}`}</span>}
-            </span>
-            <span className="a-sec" data-label={w.costNeed}>
-              ~{gasAmount(c.need)} {c.coin}
-            </span>
-          </div>
-        ))}
-        {direct.map((n) => (
-          <div key={n} className="a-tr" role="row">
-            <NetLabel id={n}>{netShort(n)}</NetLabel>
-            <span>{w.costDirect}</span>
-            <span>0</span>
-            <span className="a-sec" data-label={w.costNeed}>
-              0
-            </span>
-          </div>
-        ))}
-      </div>
-      {tron.length > 0 && (
-        <p className="a-hint">
-          {w.costTip} {!tron.some((c) => c.when === "rent" && c.now) && w.costRent}
-        </p>
-      )}
-    </Card>
-  );
-}
-
 // ---- collection journal ----------------------------------------------------------------
 
-const LOG_ROWS = 10;
+const LOG_ROWS = 5;
 
-/** Every transfer from the server's addresses to the owner's, the newest first. */
+/** Transfers from the server's addresses to the owner's, the newest first. Color only where something is not done yet. */
 export function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void }) {
   const { t, lang } = useI18n();
   const s = useSession();
@@ -439,15 +393,14 @@ export function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () =
   const [all, setAll] = useState(false);
   const review = sweeps.filter((x) => x.status === "review");
   const open = sweeps.filter((x) => x.status === "gas" || x.status === "transfer");
-  const found = filter === "review" ? review : filter === "open" ? open : sweeps;
-  const rows = all ? found : found.slice(0, LOG_ROWS);
+  const rows = !all ? sweeps.slice(0, LOG_ROWS) : filter === "review" ? review : filter === "open" ? open : sweeps;
   return (
     <Card
       id="log"
       title={t.wallet.journal}
       className="is-flush a-wlog"
       aside={
-        sweeps.length > 0 && (
+        all ? (
           <Segmented
             label={t.wallet.journal}
             value={filter}
@@ -458,46 +411,36 @@ export function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () =
               { value: "open", label: open.length ? `${t.wallet.jOpen} · ${open.length}` : t.wallet.jOpen },
             ]}
           />
+        ) : (
+          sweeps.length > LOG_ROWS && (
+            <button type="button" className="a-link-btn" onClick={() => setAll(true)}>
+              {t.wallet.jShowAll}
+            </button>
+          )
         )
       }
     >
-      <p className="a-hint">{t.wallet.journalHow}</p>
       {rows.length ? (
         <div className="a-table a-sweep-table" role="table">
-          <div className="a-tr a-th" role="row">
-            <span>{t.col.time}</span>
-            <span>{t.wallet.jFrom}</span>
-            <span>{t.col.network}</span>
-            <span className="r">{t.col.amount}, USDT</span>
-            <span className="r">{t.wallet.jGas}</span>
-            <span>{t.wallet.jTransfer}</span>
-            <span className="r">{t.col.status}</span>
-          </div>
           {rows.map((x) => {
             const prefix = s.networks?.explorer_tx[x.network];
             const tx = x.transfer_tx ? txUrl(prefix, x.transfer_tx) : null;
             return (
-              <div key={x.id} className="a-tr" role="row" title={x.error ?? undefined}>
-                <span className="a-time a-sec">{dt(x.created_at, lang)}</span>
-                <span className="a-mono">{shortAddr(x.address)}</span>
+              <div key={x.id} className="a-tr" role="row" title={x.error ?? `${netShort(x.network)} · ${x.address}`}>
                 <span>
-                  <NetLabel id={x.network}>{netShort(x.network)}</NetLabel>
+                  <NetIcon id={x.network} size={20} />
                 </span>
-                <span className="r a-num">{coin(x.amount)}</span>
-                <span className="r a-sec a-mono">{x.gas_spent ? `${gasAmount(x.gas_spent)} ${gasCoin(x.network)}` : "—"}</span>
-                <span className="a-mono">{tx ? <ExtLink href={tx}>{shortHash(x.transfer_tx!)}</ExtLink> : "—"}</span>
+                <span className="a-time a-sec">{dt(x.created_at, lang)}</span>
+                <span className="a-mono">{tx ? <ExtLink href={tx}>{shortHash(x.transfer_tx!)}</ExtLink> : <span className="a-sec">{shortAddr(x.address)}</span>}</span>
+                <span className="r a-sec">{x.gas_spent ? `${gasAmount(x.gas_spent)} ${gasCoin(x.network)}` : ""}</span>
+                <span className="r a-num">{coin(x.amount)} USDT</span>
                 <span className="r">
                   {x.status === "review" ? (
-                    <button
-                      type="button"
-                      className="a-btn xs"
-                      title={x.error ?? undefined}
-                      onClick={() => void api.recheckSweep(x.id).then(() => (reload(), s.refresh()), reload)}
-                    >
+                    <button type="button" className="a-btn xs" onClick={() => void api.recheckSweep(x.id).then(() => (reload(), s.refresh()), reload)}>
                       {t.dec.recheckShort}
                     </button>
                   ) : (
-                    <Badge tone={sweepTone(x.status)}>{t.sweepStatus[x.status]}</Badge>
+                    <span className={x.status === "gas" ? "a-amb" : "a-sec"}>{t.wallet.jStatus[x.status]}</span>
                   )}
                 </span>
               </div>
@@ -507,12 +450,7 @@ export function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () =
       ) : (
         <Empty title={t.wallet.jEmpty} text={t.wallet.jEmptyText} />
       )}
-      {rows.length < found.length && (
-        <button type="button" className="a-btn sm" onClick={() => setAll(true)}>
-          {t.wallet.jMore(found.length - rows.length)}
-        </button>
-      )}
-      {sweeps.length > 0 && <p className="a-hint">{t.wallet.jNote}</p>}
+      {rows.some((x) => x.status === "skipped") && <p className="a-hint">{t.wallet.jNote}</p>}
     </Card>
   );
 }
