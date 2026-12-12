@@ -1,3 +1,6 @@
+import readline from "node:readline/promises";
+import { validateMnemonic } from "@scure/bip39";
+import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { loadConfig } from "./config.js";
 import { migrate, openDb } from "./db/index.js";
 import { getOwner, setPassword } from "./auth/owner.js";
@@ -6,7 +9,8 @@ import { Keyring, loadOrCreateMnemonic, isTronAddress } from "./chain/keys.js";
 import { isTestnet, TOKEN_NETWORKS } from "./chain/chains.js";
 import { EvmSweeper } from "./sweep/evm.js";
 import { TronSweeper } from "./sweep/tron.js";
-import { getCollectAddress } from "./sweep/common.js";
+import { getCollectAddress, setCollectAddress } from "./sweep/common.js";
+import { setSetting } from "./db/settings.js";
 import { tryLock, unlock } from "./sweep/lock.js";
 import type { DB } from "./db/index.js";
 import { getXpub, getXpubText, xpubFamily } from "./chain/merchant-xpub.js";
@@ -18,6 +22,7 @@ import { deriveAddress } from "./chain/xpub.js";
  *   docker exec sudopay reset-password
  *   docker exec sudopay rescue                      collect all USDT now; list BTC/LTC addresses with coins
  *   docker exec sudopay rescue export-key <address> print one receiving address's private key
+ *   docker exec -it sudopay rescue words            the old server is gone: collect its USDT with its written-down words
  * Whoever can run commands on the server is the owner, so no email or questions.
  */
 async function main() {
@@ -41,12 +46,13 @@ async function main() {
       return;
     }
     case "rescue": {
+      if (args[0] === "words") return rescueWords(db, Number(args[1] ?? 2000));
       const keyring = new Keyring(loadOrCreateMnemonic(cfg.dataDir));
       if (args[0] === "export-key") return exportKey(db, keyring, args[1]);
       return rescue(db, keyring);
     }
     default:
-      console.log("Usage: sudopay-cli reset-password | rescue | rescue export-key <address>");
+      console.log("Usage: sudopay-cli reset-password | rescue | rescue words [how many addresses] | rescue export-key <address>");
       process.exitCode = 1;
   }
 }
@@ -91,6 +97,38 @@ async function rescue(db: DB, keyring: Keyring): Promise<void> {
   } finally {
     unlock(db, owner);
   }
+}
+
+/**
+ * A new server and only the words from the old one: there is no database that knows which
+ * addresses were given out, so check the first `count` of them. The gas comes from the old
+ * server's gas wallet (same words), the money goes to this server's collection addresses.
+ */
+async function rescueWords(db: DB, count: number): Promise<void> {
+  if (!Number.isInteger(count) || count < 1) throw new Error("Usage: rescue words [how many addresses to check, 2000 by default]");
+  if (!TOKEN_NETWORKS.some((n) => getCollectAddress(db, n))) throw new Error("Finish the setup wizard first: it asks where to collect the money.");
+  const input = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const words = (await input.question("Words of the old server's backup key, separated by spaces: ")).trim().toLowerCase().split(/\s+/).join(" ");
+  input.close();
+  if (!validateMnemonic(words, wordlist)) throw new Error("These words are not a valid key: check the spelling and the order.");
+
+  const keyring = new Keyring(words);
+  const old = openDb(":memory:");
+  migrate(old);
+  setSetting(old, "testnet", isTestnet(db));
+  const add = old.prepare(
+    "INSERT INTO deposit_addresses (id, customer_id, network, family, address, derivation_index, created_at) VALUES (?, ?, ?, ?, ?, ?, 0)",
+  );
+  for (const network of TOKEN_NETWORKS) {
+    const destination = getCollectAddress(db, network);
+    if (!destination) continue;
+    setCollectAddress(old, network, destination);
+    const family = network === "usdt_trc20" ? "tron" : "evm";
+    for (let i = 0; i < count; i++) add.run(`${network}:${i}`, String(i), network, family, keyring.receiving(family, i).address, i);
+    console.log(`${network}: gas is taken from ${keyring.gas(family).address}`);
+  }
+  console.log(`Checking the first ${count} addresses of each network. It takes about ${Math.ceil(count / 60)} min.`);
+  await rescue(old, keyring);
 }
 
 /**

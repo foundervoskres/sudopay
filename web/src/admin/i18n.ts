@@ -516,7 +516,7 @@ const ru = {
     backupModalText: (n: number) =>
       `Из этих ${n} слов сервер выдаёт приёмные адреса и газовый кошелёк. Это не ваш кошелёк: ваши деньги на ваших адресах. Ключ нужен, чтобы забрать несобранное, если сервер пропадёт.`,
     writeOnPaper: (pos: string) => `Запишите на бумагу — скопировать и скачать нельзя. Дальше попросим три слова: ${pos}.`,
-    ifServerDied: "Если сервер умер: поставьте SudoPay заново, введите этот ключ и запустите",
+    ifServerDied: "Если сервер умер, а бэкапа нет: поставьте SudoPay на новый сервер, пройдите мастер, запустите команду и введите эти слова",
     iWroteIt: "Я записал — проверить",
     check: "Проверить",
     enterWords: (pos: string) => `Введите слова ${pos} из своей записи.`,
@@ -600,7 +600,7 @@ const ru = {
   },
 
   tg: {
-    how: "Бот присылает уведомления: оплачено, требует решения, мало газа, адрес сбора сменён. Управлять платежами через бота нельзя.",
+    how: "Бот присылает уведомления: оплачено, требует решения, мало газа, адрес сбора сменён, сбой сети, сводка за сутки. Управлять платежами через бота нельзя.",
     title: "Бот уведомлений",
     linked: "подключён",
     notLinked: "ждёт Start",
@@ -621,7 +621,7 @@ const ru = {
     chatLinked: "привязан — уведомления идут",
     chatWaiting: "ещё не привязан",
     relinkHint: "Ссылка для Start показывается один раз. Потеряли — вставьте токен ещё раз, придёт новая.",
-    what: "Приходит: оплачено, требует решения (недоплата, AML, сверка, платёж без счёта), мало газа, адрес сбора сменён.",
+    what: "Приходит: оплачено, требует решения (недоплата, AML, сверка, платёж без счёта), мало газа, адрес сбора сменён, источники сети не отвечают, сводка за сутки (в 7:00 UTC, если что-то было).",
     disconnect: "Отключить",
     disconnectText: "Уведомления перестанут приходить. Подключить бота можно снова в любой момент.",
   },
@@ -1295,7 +1295,7 @@ const en: ADict = {
     backupModalText: (n) =>
       `The server derives receiving addresses and the gas wallet from these ${n} words. It's not your wallet: your money is on your addresses. The key lets you take what's uncollected if the server is lost.`,
     writeOnPaper: (pos) => `Write it on paper — it can't be copied or downloaded. Next we'll ask for three words: ${pos}.`,
-    ifServerDied: "If the server dies: install SudoPay again, enter this key and run",
+    ifServerDied: "If the server dies and there is no backup: install SudoPay on a new one, finish the wizard, run this command and type these words",
     iWroteIt: "I wrote it down — check",
     check: "Check",
     enterWords: (pos) => `Enter words ${pos} from your copy.`,
@@ -1379,7 +1379,7 @@ const en: ADict = {
   },
 
   tg: {
-    how: "The bot sends notifications: paid, needs a decision, low gas, collection address changed. Payments can't be managed through the bot.",
+    how: "The bot sends notifications: paid, needs a decision, low gas, collection address changed, network trouble, a daily summary. Payments can't be managed through the bot.",
     title: "Notification bot",
     linked: "connected",
     notLinked: "waiting for Start",
@@ -1400,7 +1400,7 @@ const en: ADict = {
     chatLinked: "linked — notifications are on",
     chatWaiting: "not linked yet",
     relinkHint: "The Start link is shown once. Lost it — paste the token again for a new one.",
-    what: "You get: paid, needs a decision (underpaid, AML, review, payment without invoice), low gas, collection address changed.",
+    what: "You get: paid, needs a decision (underpaid, AML, review, payment without invoice), low gas, collection address changed, network sources not answering, a daily summary (at 7:00 UTC, if there was anything).",
     disconnect: "Disconnect",
     disconnectText: "Notifications stop. You can connect the bot again any time.",
   },

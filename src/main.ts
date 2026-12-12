@@ -20,6 +20,7 @@ import { TronSweeper } from "./sweep/tron.js";
 import { withSweepLock } from "./sweep/lock.js";
 import { getCollectAddress } from "./sweep/common.js";
 import { telegramTick } from "./notify/telegram.js";
+import { checkSources, dailySummary } from "./notify/reports.js";
 import { amlTick } from "./aml/didit.js";
 import type { Keyring as KeyringT } from "./chain/keys.js";
 import { getRules } from "./invoices/rules.js";
@@ -32,6 +33,7 @@ import type { DB } from "./db/index.js";
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
 async function main() {
+  const startedAt = Date.now();
   const cfg = loadConfig();
   // The live demo starts from scratch every time: a fresh database with the demo shop.
   if (cfg.demo) for (const f of ["", "-wal", "-shm"]) fs.rmSync(cfg.dbFile + f, { force: true });
@@ -93,6 +95,10 @@ async function main() {
             settlePayments(db);
           }),
           every(10 * 60_000, () => checkGas(db, keyring)),
+          every(60_000, async () => {
+            checkSources(db, startedAt);
+            dailySummary(db);
+          }),
         ]),
   ];
   // Once a day the demo exits; the host starts it again with fresh data.

@@ -135,3 +135,15 @@ export function noteBelowThreshold(
   const row = createSweep(db, { ...s, destination: "", status: "skipped" }, now);
   updateSweep(db, row.id, { error: "below_threshold", finished_at: now }, now);
 }
+
+/** Reading thousands of balances in a row runs into rate limits: wait and go on instead of giving up. */
+export async function patient<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (err) {
+      if (attempt === 6) throw err;
+      await new Promise((r) => setTimeout(r, attempt * 2_000));
+    }
+  }
+}

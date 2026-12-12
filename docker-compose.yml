@@ -1,14 +1,32 @@
+name: sudopay
+
 services:
   sudopay:
     build: .
+    image: sudopay
     container_name: sudopay
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "${SUDOPAY_LISTEN:-8080}:8080"
     environment:
       SUDOPAY_PUBLIC_URL: ${SUDOPAY_PUBLIC_URL:-http://localhost:8080}
+      SUDOPAY_TRUST_PROXY: ${SUDOPAY_TRUST_PROXY:-0}
     volumes:
       - sudopay-data:/data
 
+  # HTTPS for a domain: started by install.sh --domain (COMPOSE_PROFILES=https in .env).
+  caddy:
+    image: caddy:2
+    container_name: sudopay-caddy
+    profiles: [https]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${SUDOPAY_DOMAIN:-localhost} --to sudopay:8080
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+
 volumes:
   sudopay-data:
+  caddy-data:

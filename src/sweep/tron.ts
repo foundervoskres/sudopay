@@ -14,6 +14,7 @@ import {
   sweepCandidates,
   updateSweep,
   type SweepRow,
+  patient,
 } from "./common.js";
 
 /**
@@ -26,6 +27,9 @@ import {
  */
 
 
+/** A USDT transfer takes 345 bytes of bandwidth; a byte costs 1000 SUN once the daily free 600 are used up. */
+const TRANSFER_BYTES = 350;
+const SUN_PER_BYTE = 1_000n;
 const FEE_MARGIN_PCT = 120n; // energy estimate × 1.2
 /** With rented energy the address only needs to exist (activation) and have a little TRX. */
 const RENT_MODE_TRX_SUN = 1_000_000n;
@@ -83,7 +87,7 @@ export class TronSweeper {
       .all() as { address: string; derivation_index: number }[];
     let started = 0;
     for (const c of rows) {
-      const balance = await this.tokenBalance(c.address);
+      const balance = await patient(() => this.tokenBalance(c.address));
       if (balance === 0n) continue;
       createSweep(
         this.db,
@@ -171,6 +175,16 @@ export class TronSweeper {
   private async transferCostSun(s: SweepRow): Promise<bigint> {
     const { energy, energyFee } = await this.transferEnergy(s);
     return (BigInt(energy) * energyFee * FEE_MARGIN_PCT) / 100n;
+  }
+
+  /**
+   * The first transfer of the day from an address fits its free bandwidth; the next ones (a
+   * customer's permanent address) burn TRX for it. A new address gets the free quota on activation.
+   */
+  private async bandwidthCostSun(address: string): Promise<bigint> {
+    const r = await this.wallet<{ freeNetLimit?: number; freeNetUsed?: number }>("/wallet/getaccountresource", { address, visible: true });
+    const free = r.freeNetLimit === undefined ? TRANSFER_BYTES : r.freeNetLimit - (r.freeNetUsed ?? 0);
+    return free >= TRANSFER_BYTES ? 0n : BigInt(TRANSFER_BYTES) * SUN_PER_BYTE;
   }
 
   /** Energy the transfer needs and the current burn price of one unit, SUN. */
@@ -273,7 +287,7 @@ export class TronSweeper {
 
   private async prepareGas(s: SweepRow): Promise<SignedTx | null> {
     const mode = await this.decideEnergy(s, Date.now());
-    const need = mode === "rent" ? RENT_MODE_TRX_SUN : await this.transferCostSun(s);
+    const need = (mode === "rent" ? RENT_MODE_TRX_SUN : await this.transferCostSun(s)) + (await this.bandwidthCostSun(s.address));
     const have = await this.trxBalance(s.address);
     if (have >= need) return null;
     const gas = this.keyring.gas("tron");

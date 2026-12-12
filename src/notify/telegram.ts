@@ -16,7 +16,7 @@ export interface TelegramSettings {
   linkCode: string | null;
 }
 
-export type NotifyKind = "paid" | "attention" | "low_gas" | "address_changed";
+export type NotifyKind = "paid" | "attention" | "low_gas" | "address_changed" | "sources" | "summary";
 
 const API = "https://api.telegram.org";
 const queue: { text: string; tries: number }[] = [];

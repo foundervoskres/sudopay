@@ -1,0 +1,181 @@
+# API
+
+Base URL: your SudoPay address, for example `https://pay.example.com/v1`.
+
+- **Key:** `Authorization: Bearer sk_...`. Create it in the admin: Settings → API & webhooks. There is one key; a new one replaces the old one.
+- **Money** is sent and returned as strings: `"149.00"`. Amounts are in USD; payments also carry the amount in the coin.
+- **Errors:** `{ "error": { "code": "amount_too_small", "message": "Minimum amount is $5.00" } }`.
+- **Retries:** send an `Idempotency-Key` header (any unique string, such as your order id) when you create something. The same key with the same body returns the first answer instead of creating a second invoice. Keys live for 24 hours.
+
+## Invoices
+
+### Create: `POST /v1/invoices`
+
+```bash
+curl https://pay.example.com/v1/invoices \
+  -H "Authorization: Bearer $SUDOPAY_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1042" \
+  -d '{ "amount": "149.00", "order_id": "1042", "success_url": "https://shop.example.com/thanks" }'
+```
+
+| Field | | |
+|---|---|---|
+| `amount` | required | USD, like `"149.00"` |
+| `order_id` | | your order number, up to 128 characters |
+| `description` | | shown to the customer, up to 500 characters |
+| `metadata` | | any JSON object, returned as is |
+| `networks` | | limits the choice: `usdt_trc20`, `usdt_bep20`, `btc`, `ltc` |
+| `expires_in` | | seconds to pay, from 300 to 604800; default is the timer from the payment rules (30 minutes) |
+| `success_url`, `cancel_url` | | where the checkout sends the customer |
+
+Send the customer to `checkout_url` from the answer:
+
+```json
+{
+  "id": "inv_Em38Wn0dJsuWpiK0",
+  "status": "new",
+  "amount": "149.00",
+  "currency": "USD",
+  "received": "0.00",
+  "overpaid_amount": "0.00",
+  "late": false,
+  "order_id": "1042",
+  "link_id": null,
+  "description": null,
+  "metadata": null,
+  "networks": ["usdt_trc20", "usdt_bep20"],
+  "checkout_url": "https://pay.example.com/pay/inv_Em38Wn0dJsuWpiK0",
+  "success_url": "https://shop.example.com/thanks",
+  "cancel_url": null,
+  "created_at": "2026-12-12T08:40:00.000Z",
+  "expires_at": "2026-12-12T09:10:00.000Z",
+  "paid_at": null,
+  "addresses": [],
+  "payments": []
+}
+```
+
+`addresses` fills up as the customer picks networks, `payments` as money arrives:
+
+```json
+{
+  "payment_id": "usdt_bep20:0x61e2…eb75:0",
+  "network": "usdt_bep20",
+  "tx_hash": "0x61e2…eb75",
+  "amount": "149.00",
+  "value_usd": "149.00",
+  "status": "confirmed",
+  "confirmations": 20,
+  "seen_at": "2026-12-12T08:47:04.000Z"
+}
+```
+
+### Read: `GET /v1/invoices/:id`, `GET /v1/invoices`
+
+The list takes `status` (several with commas), `order_id`, `limit` (up to 100, default 20) and `before`. It answers `{ "data": [...], "next": "inv_..." }`: pass `next` as `before` to get the following page; `null` means there is nothing more.
+
+### Cancel: `POST /v1/invoices/:id/cancel`
+
+Works until money arrives. Calling it twice is harmless.
+
+### Statuses
+
+| Status | Meaning |
+|---|---|
+| `new` | created, the customer hasn't picked a network |
+| `pending` | an address is given out, waiting for the transfer (or for the rest of it) |
+| `detected` | the transfer is seen, waiting for confirmations |
+| **`paid`** | **paid in full; final. Fulfil the order** |
+| `underpaid` | time is over and less than needed arrived; you decide in the admin |
+| `expired` | nothing arrived in time |
+| `review` | held by the AML check (if you turned it on); you decide in the admin |
+| `refunded` | you returned the money and recorded it |
+| `cancelled` | cancelled before any payment |
+
+An `expired` invoice can still become `paid`: transfers that arrive within 24 hours after the timer are counted, with `late: true`. `overpaid_amount` shows how much came on top.
+
+## Payment links
+
+`POST /v1/links` makes a page at `/l/<slug>`; every customer who presses "Pay" gets their own invoice with this `link_id`.
+
+```json
+{ "title": "Consultation, 1 hour", "amount": "60.00", "slug": "consultation" }
+```
+
+Only `title` is required. Without `amount` the customer types it; without `slug` you get a random one. `success_url` is optional. `GET /v1/links` returns them all with `paid_count` and `paid_total`. Links are switched off in the admin.
+
+## Deposits
+
+A permanent address for topping up a balance: one per customer and network.
+
+```bash
+curl https://pay.example.com/v1/deposits \
+  -H "Authorization: Bearer $SUDOPAY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "customer_id": "user-1042", "network": "usdt_trc20" }'
+```
+
+```json
+{
+  "id": "dep_PfiQe3hEISB-2T7F",
+  "customer_id": "user-1042",
+  "network": "usdt_trc20",
+  "address": "THiDULYZm8NzwjeEYXbrCSf3Y9zCx2u1Ci",
+  "url": "https://pay.example.com/d/dep_PfiQe3hEISB-2T7F",
+  "min_amount": "5.00",
+  "network_fee": "0.00",
+  "created_at": "2026-12-12T08:40:00.000Z"
+}
+```
+
+Calling it again returns the same address. Show the address in your app or send the customer to `url`, a ready page with a QR code. Every confirmed transfer is credited once and arrives as a `deposit` webhook. If you use your own page, show `min_amount` and `network_fee` on it.
+
+## Networks
+
+`GET /v1/networks` lists the networks that are on, with `min_amount` and `network_fee` (what the customer pays on top, `"0.00"` when you pay it).
+
+## Webhooks
+
+Set the URL and copy the secret in Settings → API & webhooks. SudoPay sends a POST:
+
+```json
+{
+  "id": "evt_kCH48U9Eh6LHQd6T",
+  "type": "invoice.paid",
+  "created_at": "2026-12-12T08:47:06.000Z",
+  "data": { "invoice": { "id": "inv_Em38Wn0dJsuWpiK0", "status": "paid", "order_id": "1042" } }
+}
+```
+
+`data.invoice` is the whole invoice, the same as in `GET /v1/invoices/:id` but without `checkout_url`.
+
+| Type | When |
+|---|---|
+| `invoice.detected` | the transfer is seen, not final yet |
+| **`invoice.paid`** | **fulfil the order** |
+| `invoice.underpaid`, `invoice.expired`, `invoice.review`, `invoice.refunded`, `invoice.cancelled` | the status changed |
+| `deposit` | a top-up is credited: add `data.deposit.credited` (USD) to the balance of `data.deposit.customer_id` |
+
+What to do in the handler:
+
+1. **Check the signature.** The `SudoPay-Signature` header looks like `t=1797036424,v1=5f2b…`. `v1` is the hex HMAC-SHA256 of `<t>.<raw body>` with your secret. Reject it when `t` is more than 5 minutes away.
+2. **Skip repeats.** The same event can arrive more than once; remember `id`.
+3. **Answer 2xx within 10 seconds.** Otherwise SudoPay repeats for 24 hours: after 10 seconds, 30 seconds, 1, 5, 15, 30 and 60 minutes, then every 2 hours. "Send again" is in the admin.
+
+Events of one invoice come strictly in order.
+
+Ready receivers without dependencies: [Node](../examples/webhook.mjs), [Python](../examples/webhook.py), [PHP](../examples/webhook.php).
+
+## Error codes
+
+| Code | |
+|---|---|
+| `unauthorized` (401) | wrong or missing key |
+| `not_found` (404) | no such invoice |
+| `invalid_request`, `invalid_amount` | the body doesn't match this page; `message` says where |
+| `amount_too_small` | below the minimum of every network |
+| `network_disabled`, `network_unavailable` | the network is off in the admin, or not set up |
+| `not_cancellable` | money has already arrived |
+| `slug_taken` | another link uses this address |
+| `idempotency_conflict` (409) | this `Idempotency-Key` was used with a different body |

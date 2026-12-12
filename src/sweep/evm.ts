@@ -15,6 +15,7 @@ import {
   sweepCandidates,
   updateSweep,
   type SweepRow,
+  patient,
 } from "./common.js";
 
 /**
@@ -92,7 +93,7 @@ export class EvmSweeper {
       .all() as { address: string; derivation_index: number }[];
     let started = 0;
     for (const c of rows) {
-      const balance = await this.tokenBalance(c.address);
+      const balance = await patient(() => this.tokenBalance(c.address));
       if (balance === 0n) continue;
       createSweep(
         this.db,

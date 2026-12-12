@@ -600,7 +600,7 @@ function BackupWordsModal({ data, onClose, onConfirmed }: { data: { words: strin
           <div className="a-row a-gap-sm a-wrap">
             <span className="a-hint">{t.wallet.ifServerDied}</span>
           </div>
-          <Cmd cmd="docker exec sudopay rescue" />
+          <Cmd cmd="docker exec -it sudopay rescue words" />
           <div className="a-row a-end">
             <button type="button" className="a-btn" onClick={onClose}>
               {t.cancel}
