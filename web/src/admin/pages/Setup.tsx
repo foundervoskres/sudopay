@@ -8,7 +8,7 @@ import { AuthFrame } from "./AuthFrame";
 import { TwoFaSetup } from "../settings/Access";
 import { WordCheck, WordGrid } from "../words";
 import { CoinName } from "./Wallet";
-import { needsType } from "./WalletParts";
+import { gasCoin, needsType } from "./WalletParts";
 import { NetIcon } from "../../NetIcon";
 import { ModeSwitch, NetLabel } from "../NetworkMode";
 import { TestnetCoins } from "../TestnetCoins";
@@ -720,7 +720,7 @@ function DoneStep({ selected, onBack, onFinish }: { selected: NetworkId[]; onBac
           <NextThing
             icon={<IcGas />}
             title={t.setup.gasTitle}
-            text={t.setup.gasText(tokens.map((n) => (n === "usdt_trc20" ? "~50 TRX" : t.setup.gasBnb)).join(t.setup.and))}
+            text={t.setup.gasText(tokens.map(gasCoin).join(t.setup.and))}
             action={
               <button type="button" className="a-btn sm" aria-expanded={gasOpen} disabled={!nets} onClick={() => setGasOpen(!gasOpen)}>
                 {gasOpen ? t.setup.hide : t.setup.showAddresses}

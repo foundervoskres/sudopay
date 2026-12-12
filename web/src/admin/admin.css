@@ -1964,6 +1964,8 @@
 }
 .a-tr > .r {
   justify-content: flex-end;
+  /* too narrow: cut the unit on the right, never the first digits */
+  justify-content: safe flex-end;
   text-align: right;
 }
 .a-tr.is-link {

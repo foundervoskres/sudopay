@@ -156,7 +156,6 @@ export const gasCoin = (n: NetworkId) => (n === "usdt_trc20" ? "TRX" : "BNB");
 export function GasModal({ network, address, g, onClose }: { network: NetworkId; address: string; g: GasBalance | undefined; onClose: () => void }) {
   const t = useT();
   const s = useSession();
-  const tron = network === "usdt_trc20";
   const url = addressUrl(s.networks?.explorer_tx[network], address);
   return (
     <Modal
@@ -169,21 +168,22 @@ export function GasModal({ network, address, g, onClose }: { network: NetworkId;
       }
     >
       <div className="a-stack">
-        <p className="a-text">{tron ? t.wallet.gasPutTron : t.wallet.gasPutBsc}</p>
+        <p className="a-text">{t.wallet.gasPut(gasCoin(network))}</p>
         <div className="a-inset a-stack-sm a-center-col">
           <QrCode value={address} size={160} label={address} />
           <Addr value={address} />
           <CopyButton text={address} />
         </div>
-        {g && (
-          <p className="a-hint">
-            {g.balance !== null && <>{t.wallet.gasNow(`${gasAmount(g.balance)} ${g.coin}`)} </>}
-            {t.wallet.gasPer(gasAmount(g.per), g.coin, g.first)}
-          </p>
-        )}
         <p className="a-hint">
-          {t.wallet.gasNote} {url && <ExtLink href={url}>{t.wallet.gasExplorer}</ExtLink>}
+          {g && (
+            <>
+              {g.balance !== null && <>{t.wallet.gasNow(`${gasAmount(g.balance)} ${g.coin}`)} </>}
+              {t.wallet.gasPer(gasAmount(g.per), g.coin, g.first)}{" "}
+            </>
+          )}
+          {url && <ExtLink href={url}>{t.wallet.gasExplorer}</ExtLink>}
         </p>
+        <p className="a-hint">{t.wallet.gasNote}</p>
       </div>
     </Modal>
   );

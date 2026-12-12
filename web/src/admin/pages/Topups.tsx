@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type DepositAddress, type DepositStatus, type NetworkId } from "../api";
-import { coin, coinOf, dt, shortHash, txUrl, usd } from "../fmt";
+import { assetOf, coin, coinOf, dt, shortHash, txUrl, usd } from "../fmt";
 import { NetLabel } from "../NetworkMode";
 import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
@@ -115,7 +115,7 @@ function TopupList({ customer, empty }: { customer: string; empty: ReactNode }) 
                       <span className="r">
                         <span className="a-num">{coin(p.amount)}</span>
                         <span className="a-unit">
-                          <NetLabel id={p.network} />
+                          <NetLabel id={p.network}>{p.network.startsWith("usdt") ? null : assetOf(p.network)}</NetLabel>
                         </span>
                       </span>
                       <span className="r a-num">{p.credited ? usd(p.credited) : "—"}</span>

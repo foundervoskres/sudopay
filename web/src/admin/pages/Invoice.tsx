@@ -161,7 +161,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
                     <span className="r">
                       <span className="a-num">{coin(p.amount)}</span>
                       <span className="a-unit">
-                        <NetLabel id={p.network} />
+                        <NetLabel id={p.network}>{p.network.startsWith("usdt") ? null : assetOf(p.network)}</NetLabel>
                       </span>
                     </span>
                     <span>
@@ -194,7 +194,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
                   </div>
                   <Addr value={a.address} />
                   <span className="a-row a-gap-sm">
-                    <span className="a-hint">{t.card.serverAddress}</span>
+                    <span className="a-hint">{a.network.startsWith("usdt") ? t.card.serverAddress : t.card.ownAddress}</span>
                     {url && <ExtLink href={url}>{explorerName(url)}</ExtLink>}
                   </span>
                   {sw && <SweepLine sweep={sw} />}
