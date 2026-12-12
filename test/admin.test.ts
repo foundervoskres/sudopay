@@ -80,6 +80,10 @@ describe("admin", () => {
 
     // With 2FA on, the password alone no longer unlocks the backup key.
     expect((await call("POST", "/wallet/backup-key", { password: PASSWORD })).statusCode).toBe(403);
+    // The backup file needs both: the password encrypts it, the code confirms it's the owner.
+    expect((await call("POST", "/backup", { password: PASSWORD })).statusCode).toBe(403);
+    expect((await call("POST", "/backup", { code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(403);
+    expect((await call("POST", "/backup", { password: PASSWORD, code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(200);
     expect((await call("POST", "/wallet/backup-key", { code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(200);
   });
 

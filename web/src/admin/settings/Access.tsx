@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { api, downloadBackup, type Reauth } from "../api";
+import { api } from "../api";
 import { navigate } from "../router";
 import { useSession } from "../session";
-import { Badge, Card, Cmd, Field, FormError, How, Modal, QrCode, ReauthField, ReauthModal, reauthFilled, Spinner, useAction, useT } from "../ui";
+import { Badge, Card, Cmd, Field, FormError, How, Modal, QrCode, ReauthModal, Spinner, useAction, useT } from "../ui";
 
 export function AccessSettings() {
   const t = useT();
@@ -11,7 +11,6 @@ export function AccessSettings() {
       <How>{t.access.how}</How>
       <PasswordCard />
       <TwoFaCard />
-      <BackupCard />
     </div>
   );
 }
@@ -159,59 +158,5 @@ export function TwoFaSetup({ setup, onEnabled }: { setup: { secret: string; otpa
         </button>
       </div>
     </form>
-  );
-}
-
-function BackupCard() {
-  const t = useT();
-  const s = useSession();
-  const [pw, setPw] = useState("");
-  const [pw2, setPw2] = useState("");
-  const [r, setR] = useState<Reauth>({});
-  const [done, setDone] = useState(false);
-  const act = useAction();
-  const short = pw.length > 0 && pw.length < 10;
-  const mismatch = pw2.length > 0 && pw2 !== pw;
-  return (
-    <Card title={t.access.backupTitle}>
-      <p className="a-text a-sec">{t.access.backupText}</p>
-      <form
-        className="a-stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setDone(false);
-          const ok = await act.run(async () => {
-            await downloadBackup({ backup_password: pw, ...r });
-            return true;
-          });
-          if (ok) {
-            setDone(true);
-            setPw("");
-            setPw2("");
-            setR({});
-          }
-        }}
-      >
-        <div className="a-form-grid">
-          <Field label={t.access.backupPassword} hint={t.access.backupPasswordHint} error={short ? t.access.passwordRule : null}>
-            <input className="a-input" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-          </Field>
-          <Field label={t.access.repeat} error={mismatch ? t.access.mismatch : null}>
-            <input className="a-input" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
-          </Field>
-          <ReauthField twoFa={s.twoFa} value={r} onChange={setR} />
-        </div>
-        <FormError error={act.error} />
-        <div className="a-row a-end">
-          {done && <span className="a-grn">{t.access.backupDone}</span>}
-          <span className="a-hint a-grow">{t.access.autoBackups}</span>
-          <button type="submit" className="a-btn primary" disabled={act.busy || pw.length < 10 || pw !== pw2 || !reauthFilled(r, s.twoFa)}>
-            {act.busy && <Spinner />}
-            {t.access.download}
-          </button>
-        </div>
-      </form>
-      <p className="a-hint">{t.access.moving}</p>
-    </Card>
   );
 }

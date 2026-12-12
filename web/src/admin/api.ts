@@ -53,6 +53,7 @@ export interface Reauth {
 
 export interface Checklist {
   telegram: boolean;
+  backup_file: boolean;
   backup_key: boolean;
   two_fa: boolean;
   domain: boolean;
@@ -224,7 +225,6 @@ export interface Sweep {
 export interface Wallet {
   collect: Partial<Record<NetworkId, string | null>>;
   gas: { tron: string; evm: string };
-  backup_key_confirmed: boolean;
   xpubs: { btc: { xpub: string; type: string } | null; ltc: { xpub: string; type: string } | null };
   sweeps: Sweep[];
 }
@@ -251,6 +251,13 @@ export interface Energy {
   has_key: boolean;
   max_trx: string;
   balance_trx?: string | null;
+}
+
+export interface Backup {
+  /** When the owner last took the file away; null: never. */
+  downloaded_at: number | null;
+  key_confirmed: boolean;
+  auto: { last_at: number | null; keep: number };
 }
 
 export type Telegram =
@@ -341,6 +348,7 @@ export const api = {
   saveAml: (b: { enabled?: boolean; api_key?: string; threshold?: number }) => put<Aml>("/api/admin/aml", b),
   energy: () => get<Energy>("/api/admin/energy"),
   saveEnergy: (b: { provider?: EnergyProvider; enabled?: boolean; api_key?: string; api_secret?: string; max_trx?: string }) => put<Energy>("/api/admin/energy", b),
+  backup: () => get<Backup>("/api/admin/backup"),
   telegram: () => get<Telegram>("/api/admin/telegram"),
   connectTelegram: (bot_token: string, lang: "en" | "ru") => post<{ link: string }>("/api/admin/telegram", { bot_token, lang }),
   telegramLang: (lang: "en" | "ru") => put<{ lang: "en" | "ru" }>("/api/admin/telegram/lang", { lang }),
@@ -351,7 +359,7 @@ export const api = {
 };
 
 /** "Download backup": an encrypted archive, saved through a temporary link. */
-export async function downloadBackup(b: Reauth & { backup_password: string }): Promise<void> {
+export async function downloadBackup(b: Reauth): Promise<void> {
   const res = await fetch("/api/admin/backup", {
     method: "POST",
     credentials: "same-origin",

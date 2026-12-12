@@ -9,7 +9,6 @@ import { applyPendingRestore, skipAddressIndexes } from "../src/db/archive.js";
 import { getOwner } from "../src/auth/owner.js";
 
 const PASSWORD = "correct horse battery";
-const BACKUP_PASSWORD = "backup password 123";
 
 async function server(dataDir: string) {
   const dbFile = path.join(dataDir, "sudopay.db");
@@ -30,10 +29,14 @@ describe("backup archive", () => {
     const inv = (await old.app.inject({ method: "POST", url: "/api/admin/invoices", cookies, payload: { amount: "12.00" } })).json();
     old.db.prepare("INSERT INTO key_counters (family, next_index) VALUES ('tron', 7)").run();
 
-    expect((await old.app.inject({ method: "POST", url: "/api/admin/backup", cookies, payload: { backup_password: BACKUP_PASSWORD } })).statusCode).toBe(403);
-    const short = await old.app.inject({ method: "POST", url: "/api/admin/backup", cookies, payload: { password: PASSWORD, backup_password: "short" } });
-    expect(short.json().error.code).toBe("weak_password");
-    const dl = await old.app.inject({ method: "POST", url: "/api/admin/backup", cookies, payload: { password: PASSWORD, backup_password: BACKUP_PASSWORD } });
+    const admin = (method: "GET" | "POST", url: string, payload?: object) => old.app.inject({ method, url: `/api/admin${url}`, cookies, ...(payload ? { payload } : {}) });
+    expect((await admin("GET", "/backup")).json()).toEqual({ downloaded_at: null, key_confirmed: false, auto: { last_at: null, keep: 14 } });
+    expect((await admin("POST", "/backup", {})).statusCode).toBe(403);
+    expect((await admin("POST", "/backup", { password: "not the password" })).statusCode).toBe(403);
+    expect((await admin("GET", "/overview")).json().checklist.backup_file).toBe(false);
+    const dl = await admin("POST", "/backup", { password: PASSWORD });
+    expect((await admin("GET", "/backup")).json().downloaded_at).toBeGreaterThan(0);
+    expect((await admin("GET", "/overview")).json().checklist.backup_file).toBe(true);
     expect(dl.statusCode).toBe(200);
     expect(dl.headers["content-disposition"]).toMatch(/sudopay-backup-\d{4}-\d{2}-\d{2}\.sudopay/);
     const archive = dl.rawPayload;
@@ -48,9 +51,9 @@ describe("backup archive", () => {
     const file = archive.toString("base64");
     const wrong = await fresh.app.inject({ method: "POST", url: "/api/setup/restore", payload: { code: "CODE", password: "nope nope nope", file } });
     expect(wrong.json().error.code).toBe("wrong_password");
-    const junk = await fresh.app.inject({ method: "POST", url: "/api/setup/restore", payload: { code: "CODE", password: BACKUP_PASSWORD, file: "aGVsbG8=" } });
+    const junk = await fresh.app.inject({ method: "POST", url: "/api/setup/restore", payload: { code: "CODE", password: PASSWORD, file: "aGVsbG8=" } });
     expect(junk.json().error.code).toBe("not_a_backup");
-    const ok = await fresh.app.inject({ method: "POST", url: "/api/setup/restore", payload: { code: "CODE", password: BACKUP_PASSWORD, file } });
+    const ok = await fresh.app.inject({ method: "POST", url: "/api/setup/restore", payload: { code: "CODE", password: PASSWORD, file } });
     expect(ok.json()).toEqual({ ok: true, restarting: false });
     await fresh.app.close();
     fresh.db.close();

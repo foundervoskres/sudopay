@@ -1393,6 +1393,45 @@
   background: #dc2626;
 }
 
+/* ---- Backup: what to do when the server is gone ------------------------------------------ */
+
+.a-lost {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 8fr);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.a-lost dt,
+.a-lost dd {
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.a-lost dt {
+  font-weight: 500;
+  color: var(--ink);
+  padding-right: 16px;
+}
+.a-lost dd {
+  color: var(--sec);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+@media (max-width: 860px) {
+  .a-lost {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .a-lost dt {
+    padding-bottom: 0;
+  }
+  .a-lost dd {
+    border-top: 0;
+    padding-top: 2px;
+  }
+}
+
 /* ---- Telegram: who it writes to, what it sends ------------------------------------------ */
 
 .a-kv-mid {

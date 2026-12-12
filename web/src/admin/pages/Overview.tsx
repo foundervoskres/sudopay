@@ -166,7 +166,8 @@ function SetupChecklist({ checklist, wide }: { checklist: Checklist; wide?: bool
   }, []);
   const items: { key: string; done: boolean; title: string; sub: string; action?: ReactNode; extra?: ReactNode }[] = [
     { key: "telegram", done: checklist.telegram, title: t.ck.telegram, sub: checklist.telegram ? t.ck.telegramDone : t.ck.telegramSub, action: <Link to="/admin/settings/telegram" className="a-btn sm">{t.ck.connect}</Link> },
-    { key: "backup", done: checklist.backup_key, title: t.ck.backup, sub: checklist.backup_key ? t.ck.backupDone : t.ck.backupSub, action: <Link to="/admin/settings/wallet#backup" className="a-btn sm">{t.ck.write}</Link> },
+    { key: "file", done: checklist.backup_file, title: t.ck.file, sub: checklist.backup_file ? t.ck.fileDone : t.ck.fileSub, action: <Link to="/admin/settings/backup" className="a-btn sm">{t.ck.download}</Link> },
+    { key: "words", done: checklist.backup_key, title: t.ck.words, sub: checklist.backup_key ? t.ck.wordsDone : t.ck.wordsSub, action: <Link to="/admin/settings/backup#words" className="a-btn sm">{t.ck.write}</Link> },
     { key: "2fa", done: checklist.two_fa, title: t.ck.twoFa, sub: checklist.two_fa ? t.ck.twoFaDone : t.ck.twoFaSub, action: <Link to="/admin/settings/access#twofa" className="a-btn sm">{t.ck.enable}</Link> },
     {
       key: "domain",

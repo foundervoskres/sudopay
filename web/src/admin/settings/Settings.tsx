@@ -9,8 +9,9 @@ import { RulesSettings } from "./Rules";
 import { TelegramSettings } from "./Telegram";
 import { ApiSettings } from "./Api";
 import { AccessSettings } from "./Access";
+import { BackupSettings } from "./Backup";
 
-const SECTIONS = ["shop", "wallet", "networks", "rules", "telegram", "api", "access"] as const;
+const SECTIONS = ["shop", "wallet", "networks", "rules", "telegram", "api", "access", "backup"] as const;
 type Section = (typeof SECTIONS)[number];
 
 export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
@@ -24,9 +25,10 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
     telegram: t.settings.telegram,
     api: t.settings.api,
     access: t.settings.access,
+    backup: t.settings.backup,
   };
 
-  // "#backup", "#twofa", "#testnet": scroll to that block once it is on the page.
+  // "#words", "#twofa", "#testnet": scroll to that block once it is on the page.
   useEffect(() => {
     if (!loc.hash) return;
     let tries = 0;
@@ -59,6 +61,7 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
           {cur === "telegram" && <TelegramSettings />}
           {cur === "api" && <ApiSettings />}
           {cur === "access" && <AccessSettings />}
+          {cur === "backup" && <BackupSettings />}
         </div>
       </div>
     </Page>

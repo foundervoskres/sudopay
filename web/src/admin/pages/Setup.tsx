@@ -909,7 +909,7 @@ function RestoreStep({ code, setCode, onBack }: { code: string; setCode: (c: str
       <Field label={t.setup.backupFile} hint={t.setup.backupFileHint}>
         <input className="a-input a-file-input" type="file" accept=".sudopay,application/octet-stream" onChange={(e) => setFile(e.target.files?.[0] ?? null)} required />
       </Field>
-      <Field label={t.access.backupPassword}>
+      <Field label={t.setup.filePassword} hint={t.setup.filePasswordHint}>
         <input className="a-input" type="password" autoComplete="off" value={pw} onChange={(e) => setPw(e.target.value)} required />
       </Field>
       <FormError error={act.error} />

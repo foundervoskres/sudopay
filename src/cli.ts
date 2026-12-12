@@ -108,7 +108,7 @@ async function rescueWords(db: DB, count: number): Promise<void> {
   if (!Number.isInteger(count) || count < 1) throw new Error("Usage: rescue words [how many addresses to check, 2000 by default]");
   if (!TOKEN_NETWORKS.some((n) => getCollectAddress(db, n))) throw new Error("Finish the setup wizard first: it asks where to collect the money.");
   const input = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const words = (await input.question("Words of the old server's backup key, separated by spaces: ")).trim().toLowerCase().split(/\s+/).join(" ");
+  const words = (await input.question("The old server's recovery words, separated by spaces: ")).trim().toLowerCase().split(/\s+/).join(" ");
   input.close();
   if (!validateMnemonic(words, wordlist)) throw new Error("These words are not a valid key: check the spelling and the order.");
 

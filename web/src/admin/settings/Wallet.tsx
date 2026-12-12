@@ -57,7 +57,6 @@ function WalletBody({ w, reload }: { w: Wallet; reload: () => void }) {
       <GasCard w={w} />
       <EnergyCard />
       <SweepJournal sweeps={w.sweeps} reload={reload} />
-      <BackupKeyCard confirmed={w.backup_key_confirmed} reload={reload} />
       <WithdrawCard />
     </>
   );
@@ -500,47 +499,7 @@ function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void 
   );
 }
 
-// ---- backup key ------------------------------------------------------------------------
-
-function BackupKeyCard({ confirmed, reload }: { confirmed: boolean; reload: () => void }) {
-  const t = useT();
-  const s = useSession();
-  const [asking, setAsking] = useState(false);
-  const [shown, setShown] = useState<{ words: string[]; confirm_positions: number[] } | null>(null);
-  return (
-    <Card title={t.wallet.backupTitle} id="backup" aside={confirmed ? <Badge tone="green">{t.wallet.confirmed}</Badge> : <Badge tone="amber">{t.wallet.notConfirmed}</Badge>}>
-      <p className="a-text a-sec">{t.wallet.backupText}</p>
-      <div className="a-row">
-        <button type="button" className="a-btn" onClick={() => setAsking(true)}>
-          {t.wallet.showKey}
-        </button>
-      </div>
-      <ReauthModal
-        open={asking}
-        onClose={() => setAsking(false)}
-        title={t.wallet.showKeyTitle}
-        confirmLabel={t.wallet.show}
-        twoFa={s.twoFa}
-        onConfirm={async (r) => {
-          const res = await api.showBackupKey(r);
-          setAsking(false);
-          setShown(res);
-        }}
-      />
-      {shown && (
-        <BackupWordsModal
-          data={shown}
-          onClose={() => setShown(null)}
-          onConfirmed={() => {
-            setShown(null);
-            reload();
-            s.refresh();
-          }}
-        />
-      )}
-    </Card>
-  );
-}
+// ---- twelve words: shown and asked back (recovery words, a new wallet) ---------------------
 
 export function WordGrid({ words }: { words: string[] }) {
   return (
@@ -555,7 +514,7 @@ export function WordGrid({ words }: { words: string[] }) {
   );
 }
 
-/** Three words back, by position: the same check for the server key and a new wallet. */
+/** Three words back, by position: the same check for the recovery words and a new wallet. */
 export function WordCheck({ positions, onSubmit, busy, error, submitLabel }: { positions: number[]; onSubmit: (answers: Record<string, string>) => void; busy?: boolean; error?: unknown; submitLabel: string }) {
   const t = useT();
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -592,46 +551,6 @@ export function WordCheck({ positions, onSubmit, busy, error, submitLabel }: { p
         </button>
       </div>
     </form>
-  );
-}
-
-function BackupWordsModal({ data, onClose, onConfirmed }: { data: { words: string[]; confirm_positions: number[] }; onClose: () => void; onConfirmed: () => void }) {
-  const t = useT();
-  const [step, setStep] = useState<"show" | "check">("show");
-  const act = useAction();
-  return (
-    <Modal open onClose={onClose} title={t.wallet.backupTitle} wide>
-      {step === "show" ? (
-        <div className="a-stack">
-          <p className="a-text">{t.wallet.backupModalText(data.words.length)}</p>
-          <WordGrid words={data.words} />
-          <p className="a-hint">{t.wallet.writeOnPaper(data.confirm_positions.map((p) => `№${p}`).join(", "))}</p>
-          <div className="a-row a-gap-sm a-wrap">
-            <span className="a-hint">{t.wallet.ifServerDied}</span>
-          </div>
-          <Cmd cmd="docker exec -it sudopay rescue words" />
-          <div className="a-row a-end">
-            <button type="button" className="a-btn" onClick={onClose}>
-              {t.cancel}
-            </button>
-            <button type="button" className="a-btn primary" onClick={() => setStep("check")}>
-              {t.wallet.iWroteIt}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <WordCheck
-          positions={data.confirm_positions}
-          busy={act.busy}
-          error={act.error}
-          submitLabel={t.wallet.check}
-          onSubmit={async (answers) => {
-            const ok = await act.run(() => api.confirmBackupKey(answers));
-            if (ok) onConfirmed();
-          }}
-        />
-      )}
-    </Modal>
   );
 }
 

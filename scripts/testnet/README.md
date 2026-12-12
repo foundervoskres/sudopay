@@ -18,7 +18,7 @@ Last runs (2026-12-11):
 
 - Permanent address, two top-ups in a row (2026-12-12): BSC testnet and Nile. The Nile run caught a missing bandwidth cost: the second
   collection from one address within a day has no free bandwidth left.
-- Recovery with only the backup key, `rescue words` (2026-12-12): 2 USDT found and collected on BSC testnet, 6 USDT on Nile.
+- Recovery with only the recovery words, `rescue words` (2026-12-12): 2 USDT found and collected on BSC testnet, 6 USDT on Nile.
 
 Scenarios (2026-12-11): all 6 pass on BSC testnet and on Nile.
 
