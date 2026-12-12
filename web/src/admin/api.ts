@@ -138,6 +138,16 @@ export interface Overview {
   volume_today: string;
 }
 
+/** Money that came in over the last `days`, with the same stretch before it. */
+export interface ReceivedOver {
+  days: number;
+  total: string;
+  previous: string;
+  payments: number;
+  by_day: string[];
+  networks: { network: NetworkId; usd: string; payments: number }[];
+}
+
 export interface InvoiceAddress {
   network: NetworkId;
   address: string;
@@ -314,6 +324,7 @@ export const api = {
   rotateApiKey: () => post<{ api_key: string }>("/api/admin/api-key"),
 
   overview: () => get<Overview>("/api/admin/overview"),
+  receivedOver: (days: number) => get<ReceivedOver>(`/api/admin/received?days=${days}`),
   dismissGap: (index: number) => del<{ ok: true }>(`/api/admin/attention/chain-gaps/${index}`),
 
   invoices: (q: { status?: string; order_id?: string; limit?: number; before?: string }) => {

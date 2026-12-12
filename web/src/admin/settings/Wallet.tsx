@@ -18,6 +18,7 @@ import {
   Field,
   FormError,
   Modal,
+  Money,
   QrCode,
   ReauthField,
   ReauthModal,
@@ -74,7 +75,7 @@ function MoneyCard({ w, reload, coins }: { w: Wallet; reload: () => void; coins:
     <Card title={t.wallet.collectTitle}>
       {total > 0 && (
         <div className="a-money-total">
-          <span className="a-big">{usd(cents(total))}</span>
+          <Money value={cents(total)} className="a-big" />
           <span className="a-sec">{t.wallet.received}</span>
         </div>
       )}
@@ -99,7 +100,7 @@ function MoneyCard({ w, reload, coins }: { w: Wallet; reload: () => void; coins:
               </div>
               {r && (
                 <div className="a-money-sum">
-                  <span className="a-mono a-num">
+                  <span className="a-num">
                     {coin(r.amount)} {assetOf(n)}
                   </span>
                   {r.on_way ? (
@@ -510,7 +511,7 @@ function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void 
             const tx = x.transfer_tx ? txUrl(prefix, x.transfer_tx) : null;
             return (
               <div key={x.id} className="a-tr" role="row" title={x.error ?? undefined}>
-                <span className="a-mono a-sec">{dt(x.created_at, lang)}</span>
+                <span className="a-time a-sec">{dt(x.created_at, lang)}</span>
                 <span className="a-mono">{shortAddr(x.address)}</span>
                 <span className="r">
                   <span className="a-num">{coin(x.amount)}</span>

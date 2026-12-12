@@ -12,22 +12,12 @@ import { ApiSettings } from "./Api";
 import { AccessSettings } from "./Access";
 import { BackupSettings } from "./Backup";
 
-const SECTIONS = ["shop", "wallet", "networks", "rules", "telegram", "api", "access", "backup"] as const;
-type Section = (typeof SECTIONS)[number];
+export const SECTIONS = ["shop", "wallet", "networks", "rules", "telegram", "api", "access", "backup"] as const;
+export type Section = (typeof SECTIONS)[number];
 
 export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
   const t = useT();
   const cur: Section = (SECTIONS as readonly string[]).includes(section) ? (section as Section) : "shop";
-  const label: Record<Section, string> = {
-    shop: t.settings.shop,
-    wallet: t.settings.wallet,
-    networks: t.settings.networks,
-    rules: t.settings.rules,
-    telegram: t.settings.telegram,
-    api: t.settings.api,
-    access: t.settings.access,
-    backup: t.settings.backup,
-  };
   const how: Record<Section, string> = {
     shop: t.shop.how,
     wallet: t.wallet.how,
@@ -39,7 +29,7 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
     backup: t.backup.how,
   };
 
-  // On a phone the tabs scroll sideways: keep the open one in sight.
+  // The menu on the left lists the sections; on a phone there is no menu, so they are tabs. The tabs scroll sideways: keep the open one in sight.
   const tabs = useRef<HTMLElement>(null);
   useEffect(() => {
     const center = () => {
@@ -67,13 +57,13 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
 
   return (
     <Page
-      title={t.nav.settings}
+      title={t.settings[cur]}
       how={how[cur]}
       tabs={
-        <nav ref={tabs} className="a-tabs-line" aria-label={t.nav.settings}>
+        <nav ref={tabs} className="a-tabs-line a-set-tabs" aria-label={t.nav.settings}>
           {SECTIONS.map((s) => (
             <Link key={s} to={`/admin/settings/${s}`} className={s === cur ? "is-active" : ""} aria-current={s === cur ? "page" : undefined}>
-              {label[s]}
+              {t.settings[s]}
             </Link>
           ))}
           <button type="button" className="a-tabs-end" onClick={() => void logout()}>

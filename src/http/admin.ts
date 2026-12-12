@@ -14,7 +14,7 @@ import { formatCents, fromUnits, parseUsdCents } from "../money/decimal.js";
 import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
 import { getRules, saveRules, sweepThresholdCents, type Rules } from "../invoices/rules.js";
 import { gasSpentSince, networkFee } from "../invoices/network-fee.js";
-import { receivedTotals } from "../invoices/received.js";
+import { receivedOver, receivedTotals } from "../invoices/received.js";
 import { acceptInvoice, cancelInvoice, createInvoice, invoiceToApi, listInvoiceRows, markRefunded } from "../invoices/service.js";
 import { listRates } from "../rates/rates.js";
 import { getCollectAddress, recheckSweep, setCollectAddress } from "../sweep/common.js";
@@ -128,6 +128,11 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
         ) as { n: number }).n,
       ),
     };
+  });
+
+  app.get("/received", async (req) => {
+    const { days } = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }).parse(req.query);
+    return receivedOver(db, days, now());
   });
 
   // «Проверил» on a skipped-period notice.

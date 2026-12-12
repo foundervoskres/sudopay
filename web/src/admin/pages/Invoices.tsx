@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Attention, type Invoice, type InvoiceStatus } from "../api";
 import { assetOf, netShort, saveCsv } from "../fmt";
 import { navigate, type Loc } from "../router";
-import { Page } from "../Shell";
+import { CreateButton, Page } from "../Shell";
 import { useSession } from "../session";
 import { Card, Empty, ErrorState, Loading, Spinner, useI18n, useT } from "../ui";
 import { AttentionDecision, InvoiceDecision } from "./Decisions";
@@ -95,11 +95,14 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
     <Page
       title={t.nav.invoices}
       actions={
-        tab !== "orphans" && (
-          <button type="button" className="a-btn" onClick={exportCsv} disabled={!rows?.length}>
-            {t.inv.csv}
-          </button>
-        )
+        <>
+          {tab !== "orphans" && (
+            <button type="button" className="a-btn" onClick={exportCsv} disabled={!rows?.length}>
+              {t.inv.csv}
+            </button>
+          )}
+          <CreateButton />
+        </>
       }
       tabs={
         <div className="a-tabs-line" role="tablist">

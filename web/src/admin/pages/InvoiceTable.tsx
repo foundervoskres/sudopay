@@ -1,8 +1,8 @@
 import type { Invoice } from "../api";
-import { assetOf, coin, dt, statusBadge, usd } from "../fmt";
-import { NetLabel } from "../NetworkMode";
+import { assetOf, coin, dt, netShort, statusBadge, usd } from "../fmt";
 import { navigate } from "../router";
-import { Badge, Tag, useI18n } from "../ui";
+import { Badge, Money, Tag, useI18n } from "../ui";
+import { NetIcon } from "../../NetIcon";
 import { dec } from "../../format";
 
 /** What arrived, in the coin of the network the customer paid in. */
@@ -29,7 +29,7 @@ export function StatusCell({ inv }: { inv: Invoice }) {
   );
 }
 
-/** Invoices as rows; a click opens the invoice card. Rows that need a decision are tinted. */
+/** Invoices as rows; a click opens the invoice card. */
 export function InvoiceTable({ rows }: { rows: Invoice[] }) {
   const { t, lang } = useI18n();
   return (
@@ -44,60 +44,47 @@ export function InvoiceTable({ rows }: { rows: Invoice[] }) {
         <span role="columnheader" className="c-desc">
           {t.col.description}
         </span>
-        <span role="columnheader" className="r c-price">
-          {t.col.price}
-        </span>
-        <span role="columnheader" className="r c-got">
+        <span role="columnheader" className="c-got">
           {t.col.received}
-        </span>
-        <span role="columnheader" className="c-net">
-          {t.col.network}
         </span>
         <span role="columnheader" className="c-status">
           {t.col.status}
+        </span>
+        <span role="columnheader" className="r c-price">
+          {t.col.price}
         </span>
       </div>
       {rows.map((inv) => {
         const got = receivedCoin(inv);
         const net = invoiceNetwork(inv);
-        const hot = inv.status === "underpaid" || inv.status === "review";
         const open = () => navigate(`/admin/invoices/${inv.id}`);
         return (
           <div
             key={inv.id}
-            className={`a-tr is-link${hot ? " is-hot" : ""}`}
+            className="a-tr is-link"
             role="row"
             tabIndex={0}
             onClick={open}
             onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open())}
           >
-            <span className="a-mono a-sec c-date" role="cell">
+            <span className="a-time a-sec c-date" role="cell">
               {dt(inv.created_at, lang)}
             </span>
-            <span className="a-mono c-order" role="cell">
+            <span className="c-order" role="cell">
               {inv.order_id ? `#${inv.order_id}` : <span className="a-mute">{inv.id.slice(0, 12)}</span>}
             </span>
             <span className="c-desc" role="cell">
               {inv.description ?? <span className="a-mute">—</span>}
             </span>
-            <span className="a-num r c-price" role="cell">
-              {usd(inv.amount)}
-            </span>
-            <span className="r c-got" role="cell">
-              {got ? (
-                <>
-                  <span className="a-num">{got.amount}</span>
-                  <span className="a-unit">{assetOf(got.network)}</span>
-                </>
-              ) : (
-                <span className="a-mute">—</span>
-              )}
-            </span>
-            <span className="a-sec c-net" role="cell">
-              {net ? <NetLabel id={net} /> : "—"}
+            <span className="c-got a-sec" role="cell" title={net ? `${assetOf(net)} · ${netShort(net)}` : undefined}>
+              {net && <NetIcon id={net} size={18} />}
+              {got ? `${got.amount} ${assetOf(got.network)}` : <span className="a-mute">—</span>}
             </span>
             <span className="c-status" role="cell">
               <StatusCell inv={inv} />
+            </span>
+            <span className="r c-price" role="cell">
+              <Money value={inv.amount} />
             </span>
           </div>
         );

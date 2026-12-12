@@ -24,7 +24,7 @@ export function HealthPage() {
           const lastOk = hooks.events.find((e) => e.status === "delivered");
           const gaps = (s.overview?.attention ?? []).filter((a) => a.kind === "chain_gap");
           return (
-            <div className="a-grid-2">
+            <div className="a-grid-2 a-health">
               <Card title={t.health.networks} aside={<Link to="/admin/settings/networks" className="a-link">{t.settings.networks}</Link>}>
                 <div className="a-kvs">
                   {nets.available
@@ -139,7 +139,7 @@ export function HealthPage() {
                   </div>
                   <div className="a-kv">
                     <span className="a-kv-k">{t.health.lastDelivery}</span>
-                    <span className="a-kv-v a-mono a-sec">{lastOk?.delivered_at ? `${dt(lastOk.delivered_at, lang)} · ${lastOk.last_status ?? ""}` : "—"}</span>
+                    <span className="a-kv-v a-time a-sec">{lastOk?.delivered_at ? `${dt(lastOk.delivered_at, lang)} · ${lastOk.last_status ?? ""}` : "—"}</span>
                   </div>
                 </div>
               </Card>

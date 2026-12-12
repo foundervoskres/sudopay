@@ -25,7 +25,7 @@ export function LinksPage() {
   );
 
   return (
-    <Page title={t.nav.links} how={t.links.how} actions={newButton("a-btn")}>
+    <Page title={t.nav.links} how={t.links.how} actions={newButton("a-btn primary")}>
       {!!error && <ErrorState error={error} />}
       <Async load={load}>
         {({ data }) =>

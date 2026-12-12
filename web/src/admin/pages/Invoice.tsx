@@ -150,7 +150,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
                     <span>
                       <Badge tone={tone}>{t.payStatus[p.status]}</Badge>
                     </span>
-                    <span className="a-mono a-sec">{dt(p.seen_at, lang)}</span>
+                    <span className="a-time a-sec">{dt(p.seen_at, lang)}</span>
                   </div>
                 );
               })}
@@ -205,9 +205,9 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
             {inv.order_id && <KV k={t.col.order} v={<span className="a-mono">#{inv.order_id}</span>} />}
             {inv.link_id && <KV k={t.card.fromLink} v={<Link to="/admin/links" className="a-link">{t.open}</Link>} />}
             {inv.description && <KV k={t.col.description} v={inv.description} />}
-            <KV k={t.card.created} v={<span className="a-mono">{dt(inv.created_at, lang)}</span>} />
-            <KV k={t.card.timer} v={<span className="a-mono">{t.card.until(dt(inv.expires_at, lang))}</span>} />
-            {inv.paid_at && <KV k={t.card.paidAt} v={<span className="a-mono">{dt(inv.paid_at, lang)}</span>} />}
+            <KV k={t.card.created} v={<span className="a-time">{dt(inv.created_at, lang)}</span>} />
+            <KV k={t.card.timer} v={<span className="a-time">{t.card.until(dt(inv.expires_at, lang))}</span>} />
+            {inv.paid_at && <KV k={t.card.paidAt} v={<span className="a-time">{dt(inv.paid_at, lang)}</span>} />}
             {inv.metadata && <KV k="metadata" v={<span className="a-mono a-wrap">{JSON.stringify(inv.metadata)}</span>} />}
           </div>
         </Card>
@@ -294,7 +294,7 @@ function SweepLine({ sweep }: { sweep: Sweep }) {
     <div className="a-row a-wrap a-gap-sm a-sweep-line">
       <span className="a-sec">{t.card.sweep}</span>
       <Badge tone={sweepTone(sweep.status)}>{t.sweepStatus[sweep.status]}</Badge>
-      {sweep.finished_at && <span className="a-mono a-sec">{dt(sweep.finished_at, lang)}</span>}
+      {sweep.finished_at && <span className="a-time a-sec">{dt(sweep.finished_at, lang)}</span>}
       {tx && <ExtLink href={tx}>{shortHash(sweep.transfer_tx!)}</ExtLink>}
     </div>
   );
@@ -319,7 +319,7 @@ function History({ inv }: { inv: Invoice }) {
       {items.map((i, n) => (
         <li key={n} className={i.tone}>
           <span>{i.text}</span>
-          <span className="a-mono a-sec">{i.at ? dt(i.at, lang) : ""}</span>
+          <span className="a-time a-sec">{i.at ? dt(i.at, lang) : ""}</span>
         </li>
       ))}
     </ol>
@@ -334,7 +334,7 @@ function WebhookRow({ e, onResent }: { e: WebhookEvent; onResent: () => void }) 
     <div className="a-webhook">
       <div className="a-row a-between">
         <span className="a-mono">{e.type}</span>
-        <span className="a-mono a-sec">{dt(e.created_at, lang)}</span>
+        <span className="a-time a-sec">{dt(e.created_at, lang)}</span>
       </div>
       <div className="a-row a-between a-wrap a-gap-sm">
         <span className="a-row a-gap-sm">

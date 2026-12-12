@@ -36,7 +36,7 @@ export function TopupsPage({ loc }: { loc: Loc }) {
     <Page
       title={t.nav.topups}
       how={t.topups.how}
-      actions={newButton("a-btn")}
+      actions={newButton("a-btn primary")}
       tabs={
         <div className="a-tabs-line" role="tablist">
           {(["list", "addresses"] as const).map((id) => (
@@ -101,7 +101,7 @@ export function TopupsPage({ loc }: { loc: Loc }) {
                       const url = txUrl(s.networks?.explorer_tx[p.network], p.tx_hash);
                       return (
                         <div key={p.payment_id} className="a-tr" role="row">
-                          <span className="a-mono a-sec">{dt(p.seen_at, lang)}</span>
+                          <span className="a-time a-sec">{dt(p.seen_at, lang)}</span>
                           <span className="a-mono" title={p.customer_id}>
                             <span className="a-ellipsis">{p.customer_id}</span>
                           </span>

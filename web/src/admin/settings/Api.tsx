@@ -113,7 +113,7 @@ function WebhooksCard({ h, reload }: { h: Webhooks; reload: () => void }) {
             const tone: Tone = e.status === "delivered" ? "green" : e.status === "failed" ? "amber" : "blue";
             return (
               <div key={e.id} className="a-tr" role="row">
-                <span className="a-mono a-sec">{dt(e.created_at, lang)}</span>
+                <span className="a-time a-sec">{dt(e.created_at, lang)}</span>
                 <span className="a-mono">{e.type}</span>
                 <span className="a-mono">
                   {e.invoice_id ? (

@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { migrate, openDb, type DB } from "../src/db/index.js";
 import { MIGRATIONS } from "../src/db/migrations.js";
 import { setSetting } from "../src/db/settings.js";
-import { receivedTotals } from "../src/invoices/received.js";
+import { receivedOver, receivedTotals } from "../src/invoices/received.js";
 import { createSweep } from "../src/sweep/common.js";
 
 let n = 0;
@@ -33,6 +33,38 @@ it("sums confirmed payments per network, real and test money apart", () => {
   ]);
   setSetting(db, "testnet", true);
   expect(receivedTotals(db)).toMatchObject([{ network: "btc", usd: "90000.00" }]);
+});
+
+it("splits the last days by day and compares them with the days before", () => {
+  const DAY = 86_400_000;
+  const now = 100 * DAY;
+  const db = openDb(":memory:");
+  migrate(db);
+  const at = (days: number) => db.prepare("UPDATE payments SET confirmed_at = ? WHERE id = ?").run(now - days * DAY, `p${n}`);
+  pay(db, "usdt_trc20", "5000000", 500);
+  at(0.1);
+  pay(db, "usdt_trc20", "1000000", 100);
+  at(0.9);
+  pay(db, "btc", "8493", 826);
+  at(6.5);
+  pay(db, "btc", "8493", 300);
+  at(7.5);
+  pay(db, "btc", "8493", 9999);
+  at(15);
+  pay(db, "usdt_trc20", "5000000", 700, "detected");
+  pay(db, "usdt_trc20", "5000000", 700, "confirmed", 1);
+  at(0.1);
+  expect(receivedOver(db, 7, now)).toEqual({
+    days: 7,
+    total: "14.26",
+    previous: "3.00",
+    payments: 3,
+    by_day: ["8.26", "0.00", "0.00", "0.00", "0.00", "0.00", "6.00"],
+    networks: [
+      { network: "usdt_trc20", usd: "6.00", payments: 2 },
+      { network: "btc", usd: "8.26", payments: 1 },
+    ],
+  });
 });
 
 it("payments made before the upgrade get the mode the shop is in", () => {

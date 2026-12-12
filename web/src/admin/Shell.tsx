@@ -12,7 +12,7 @@ import { InvoicePage } from "./pages/Invoice";
 import { HealthPage } from "./pages/Health";
 import { LinksPage } from "./pages/Links";
 import { TopupsPage } from "./pages/Topups";
-import { SettingsPage } from "./settings/Settings";
+import { SECTIONS, SettingsPage, type Section } from "./settings/Settings";
 
 const RELEASES = "https://github.com/foundervoskres/sudopay/releases";
 const REFRESH_MS = 30_000;
@@ -104,7 +104,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
   return (
     <SessionContext.Provider value={session}>
       <div className="a-app">
-        <Sidebar section={section} />
+        <Sidebar section={section} sub={loc.path.split("/")[3] ?? "shop"} />
         <div className="a-main">
           <Banners />
           {page}
@@ -116,11 +116,11 @@ export function AdminShell({ loc }: { loc: Loc }) {
   );
 }
 
-/** White header across the page (title, what the page is for, its actions, tabs) and the gray body with cards. */
+/** One column: title, what the page is for, its actions, tabs, then the content. */
 export function Page({ title, sub, how, back, actions, tabs, children }: { title: ReactNode; sub?: ReactNode; how?: string; back?: { to: string; label: string }; actions?: ReactNode; tabs?: ReactNode; children: ReactNode }) {
   return (
-    <>
-      <header className={`a-top${tabs ? " has-tabs" : ""}`}>
+    <div className="a-page">
+      <header className="a-top">
         {back && (
           <Link to={back.to} className="a-back">
             <IcBack />
@@ -137,12 +137,24 @@ export function Page({ title, sub, how, back, actions, tabs, children }: { title
         {how && <p className="a-how">{how}</p>}
         {tabs}
       </header>
-      <div className="a-page">{children}</div>
-    </>
+      {children}
+    </div>
   );
 }
 
-function NavItem({ to, icon, label, active, badge }: { to: string; icon: ReactNode; label: string; active?: boolean; badge?: number }) {
+/** "Create invoice" in the header of Overview and Invoices. On a phone it is in the bottom bar. */
+export function CreateButton() {
+  const t = useT();
+  const s = useSession();
+  return (
+    <button type="button" className="a-btn primary desk-only" onClick={s.createInvoice}>
+      <IcPlus />
+      {t.createInvoice}
+    </button>
+  );
+}
+
+function NavItem({ to, icon, label, active, badge }: { to: string; icon?: ReactNode; label: string; active?: boolean; badge?: number }) {
   return (
     <Link to={to} className={`a-nav-item${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined}>
       {icon}
@@ -156,7 +168,8 @@ function needsDecision(o: { attention: { kind: string }[] } | null): number {
   return o ? o.attention.filter((a) => a.kind === "invoice_underpaid" || a.kind === "invoice_review" || a.kind === "payment_without_invoice" || a.kind === "deposit_review").length : 0;
 }
 
-function Sidebar({ section }: { section: string }) {
+/** Menu; inside Settings it lists the settings sections instead, with a way back on top. */
+function Sidebar({ section, sub }: { section: string; sub: string }) {
   const t = useT();
   const s = useSession();
   const name = s.shopName ?? "SudoPay";
@@ -168,9 +181,22 @@ function Sidebar({ section }: { section: string }) {
         </span>
         <span className="a-brand-text">
           <span className="a-brand-name">{name}</span>
-          <span className="a-brand-sub">sudopay</span>
         </span>
       </div>
+      {section === "settings" ? (
+        <nav className="a-nav" aria-label={t.nav.settings}>
+          <Link to="/admin" className="a-nav-item a-nav-back">
+            <IcBack />
+            <span className="a-nav-label">{t.nav.settings}</span>
+          </Link>
+          {SECTIONS.map((s: Section) => (
+            <NavItem key={s} to={`/admin/settings/${s}`} label={t.settings[s]} active={sub === s} />
+          ))}
+          <button type="button" className="a-nav-item a-logout" onClick={() => void logout()}>
+            {t.logout}
+          </button>
+        </nav>
+      ) : (
       <nav className="a-nav" aria-label={t.nav.label}>
         <NavItem to="/admin" icon={<IcOverview />} label={t.nav.overview} active={section === ""} />
         <NavItem to="/admin/invoices" icon={<IcInvoices />} label={t.nav.invoices} active={section === "invoices"} badge={needsDecision(s.overview)} />
@@ -179,10 +205,7 @@ function Sidebar({ section }: { section: string }) {
         <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
         <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
       </nav>
-      <button type="button" className="a-nav-item a-side-create" onClick={s.createInvoice}>
-        <IcPlus />
-        <span className="a-nav-label">{t.createInvoice}</span>
-      </button>
+      )}
       <SideFooter />
     </aside>
   );

@@ -6,6 +6,7 @@ import { create } from "qrcode";
 import { ApiError, type Reauth } from "./api";
 import type { ADict, Lang } from "./i18n";
 import { addressChunks } from "../format";
+import { usd } from "./fmt";
 
 // ---- i18n context -------------------------------------------------------------------
 
@@ -205,6 +206,17 @@ export function Callout({
       )}
       {children && <div className="a-callout-actions">{children}</div>}
     </div>
+  );
+}
+
+/** "$3 747.66" with the cents small and gray. */
+export function Money({ value, className = "a-num" }: { value: string | number; className?: string }) {
+  const [whole, cents] = usd(value).split(".");
+  return (
+    <span className={className}>
+      {whole}
+      <span className="a-cents">.{cents}</span>
+    </span>
   );
 }
 
