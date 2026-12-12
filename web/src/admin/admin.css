@@ -94,13 +94,6 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.a-big {
-  font-weight: 500;
-  font-size: 28px;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-}
 .a-huge {
   font-weight: 500;
   font-size: 36px;
@@ -718,9 +711,6 @@
 .a-settings-body .a-card.is-flush {
   padding: 24px 0 32px;
 }
-.a-settings-body .a-kv-wide {
-  align-items: baseline;
-}
 .a-settings-body .a-card.is-flush > .a-pad {
   padding: 0;
 }
@@ -1037,7 +1027,7 @@
   background: var(--accH);
 }
 /* gray on gray would melt */
-:is(.a-inset, .a-callout, .a-wblock, .a-file, .a-linkbox) .a-btn:not(.primary) {
+:is(.a-inset, .a-callout, .a-file, .a-linkbox) .a-btn:not(.primary) {
   background: var(--surf);
   box-shadow: inset 0 0 0 1px var(--bord);
 }
@@ -1343,22 +1333,11 @@
   transform: translateX(14px);
   background: var(--surf);
 }
-.a-toggles {
-  display: flex;
-  flex-direction: column;
-}
-.a-toggles > * + * {
-  border-top: 1px solid var(--line);
-}
 .a-toggle-row {
   display: flex;
   align-items: center;
   gap: 16px;
   padding: 12px 0;
-}
-.a-toggles > :first-child,
-.a-toggles > :first-child .a-toggle-row {
-  padding-top: 2px;
 }
 .a-toggle-text {
   display: flex;
@@ -1450,31 +1429,6 @@
 .a-filters .a-select {
   width: auto;
 }
-.a-details > summary {
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--sec);
-  padding: 4px 0;
-  list-style: none;
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
-.a-details > summary::-webkit-details-marker {
-  display: none;
-}
-.a-details > summary::before {
-  content: "›";
-  transition: transform 0.15s;
-  display: inline-block;
-}
-.a-details[open] > summary::before {
-  transform: rotate(90deg);
-}
-.a-details[open] > summary {
-  margin-bottom: 12px;
-}
 
 /* choice tiles */
 .a-choice-grid {
@@ -1505,29 +1459,6 @@
 .a-choice:disabled {
   opacity: 0.5;
   cursor: default;
-}
-.a-choice-lg {
-  padding: 18px 20px;
-  gap: 8px;
-}
-
-/* confirmations: three levels per coin */
-.a-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px 0;
-  border-top: 1px solid var(--line);
-  font-size: 14px;
-}
-.a-confirm:last-child {
-  padding-bottom: 0;
-}
-.a-confirm .a-choice-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.a-confirm .a-choice {
-  padding: 11px 14px;
 }
 
 /* badges and dots: color only for status */
@@ -1905,82 +1836,6 @@
 }
 
 /* key-value */
-/* Settings → Wallet: coins as rows of one list */
-.a-money-total {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 13px;
-}
-.a-money-bar {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  border-radius: 4px;
-  overflow: hidden;
-}
-.a-money-bar span {
-  flex-basis: 0;
-  min-width: 4px;
-}
-.a-money-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
-}
-.a-money-row:first-child {
-  border-top: 0;
-}
-.a-money-row > .net-icon {
-  flex: none;
-}
-.a-money-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-}
-.a-money-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--ink);
-}
-.a-money-to {
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--sec);
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.a-money-to:hover {
-  color: var(--ink);
-}
-.a-money-copied {
-  margin-left: 8px;
-  color: var(--grnT);
-  white-space: nowrap;
-}
-.a-money-sum {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  font-size: 14px;
-  color: var(--ink);
-}
-.a-money-way {
-  color: var(--ambT);
-}
 .a-kvs {
   display: flex;
   flex-direction: column;
@@ -2012,21 +1867,10 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.a-kv-wide {
-  align-items: center;
-}
 .a-kv-v.a-stack-sm {
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: flex-start;
-}
-.a-kv-wide .a-kv-k {
-  width: 140px;
-}
-.a-kv-wide .a-kv-v {
-  flex: 1;
-  justify-content: space-between;
-  text-align: left;
 }
 
 /* ---- money, addresses, code ------------------------------------------------------------ */
@@ -2332,10 +2176,12 @@
   gap: 12px;
 }
 .a-gas {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-}
-.a-gas > .a-row {
-  width: 100%;
+  gap: 10px;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 
@@ -2346,41 +2192,284 @@
   margin: -2px 6px 0 0;
 }
 
-/* real money / test mode, above the list of networks */
-.a-mode {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.a-page-head:has(.a-mode) {
+  align-items: center;
 }
-.a-mode .a-seg {
+/* real money / test mode: big and the same on the Wallet page and in setup */
+.a-mode {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  align-self: stretch;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--seg-track);
 }
-.a-mode .a-seg button {
-  height: 38px;
+.a-mode button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--sec);
   font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.a-mode-note {
+.a-mode button i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bord);
+}
+.a-mode button.is-on {
+  background: var(--seg-on);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+}
+.a-mode button.is-on i {
+  background: var(--grn);
+}
+.a-mode button.is-on.is-test {
+  background: var(--ambBg);
+  color: var(--ambT);
+  box-shadow: inset 0 0 0 1px var(--ambBd);
+}
+.a-mode button.is-on.is-test i {
+  background: var(--amb);
+}
+.a-mode button:disabled {
+  cursor: default;
+}
+
+/* ---- Wallet: a card per coin. Is it on, where the money goes, is there gas ---------------- */
+
+.a-wcoins {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.a-wcoin {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 20px 22px 14px;
+  border-radius: 14px;
+  background: var(--surf);
+  box-shadow: var(--shadow);
+}
+.a-wcoin.is-off {
+  background: var(--side);
+}
+.a-wcoin.is-off .net-icon {
+  filter: grayscale(1);
+}
+.a-wcoin-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 16px;
+}
+.a-wcoin-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.a-coin-title {
+  font-size: 16px;
+  font-weight: 500;
+}
+.a-coin-title > span {
+  color: var(--sec);
+  font-weight: 400;
+}
+.a-wcoin-state {
   font-size: 13px;
-  line-height: 1.45;
   color: var(--sec);
 }
-.a-mode-note.is-test {
+.a-wcoin-state.tone-green {
+  color: var(--grnT);
+}
+.a-wcoin-state.tone-amber {
   color: var(--ambT);
 }
-.a-toggle-row.is-off .a-strong,
-.a-toggle-row.is-off .net-icon {
-  opacity: 0.5;
+.a-wcoin-state .a-dotted {
+  gap: 6px;
 }
-.a-off-tag {
+.a-wcoin-state .a-dot {
+  width: 7px;
+  height: 7px;
+}
+.a-wcoin-head .a-switch {
+  width: 46px;
+  height: 28px;
+  border-radius: 14px;
+  padding: 3px;
+}
+.a-wcoin-head .a-switch-thumb {
+  width: 22px;
+  height: 22px;
+}
+.a-wcoin-head .a-switch[data-checked] .a-switch-thumb {
+  transform: translateX(18px);
+}
+.a-wcoin-why {
+  padding: 16px 0 8px;
+  border-top: 1px solid var(--line);
+  color: var(--sec);
+  line-height: 1.5;
+}
+.a-wrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 53px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.a-wrow-k {
   flex: none;
+  width: 118px;
+  font-size: 13px;
+  color: var(--sec);
+}
+.a-wrow-v {
+  flex: 1;
+  min-width: 0;
+}
+.a-wshort {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  cursor: pointer;
+}
+.a-wshort:hover {
+  color: var(--acc);
+}
+.a-wdest {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.a-wcoin-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
   font-size: 12px;
   color: var(--sec);
-  background: var(--inset);
-  border-radius: 6px;
-  padding: 4px 8px;
 }
+.a-wcame {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.a-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: var(--sec);
+  cursor: pointer;
+}
+.a-more:hover {
+  color: var(--ink);
+}
+.a-more svg {
+  width: 14px;
+  height: 14px;
+  transform: rotate(90deg);
+}
+.a-more[aria-expanded="true"] svg {
+  transform: rotate(-90deg);
+}
+.a-wmore {
+  margin-top: 12px;
+}
+.a-wlinks {
+  padding: 0 4px;
+  font-size: 13px;
+}
+.a-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* setup: coins and the next things to do, rows of one card */
+.a-wblock.a-scoins {
+  gap: 0;
+  padding-block: 2px;
+}
+.a-scoin {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 0;
+}
+.a-scoin + .a-scoin {
+  border-top: 1px solid var(--line);
+}
+.a-scoin.is-off :is(.net-icon, .a-coin-title) {
+  opacity: 0.5;
+}
+.a-scoin-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.a-scoin .a-coin-title {
+  font-size: 15px;
+}
+.a-fits {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--grnT);
+}
+.a-fits svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.a-next-ic,
+.a-done-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--hov);
+}
+.a-done-ic {
+  width: 44px;
+  height: 44px;
+  margin-bottom: -8px;
+  background: var(--grnBg);
+  color: var(--grnT);
+}
+.a-done-ic svg {
+  width: 22px;
+  height: 22px;
+}
+
 
 /* setup: what the phrase gave, one row per network */
 .a-wblock.a-derived {
@@ -2517,7 +2606,7 @@
   padding: 6vh 16px 48px;
 }
 .a-auth-main.is-wide {
-  max-width: 880px;
+  max-width: 632px;
   padding-top: 16px;
 }
 .a-auth-card {
@@ -2543,9 +2632,9 @@
 .a-wsteps {
   list-style: none;
   padding: 0;
-  margin: 0 0 16px;
+  margin: 0 0 32px;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 .a-wsteps li {
@@ -2585,12 +2674,6 @@
   flex: none;
   color: var(--grnT);
 }
-.a-wcard {
-  background: var(--surf);
-  border-radius: 16px;
-  padding: 28px 32px;
-  box-shadow: var(--shadow);
-}
 .a-whead {
   display: flex;
   flex-direction: column;
@@ -2602,9 +2685,10 @@
   max-width: 640px;
 }
 .a-wblock {
-  background: var(--inset);
-  border-radius: 12px;
-  padding: 16px;
+  background: var(--surf);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 18px 22px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2625,8 +2709,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
+}
+.a-wnav .a-btn {
+  height: 44px;
+  padding: 0 22px;
 }
 .a-desk-spacer {
   display: block;
@@ -2700,16 +2786,6 @@
 @media (max-width: 860px) {
   .a-side {
     display: none !important;
-  }
-  .a-money-row {
-    display: grid;
-    grid-template-columns: 32px minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 10px 12px;
-  }
-  .a-money-row > .a-btn {
-    grid-column: 2;
-    justify-self: start;
   }
   .phone-only {
     display: revert;
@@ -2791,19 +2867,30 @@
   .a-form-grid,
   .a-choice-grid,
   .a-gas-grid,
-  .a-confirm .a-choice-grid {
+  .a-wcoins {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .a-confirm .a-choice-grid {
-    gap: 8px;
-  }
-  .a-confirm .a-choice {
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: baseline;
   }
   .a-desk-spacer {
     display: none;
+  }
+  /* the mode switch goes under the title, full width */
+  .a-page-head:has(.a-mode) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .a-mode {
+    display: grid;
+    width: 100%;
+  }
+  .a-mode button {
+    padding: 0 8px;
+  }
+  .a-wcoin {
+    padding: 18px 18px 14px;
+  }
+  .a-wrow-k {
+    width: 88px;
   }
   .a-search {
     max-width: none;
@@ -2922,14 +3009,6 @@
   .a-hook-table .a-tr > :nth-child(4) { grid-area: status; justify-content: flex-end; }
   .a-hook-table .a-tr > :nth-child(5) { grid-area: response; justify-content: flex-end; font-size: 12px; }
   .a-hook-table .a-tr > :nth-child(6) { grid-area: resend; justify-content: flex-end; }
-  .a-kv-wide {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-  }
-  .a-kv-wide .a-kv-k {
-    width: auto;
-  }
   .a-words,
   .a-word-inputs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3023,19 +3102,14 @@
   .a-auth-main.is-wide {
     padding: 8px 12px 32px;
   }
-  .a-wcard {
-    padding: 20px 16px;
-    border-radius: 14px;
+  .a-wsteps {
+    margin-bottom: 24px;
+  }
+  .a-wblock {
+    padding-inline: 16px;
   }
   .a-wsteps {
     gap: 4px;
-  }
-  .a-wsteps li span {
-    display: none;
-  }
-  .a-wsteps li.is-on span {
-    display: flex;
-    overflow: visible;
   }
   .a-wnav .a-btn {
     padding: 0 14px;

@@ -62,7 +62,7 @@ customer ──► one-time address on your server ──► your wallet        
 customer ──────────────────────────────────────► your wallet        BTC, LTC
 ```
 
-**USDT.** Every payment gets its own address. Right after the payment SudoPay moves the money to your wallet. The transfer costs gas, so keep a little TRX and BNB on the gas wallet (its address is in Settings → Wallet):
+**USDT.** Every payment gets its own address. Right after the payment SudoPay moves the money to your wallet. The transfer costs gas, so keep a little TRX and BNB on the gas wallet (Wallet → Top up shows its address):
 
 | Network | One collection | |
 |---|---|---|
@@ -115,7 +115,7 @@ Complete receivers: [Node](examples/webhook.mjs), [Python](examples/webhook.py),
 | **A collection is "under review"** | Press "Check again": the server finds the transfer on chain or sends it once more. The money never goes twice. |
 | **Gas ran out** | Customers can still pay, and the money waits on its addresses. Top up the gas wallet and collection goes on by itself. |
 | **You forgot the password** | `docker exec sudopay reset-password` on the server. |
-| **You need all the money out now** | "Withdraw everything to my wallet" in Settings → Wallet, or `docker exec sudopay rescue` on the server. |
+| **You need all the money out now** | "Withdraw everything to my wallet" in Settings → Backup, or `docker exec sudopay rescue` on the server. |
 | **The server died or you're moving** | Install SudoPay on the new server and pick "Restore from backup" on the first screen. |
 | **The server died and there is no backup** | Install again, finish the wizard and run `docker exec -it sudopay rescue words` with the server's recovery words. It collects the USDT left on the old addresses. |
 

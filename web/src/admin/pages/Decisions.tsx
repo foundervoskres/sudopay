@@ -113,7 +113,7 @@ export function AttentionDecision({ item, onDone }: { item: Attention; onDone: (
         <ActButton primary run={() => api.recheckSweep(item.id)} onDone={onDone}>
           {t.dec.recheck}
         </ActButton>
-        <Link to="/admin/settings/wallet#sweeps" className="a-btn sm">
+        <Link to="/admin/wallet/log" className="a-btn sm">
           {t.dec.sweepJournal}
         </Link>
         {addr && <ExtLink href={addr} className="a-btn sm">{t.dec.openAddress}</ExtLink>}
@@ -123,7 +123,7 @@ export function AttentionDecision({ item, onDone }: { item: Attention; onDone: (
   if (item.kind === "low_gas") {
     return (
       <Callout title={t.dec.gasTitle(item.coin)} what={t.dec.gasWhat(`${item.balance} ${item.coin}`)} todo={t.dec.gasTodo}>
-        <Link to="/admin/settings/wallet#gas" className="a-btn sm">
+        <Link to="/admin/wallet#gas" className="a-btn sm">
           {t.dec.gasOpen}
         </Link>
       </Callout>

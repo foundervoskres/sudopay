@@ -4,15 +4,13 @@ import { IcLogout } from "../icons";
 import { logout, Page } from "../Shell";
 import { useT } from "../ui";
 import { ShopSettings } from "./Shop";
-import { WalletSettings } from "./Wallet";
-import { NetworksSettings } from "./Networks";
 import { RulesSettings } from "./Rules";
 import { TelegramSettings } from "./Telegram";
 import { ApiSettings } from "./Api";
 import { AccessSettings } from "./Access";
 import { BackupSettings } from "./Backup";
 
-export const SECTIONS = ["shop", "wallet", "networks", "rules", "telegram", "api", "access", "backup"] as const;
+export const SECTIONS = ["shop", "rules", "telegram", "api", "access", "backup"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
@@ -20,8 +18,6 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
   const cur: Section = (SECTIONS as readonly string[]).includes(section) ? (section as Section) : "shop";
   const how: Record<Section, string> = {
     shop: t.shop.how,
-    wallet: t.wallet.how,
-    networks: t.nets.how,
     rules: t.rules.how,
     telegram: t.tg.how,
     api: t.apiS.how,
@@ -41,7 +37,7 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
     void document.fonts.ready.then(center); // the web font makes the tabs wider
   }, [cur]);
 
-  // "#words", "#twofa", "#testnet": scroll to that block once it is on the page.
+  // "#words", "#twofa": scroll to that block once it is on the page.
   useEffect(() => {
     if (!loc.hash) return;
     let tries = 0;
@@ -74,8 +70,6 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
     >
       <div className="a-settings-body">
         {cur === "shop" && <ShopSettings />}
-        {cur === "wallet" && <WalletSettings />}
-        {cur === "networks" && <NetworksSettings />}
         {cur === "rules" && <RulesSettings />}
         {cur === "telegram" && <TelegramSettings />}
         {cur === "api" && <ApiSettings />}

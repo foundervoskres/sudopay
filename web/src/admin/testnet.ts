@@ -1,5 +1,5 @@
 // Where to get testnet coins. Every faucet link lives here; the block shows only in testnet mode
-// (wizard «Газ», Settings → Networks; linked from System status).
+// (setup «Газ», Wallet; linked from System status).
 
 import type { NetworkId } from "./api";
 import type { Lang } from "./i18n";
@@ -104,8 +104,8 @@ export const TESTNET_ITEMS: TestnetItem[] = [
     coin: "CatFee Nile",
     network: "usdt_trc20",
     what: {
-      ru: "проверить аренду энергии TRON: ключ и секрет — в Настройки → Кошелёк → Энергия TRON",
-      en: "test TRON energy rental: key and secret go to Settings → Wallet → TRON energy",
+      ru: "проверить аренду энергии TRON: ключ и секрет — в Кошелёк → USDT TRON → Ещё → Энергия",
+      en: "test TRON energy rental: key and secret go to Wallet → USDT TRON → More → Energy",
     },
     links: [
       { label: { ru: "Кабинет CatFee Nile", en: "CatFee Nile dashboard" }, href: "http://v2.tron-nile.catfee.io" },

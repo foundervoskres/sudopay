@@ -146,7 +146,7 @@ function MoneyCards({ o, hideEmpty }: { o: Overview; hideEmpty: boolean }) {
       <section className="a-card a-where">
         <header className="a-card-head">
           <h2 className="a-h2">{t.ov.where}</h2>
-          <Link to="/admin/settings/wallet" className="a-link">
+          <Link to="/admin/wallet" className="a-link">
             {t.ov.wallets}
           </Link>
         </header>
@@ -255,7 +255,7 @@ function SetupChecklist({ o }: { o: Overview }) {
       ),
       extra: domainOpen && !checklist.domain ? <DomainSteps /> : null,
     },
-    { key: "wallet", done: checklist.collect_addresses, title: t.ck.wallet, sub: checklist.collect_addresses ? t.ck.walletDone : t.ck.walletSub, action: <Link to="/admin/settings/wallet" className="a-btn sm">{t.ck.fill}</Link> },
+    { key: "wallet", done: checklist.collect_addresses, title: t.ck.wallet, sub: checklist.collect_addresses ? t.ck.walletDone : t.ck.walletSub, action: <Link to="/admin/wallet" className="a-btn sm">{t.ck.fill}</Link> },
     { key: "shop", done: checklist.shop, title: t.ck.shop, sub: t.ck.shopSub, action: <Link to="/admin/settings/shop" className="a-btn sm">{t.ck.fill}</Link> },
     {
       key: "payment",

@@ -5,7 +5,7 @@ import { ago, dt, fileSize } from "../fmt";
 import { IcFile, IcLock } from "../icons";
 import { useSession } from "../session";
 import { Async, Badge, Card, Cmd, Field, FormError, Modal, ReauthModal, Spinner, Switch, useAction, useI18n, useLoad, useT } from "../ui";
-import { WordCheck, WordGrid } from "./Wallet";
+import { WordCheck, WordGrid } from "../words";
 
 /** What brings the shop back when the server is gone: the file (everything) and the words (the money only). */
 export function BackupSettings() {
@@ -22,6 +22,7 @@ export function BackupSettings() {
             <LockCard />
             <WordsCard confirmed={b.key_confirmed} reload={reload} />
             <LostCard />
+            <WithdrawCard />
             <AutoNote auto={b.auto} />
           </>
         )}
@@ -275,6 +276,43 @@ function LostCard() {
         <dt>{b.haveNothing}</dt>
         <dd>{b.haveNothingText}</dd>
       </dl>
+    </Card>
+  );
+}
+
+/** Not for every day: USDT leaves for the owner's wallet by itself after each payment. */
+function WithdrawCard() {
+  const t = useT();
+  const s = useSession();
+  const [asking, setAsking] = useState(false);
+  const [started, setStarted] = useState(false);
+  return (
+    <Card title={t.wallet.withdrawTitle} id="withdraw">
+      <p className="a-text a-sec">{t.wallet.withdrawText}</p>
+      <div className="a-row a-wrap">
+        <button type="button" className="a-btn" onClick={() => setAsking(true)} disabled={started}>
+          {t.wallet.withdrawTitle}
+        </button>
+        {started && <span className="a-grn">{t.wallet.withdrawStarted}</span>}
+      </div>
+      <p className="a-hint">{t.wallet.rescueHint}</p>
+      <Cmd cmd="docker exec sudopay rescue" />
+      <p className="a-hint">{t.wallet.exportHint}</p>
+      <Cmd cmd={`docker exec sudopay rescue export-key ${t.wallet.addressPlaceholder}`} />
+      <p className="a-hint">{t.wallet.btcRescue}</p>
+      <ReauthModal
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={t.wallet.withdrawTitle}
+        text={t.wallet.withdrawConfirm}
+        confirmLabel={t.wallet.withdrawGo}
+        twoFa={s.twoFa}
+        onConfirm={async (r) => {
+          await api.withdrawAll(r);
+          setAsking(false);
+          setStarted(true);
+        }}
+      />
     </Card>
   );
 }

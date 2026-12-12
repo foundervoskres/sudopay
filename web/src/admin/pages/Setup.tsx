@@ -2,17 +2,19 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, type NetworkId, type Networks, type Reauth } from "../api";
 import { NETWORK_ORDER, isEvm, isTron, TOKEN_NETS, cents } from "../fmt";
 import { navigate } from "../router";
-import { Addr, Badge, Callout, Cmd, CopyButton, Ends, ExtLink, Field, FormError, Loading, QrCode, ReauthField, reauthFilled, Spinner, ToggleRow, useAction, useI18n, useT } from "../ui";
+import { Addr, Badge, Callout, Cmd, CopyButton, Ends, ExtLink, Field, FormError, Loading, QrCode, ReauthField, reauthFilled, Spinner, Switch, useAction, useI18n, useT } from "../ui";
 import { AuthFrame } from "./AuthFrame";
 import { TwoFaSetup } from "../settings/Access";
-import { needsType, WordCheck, WordGrid } from "../settings/Wallet";
+import { WordCheck, WordGrid } from "../words";
+import { CoinName } from "./Wallet";
+import { needsType } from "./WalletParts";
 import { NetIcon } from "../../NetIcon";
-import { ModeSwitch, NetLabel, useNetSub } from "../NetworkMode";
+import { ModeSwitch, NetLabel } from "../NetworkMode";
 import { TestnetCoins } from "../TestnetCoins";
-import { IcCheck } from "../icons";
+import { IcCheck, IcCode, IcGas, IcInvoices } from "../icons";
 
-type Step = "code" | "owner" | "networks" | "wallet" | "gas" | "done";
-const STEPS: Step[] = ["code", "owner", "networks", "wallet", "gas", "done"];
+type Step = "code" | "owner" | "wallet" | "done";
+const STEPS: Step[] = ["code", "owner", "wallet", "done"];
 const KEY = "sudopay:setup";
 
 interface Saved {
@@ -64,7 +66,7 @@ export function Setup() {
         return;
       }
       const me = await api.me().catch(() => null);
-      if (me && saved && saved.ownerCreated) setState(saved);
+      if (me && saved && saved.ownerCreated) setState({ ...saved, step: STEPS.includes(saved.step) ? saved.step : "wallet" });
       else navigate(me ? "/admin" : "/login", { replace: true });
     })();
   }, []);
@@ -136,19 +138,15 @@ export function Setup() {
               go({ ownerCreated: true, username });
             }}
             onTwoFa={() => go({ twoFa: true })}
-            onNext={() => go({ step: "networks" })}
+            onNext={() => go({ step: "wallet" })}
             onRestore={() => setRestore(true)}
           />
-        ) : state.step === "networks" ? (
-          <NetworksStep selected={state.selected} onNext={(selected) => go({ step: "wallet", selected })} onBack={() => go({ step: "owner" })} />
         ) : state.step === "wallet" ? (
-          <WalletStep state={state} password={password.current} onNext={() => go({ step: "gas" })} onBack={() => go({ step: "networks" })} />
-        ) : state.step === "gas" ? (
-          <GasStep selected={state.selected} onNext={() => go({ step: "done" })} onBack={() => go({ step: "wallet" })} />
+          <WalletStep state={state} password={password.current} onNext={(selected) => go({ step: "done", selected })} onBack={() => go({ step: "owner" })} />
         ) : (
           <DoneStep
             selected={state.selected}
-            onBack={() => go({ step: "gas" })}
+            onBack={() => go({ step: "wallet" })}
             onFinish={() => {
               save(null);
               navigate("/admin", { replace: true });
@@ -160,11 +158,9 @@ export function Setup() {
   );
 }
 
-function StepHead({ n, title, text }: { n?: number; title: string; text?: string }) {
-  const t = useT();
+function StepHead({ title, text }: { title: string; text?: string }) {
   return (
     <header className="a-whead">
-      {n !== undefined && <span className="a-lbl">{t.setup.stepOf(n, 5)}</span>}
       <h1 className="a-h1">{title}</h1>
       {text && <p className="a-sec">{text}</p>}
     </header>
@@ -293,7 +289,7 @@ function OwnerStep({
           if (ok) onCreated(username.trim(), pw);
         }}
       >
-        <StepHead n={1} title={t.setup.ownerTitle} text={t.setup.ownerText} />
+        <StepHead title={t.setup.ownerTitle} text={t.setup.ownerText} />
         <p className="a-text">
           {t.setup.moving}{" "}
           <button type="button" className="a-link-btn" onClick={onRestore}>
@@ -320,7 +316,7 @@ function OwnerStep({
 
   return (
     <div className="a-stack-lg">
-      <StepHead n={1} title={t.setup.ownerTitle} />
+      <StepHead title={t.setup.ownerTitle} />
       <p className="a-note-ok">
         <IcCheck /> {t.setup.ownerCreated(state.username)}
       </p>
@@ -365,106 +361,121 @@ function OwnerStep({
   );
 }
 
-// ---- 2. networks ---------------------------------------------------------------------------
+// ---- 2. coins and where their money goes ----------------------------------------------------
 
-function NetworksStep({ selected: initial, onNext, onBack }: { selected: NetworkId[]; onNext: (s: NetworkId[]) => void; onBack: () => void }) {
+type Values = { usdt_trc20: string; usdt_bep20: string; btc: string; ltc: string };
+const isKeyCoin = (n: NetworkId): n is "btc" | "ltc" => n === "btc" || n === "ltc";
+
+/** The same coins and the same mode switch as on the Wallet page: switch a coin on, say where its money goes. */
+function WalletStep({ state, password, onNext, onBack }: { state: Saved; password: string; onNext: (selected: NetworkId[]) => void; onBack: () => void }) {
   const t = useT();
+  const twoFa = state.twoFa;
   const [nets, setNets] = useState<Networks | null>(null);
-  const [selected, setSelected] = useState<NetworkId[]>(initial);
-  const netSub = useNetSub();
+  const [selected, setSelected] = useState<NetworkId[]>(state.selected);
+  const [creating, setCreating] = useState(false);
+  const [v, setV] = useState<Values>({ usdt_trc20: "", usdt_bep20: "", btc: "", ltc: "" });
+  const [r, setR] = useState<Reauth>({});
+  const [errors, setErrors] = useState<Partial<Record<NetworkId, unknown>>>({});
+  const [first, setFirst] = useState<Partial<Record<"btc" | "ltc", string[]>> | null>(null);
+  const [busy, setBusy] = useState(false);
   const act = useAction();
+
   useEffect(() => {
     api.networks().then((n) => {
       setNets(n);
-      if (!initial.length) setSelected(n.enabled.filter((id) => TOKEN_NETS.includes(id)));
+      if (!state.selected.length) setSelected(n.enabled.filter((id) => TOKEN_NETS.includes(id)));
     }, act.setError);
+    // Back from the last step: what was saved is still in the fields.
+    api.wallet().then((w) => setV({ usdt_trc20: w.collect.usdt_trc20 ?? "", usdt_bep20: w.collect.usdt_bep20 ?? "", btc: w.xpubs.btc?.xpub ?? "", ltc: w.xpubs.ltc?.xpub ?? "" }), () => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (!nets) return act.error ? <FormError error={act.error} /> : <Loading />;
+
   const here = (id: NetworkId) => !!nets.available.find((n) => n.id === id)?.released;
   // Litecoin stays picked while test mode is on, but goes no further than this step.
-  const usable = selected.filter(here);
+  const sel = selected.filter(here);
   const toggle = (id: NetworkId, on: boolean) => setSelected(on ? NETWORK_ORDER.filter((n) => n === id || selected.includes(n)) : selected.filter((n) => n !== id));
+  const valid = (n: NetworkId) => (n === "usdt_trc20" ? isTron(v[n]) : n === "usdt_bep20" ? isEvm(v[n]) : v[n].trim().length >= 20);
+  const reauth: Reauth = !twoFa && password ? { password } : r;
+
+  if (first) return <FirstAddresses first={first} onNext={() => onNext(sel)} />;
+  if (creating) return <CreateWallet sel={sel} testnet={nets.testnet} twoFa={twoFa} password={password} onNext={() => onNext(sel)} onBack={() => setCreating(false)} />;
+
   return (
     <form
       className="a-stack-lg"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        onNext(usable);
+        setBusy(true);
+        const res = await saveWallet(sel, v, reauth);
+        setBusy(false);
+        setErrors(res.errors);
+        if (Object.keys(res.errors).length) return;
+        if (Object.keys(res.first).length) setFirst(res.first);
+        else onNext(sel);
       }}
     >
-      <StepHead n={2} title={t.setup.netTitle} text={t.setup.netText} />
-      <ModeSwitch
-        testnet={nets.testnet}
-        disabled={act.busy}
-        onChange={async (v) => {
-          const ok = await act.run(() => api.saveNetworks({ testnet: v }));
-          if (ok) setNets(await api.networks());
-        }}
-      />
-      <div className="a-toggles">
-        {NETWORK_ORDER.map((id) => {
-          const base = netSub(id, nets.testnet);
+      <StepHead title={t.setup.whereMoney} text={t.setup.whereMoneyText} />
+      <div className="a-stack-sm">
+        <ModeSwitch
+          testnet={nets.testnet}
+          disabled={act.busy}
+          onChange={async (on) => {
+            const ok = await act.run(() => api.saveNetworks({ testnet: on }));
+            if (ok) setNets(await api.networks());
+          }}
+        />
+        {nets.testnet && <p className="a-hint">{t.nets.testNote}</p>}
+      </div>
+      <section className="a-wblock a-scoins">
+        {NETWORK_ORDER.map((n) => {
+          const on = here(n) && selected.includes(n);
           return (
-            <ToggleRow
-              key={id}
-              icon={<NetIcon id={id} />}
-              title={t.nets.title[id]}
-              sub={here(id) && (id === "btc" || id === "ltc") ? `${base} · ${t.setup.xpubLater}` : base}
-              checked={selected.includes(id)}
-              off={here(id) ? undefined : t.nets.notInTest}
-              onChange={(v) => toggle(id, v)}
-            />
+            <div key={n} className={`a-scoin${here(n) ? "" : " is-off"}`}>
+              <div className="a-scoin-head">
+                <NetIcon id={n} size={34} />
+                <div className="a-wcoin-name">
+                  <CoinName id={n} />
+                  {!on && <span className="a-sub">{!here(n) ? t.nets.subTest[n] : isKeyCoin(n) ? t.setup.needsKey : t.setup.needsAddress}</span>}
+                </div>
+                <Switch label={t.wallet.accept(t.nets.short[n])} checked={on} disabled={!here(n)} onChange={(x) => toggle(n, x)} />
+              </div>
+              {on && (
+                <Field
+                  label={n === "usdt_trc20" ? t.setup.tronAddress : n === "usdt_bep20" ? t.setup.bscAddress : t.setup.keyField}
+                  hint={isKeyCoin(n) ? t.setup.xpubText : undefined}
+                  error={errors[n] ? <ErrLine err={errors[n]} /> : v[n] && !valid(n) && !isKeyCoin(n) ? (n === "usdt_trc20" ? t.wallet.notTron : t.wallet.notBsc) : null}
+                >
+                  {isKeyCoin(n) ? (
+                    <textarea className="a-input a-mono a-textarea" rows={2} value={v[n]} onChange={(e) => setV({ ...v, [n]: e.target.value })} placeholder={nets.testnet ? "tpub… / vpub…" : "xpub… / zpub…"} spellCheck={false} />
+                  ) : (
+                    <input className="a-input a-mono" value={v[n]} onChange={(e) => setV({ ...v, [n]: e.target.value })} placeholder={n === "usdt_trc20" ? "T…" : "0x…"} spellCheck={false} />
+                  )}
+                  {valid(n) && !isKeyCoin(n) && !errors[n] && (
+                    <span className="a-fits">
+                      <IcCheck /> {t.setup.fits(`${v[n].trim().slice(0, 4)}\u00a0…\u00a0${v[n].trim().slice(-4)}`)}
+                    </span>
+                  )}
+                </Field>
+              )}
+            </div>
           );
         })}
-      </div>
+      </section>
+      <WalletReauth twoFa={twoFa} password={password} value={r} onChange={setR} />
       <FormError error={act.error} />
-      {!usable.length && <p className="a-hint a-amb">{t.setup.pickOne}</p>}
-      <Nav onBack={onBack} next={() => undefined} disabled={!usable.length} />
-    </form>
-  );
-}
-
-// ---- 3. wallet ------------------------------------------------------------------------------
-
-type Values = { usdt_trc20: string; usdt_bep20: string; btc: string; ltc: string };
-
-function WalletStep({ state, password, onNext, onBack }: { state: Saved; password: string; onNext: () => void; onBack: () => void }) {
-  const t = useT();
-  const [mode, setMode] = useState<"have" | "create" | null>(null);
-  const [testnet, setTestnet] = useState(false);
-  useEffect(() => {
-    api.networks().then((n) => setTestnet(n.testnet), () => undefined);
-  }, []);
-  const sel = state.selected;
-  if (!mode) {
-    return (
-      <div className="a-stack-lg">
-        <StepHead n={3} title={t.setup.walletTitle} text={t.setup.walletText} />
-        <div className="a-choice-grid">
-          <button type="button" className="a-choice a-choice-lg" onClick={() => setMode("have")}>
-            <span className="a-row a-between">
-              <span className="a-strong">{t.setup.haveWallet}</span>
-              <Badge tone="green">{t.setup.recommended}</Badge>
-            </span>
-            <span className="a-sub">{t.setup.haveWalletText}</span>
-            <span className="a-hint">{t.setup.noWallet}</span>
-          </button>
-          <button type="button" className="a-choice a-choice-lg" onClick={() => setMode("create")}>
-            <span className="a-strong">{t.setup.createWallet}</span>
-            <span className="a-sub">{t.setup.createWalletText}</span>
-            {isHttp() && <span className="a-callout-mini">{t.setup.createHttp}</span>}
+      {sel.length ? (
+        <div className="a-row a-between a-wrap">
+          <span className="a-sec">{t.setup.noWallet}</span>
+          <button type="button" className="a-link-btn a-strong" onClick={() => setCreating(true)}>
+            {t.setup.createHere}
           </button>
         </div>
-        <p className="a-hint">{t.setup.separateWallet}</p>
-        <Nav onBack={onBack} />
-      </div>
-    );
-  }
-  return mode === "have" ? (
-    <HaveWallet sel={sel} twoFa={state.twoFa} password={password} onNext={onNext} onBack={() => setMode(null)} />
-  ) : (
-    <CreateWallet sel={sel} testnet={testnet} twoFa={state.twoFa} password={password} onNext={onNext} onBack={() => setMode(null)} />
+      ) : (
+        <p className="a-hint a-amb">{t.setup.pickOne}</p>
+      )}
+      <Nav onBack={onBack} next={() => undefined} disabled={!sel.length || !sel.every(valid) || !reauthFilled(reauth, twoFa)} busy={busy} />
+    </form>
   );
 }
 
@@ -500,68 +511,6 @@ function WalletReauth({ twoFa, password, value, onChange }: { twoFa: boolean; pa
   return <ReauthField twoFa={twoFa} value={value} onChange={onChange} />;
 }
 
-function HaveWallet({ sel, twoFa, password, onNext, onBack }: { sel: NetworkId[]; twoFa: boolean; password: string; onNext: () => void; onBack: () => void }) {
-  const t = useT();
-  const [v, setV] = useState<Values>({ usdt_trc20: "", usdt_bep20: "", btc: "", ltc: "" });
-  const [r, setR] = useState<Reauth>({});
-  const [errors, setErrors] = useState<Partial<Record<NetworkId, unknown>>>({});
-  const [first, setFirst] = useState<Partial<Record<"btc" | "ltc", string[]>> | null>(null);
-  const [busy, setBusy] = useState(false);
-  const reauth: Reauth = !twoFa && password ? { password } : r;
-  const valid = (n: NetworkId) => (n === "usdt_trc20" ? isTron(v[n]) : n === "usdt_bep20" ? isEvm(v[n]) : v[n].trim().length >= 20);
-  const allValid = sel.every(valid) && reauthFilled(reauth, twoFa);
-
-  if (first) return <FirstAddresses first={first} onNext={onNext} />;
-
-  return (
-    <form
-      className="a-stack-lg"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setBusy(true);
-        const res = await saveWallet(sel, v, reauth);
-        setBusy(false);
-        setErrors(res.errors);
-        if (Object.keys(res.errors).length) return;
-        if (Object.keys(res.first).length) setFirst(res.first);
-        else onNext();
-      }}
-    >
-      <StepHead n={3} title={t.setup.whereMoney} text={t.setup.whereMoneyText} />
-      {sel.some((n) => TOKEN_NETS.includes(n)) && (
-        <section className="a-wblock">
-          <span className="a-strong">{t.setup.usdtWhere}</span>
-          <span className="a-sec">{t.setup.usdtWhereText}</span>
-          {sel
-            .filter((n) => TOKEN_NETS.includes(n))
-            .map((n) => (
-              <Field key={n} label={<NetLabel id={n}>{n === "usdt_trc20" ? t.setup.tronAddress : t.setup.bscAddress}</NetLabel>} error={errors[n] ? <ErrLine err={errors[n]} /> : v[n] && !valid(n) ? (n === "usdt_trc20" ? t.wallet.notTron : t.wallet.notBsc) : null}>
-                <input className="a-input a-mono" value={v[n]} onChange={(e) => setV({ ...v, [n]: e.target.value })} placeholder={n === "usdt_trc20" ? "T…" : "0x…"} spellCheck={false} />
-                {valid(n) && <Ends value={v[n].trim()} />}
-              </Field>
-            ))}
-        </section>
-      )}
-      {sel.some((n) => n === "btc" || n === "ltc") && (
-        <section className="a-wblock">
-          <span className="a-strong">{t.setup.xpubTitle}</span>
-          <span className="a-sec">{t.setup.xpubText}</span>
-          {sel
-            .filter((n): n is "btc" | "ltc" => n === "btc" || n === "ltc")
-            .map((n) => (
-              <Field key={n} label={<NetLabel id={n}>{n.toUpperCase()} · xpub / zpub</NetLabel>} error={errors[n] ? <ErrLine err={errors[n]} /> : null}>
-                <textarea className="a-input a-mono a-textarea" rows={2} value={v[n]} onChange={(e) => setV({ ...v, [n]: e.target.value })} spellCheck={false} />
-              </Field>
-            ))}
-        </section>
-      )}
-      <WalletReauth twoFa={twoFa} password={password} value={r} onChange={setR} />
-      <p className="a-hint">{t.setup.noWallet}</p>
-      <Nav onBack={onBack} next={() => undefined} disabled={!allValid} busy={busy} />
-    </form>
-  );
-}
-
 function ErrLine({ err }: { err: unknown }) {
   return <FormErrorInline err={err} />;
 }
@@ -580,7 +529,7 @@ function FirstAddresses({ first, onNext }: { first: Partial<Record<"btc" | "ltc"
         onNext();
       }}
     >
-      <StepHead n={3} title={t.setup.compareTitle} text={t.wallet.compareFirst} />
+      <StepHead title={t.setup.compareTitle} text={t.wallet.compareFirst} />
       {(Object.entries(first) as ["btc" | "ltc", string[]][]).map(([c, list]) => (
         <section key={c} className="a-wblock">
           <span className="a-strong">
@@ -625,7 +574,8 @@ function CreateWallet({ sel, testnet, twoFa, password, onNext, onBack }: { sel: 
   if (stage === "show") {
     return (
       <div className="a-stack-lg">
-        <StepHead n={3} title={t.setup.writePhrase} text={t.setup.writePhraseText} />
+        <StepHead title={t.setup.writePhrase} text={t.setup.writePhraseText} />
+        {isHttp() && <p className="a-callout-mini">{t.setup.createHttp}</p>}
         <section className="a-wblock">
           <div className="a-row a-between">
             <span className="a-strong">{t.setup.phraseLabel}</span>
@@ -652,7 +602,7 @@ function CreateWallet({ sel, testnet, twoFa, password, onNext, onBack }: { sel: 
   if (stage === "check") {
     return (
       <div className="a-stack-lg">
-        <StepHead n={3} title={t.setup.checkTitle} />
+        <StepHead title={t.setup.checkTitle} />
         <WordCheck
           positions={positions}
           error={checkError}
@@ -687,7 +637,7 @@ function CreateWallet({ sel, testnet, twoFa, password, onNext, onBack }: { sel: 
         onNext();
       }}
     >
-      <StepHead n={3} title={t.setup.derivedTitle} text={t.setup.derivedText} />
+      <StepHead title={t.setup.derivedTitle} text={t.setup.derivedText} />
       <section className="a-wblock a-derived">
         {sel.map((n) => (
           <div key={n} className="a-derived-row">
@@ -714,144 +664,145 @@ function CreateWallet({ sel, testnet, twoFa, password, onNext, onBack }: { sel: 
   );
 }
 
-// ---- 4. gas ---------------------------------------------------------------------------------
+// ---- 3. done --------------------------------------------------------------------------------
 
-function GasStep({ selected, onNext, onBack }: { selected: NetworkId[]; onNext: () => void; onBack: () => void }) {
-  const t = useT();
+/** Three things to do next, none of them required. */
+function DoneStep({ selected, onBack, onFinish }: { selected: NetworkId[]; onBack: () => void; onFinish: () => void }) {
+  const { t } = useI18n();
   const [nets, setNets] = useState<Networks | null>(null);
+  const [gasOpen, setGasOpen] = useState(false);
+  const [key, setKey] = useState<string | null>(null);
+  const [checkout, setCheckout] = useState<string | null>(null);
+  const tokens = TOKEN_NETS.filter((n) => selected.includes(n));
+  const see = useAction();
+  const keyAct = useAction();
   useEffect(() => {
     api.networks().then(setNets, () => undefined);
   }, []);
-  const tokens = TOKEN_NETS.filter((n) => selected.includes(n));
-  return (
-    <form
-      className="a-stack-lg"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onNext();
-      }}
-    >
-      <StepHead n={4} title={t.setup.gasTitle} text={tokens.length ? t.setup.gasText : t.setup.gasNone} />
-      {!nets ? (
-        <Loading />
-      ) : (
-        <>
-          {tokens.length > 0 && (
-            <>
-              <div className="a-gas-grid">
-                {tokens.map((n) => {
-                  const tron = n === "usdt_trc20";
-                  const address = tron ? nets.gas.tron : nets.gas.evm;
-                  return (
-                    <section key={n} className="a-wblock a-gas">
-                      <div className="a-row a-gas-net">
-                        <NetIcon id={n} />
-                        <div>
-                          <p className="a-strong">{tron ? t.setup.gasPutTron : t.setup.gasPutBsc}</p>
-                          <p className="a-hint">{tron ? t.setup.gasForTron : t.setup.gasForBsc}</p>
-                        </div>
-                      </div>
-                      <QrCode value={address} size={140} label={address} />
-                      <Addr value={address} />
-                      <CopyButton text={address} />
-                    </section>
-                  );
-                })}
-              </div>
-              <p className="a-hint">{t.setup.gasSkip}</p>
-            </>
-          )}
-          <TestnetCoins nets={nets} />
-        </>
-      )}
-      <Nav
-        onBack={onBack}
-        next={onNext}
-        extra={
-          tokens.length > 0 && (
-            <button type="button" className="a-btn" onClick={onNext}>
-              {t.setup.skip}
-            </button>
-          )
-        }
-      />
-    </form>
-  );
-}
 
-// ---- 5. done --------------------------------------------------------------------------------
-
-function DoneStep({ selected, onBack, onFinish }: { selected: NetworkId[]; onBack: () => void; onFinish: () => void }) {
-  const { t } = useI18n();
-  const [key, setKey] = useState<string | null>(null);
-  const [keyError, setKeyError] = useState<unknown>(null);
-  const [checkout, setCheckout] = useState<string | null>(null);
-  const asked = useRef(false);
-  const act = useAction();
-
-  useEffect(() => {
-    if (asked.current) return;
-    asked.current = true;
-    api.rotateApiKey().then((r) => setKey(r.api_key), setKeyError);
-  }, []);
-
-  const createTest = async () => {
-    const inv = await act.run(async () => {
-      const r = await api.rules();
-      const mins = r.rules.enabledNetworks.map((n) => r.rules.minAmountCents[n]);
-      const amount = cents(Math.max(100, Math.min(...mins)));
-      return api.createInvoice({ amount, description: t.setup.testInvoice });
+  const openCheckout = async () => {
+    const tab = window.open("", "_blank"); // opened on the click itself, or the browser blocks it
+    const inv = await see.run(async () => {
+      const { rules } = await api.rules();
+      const mins = rules.enabledNetworks.map((n) => rules.minAmountCents[n]);
+      return api.createInvoice({ amount: cents(Math.max(100, Math.min(...mins))), description: t.setup.testInvoice });
     });
-    if (inv) setCheckout(inv.checkout_url);
+    if (!inv) return tab?.close();
+    setCheckout(inv.checkout_url);
+    if (tab) {
+      tab.opener = null;
+      tab.location.href = inv.checkout_url;
+    }
   };
 
   return (
-    <form
-      className="a-stack-lg"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onFinish();
-      }}
-    >
-      <StepHead n={5} title={t.setup.doneTitle} text={t.setup.doneText(selected.map((n) => t.nets.short[n]).join(", "))} />
-      <section className="a-wblock">
-        <div className="a-row a-between">
-          <span className="a-strong">{t.setup.apiKey}</span>
-          <Badge tone="amber">{t.setup.shownOnce}</Badge>
-        </div>
-        {key ? (
-          <div className="a-linkbox">
-            <span className="a-mono a-linkbox-url">{key}</span>
-            <CopyButton text={key} className="a-btn sm primary" />
-          </div>
-        ) : keyError ? (
-          <FormError error={keyError} />
-        ) : (
-          <Loading />
+    <div className="a-stack-lg">
+      <span className="a-done-ic" aria-hidden>
+        <IcCheck />
+      </span>
+      <StepHead title={t.setup.doneTitle} text={t.setup.doneText(selected.map((n) => t.nets.short[n]).join(", "))} />
+      <section className="a-wblock a-scoins">
+        <NextThing
+          icon={<IcInvoices />}
+          title={t.setup.seeCheckout}
+          text={t.setup.seeCheckoutText}
+          action={
+            checkout ? (
+              <ExtLink href={checkout} className="a-btn sm">
+                {t.setup.open}
+              </ExtLink>
+            ) : (
+              <button type="button" className="a-btn sm" disabled={see.busy} onClick={() => void openCheckout()}>
+                {see.busy && <Spinner />}
+                {t.setup.open}
+              </button>
+            )
+          }
+        >
+          <FormError error={see.error} />
+        </NextThing>
+        {tokens.length > 0 && (
+          <NextThing
+            icon={<IcGas />}
+            title={t.setup.gasTitle}
+            text={t.setup.gasText(tokens.map((n) => (n === "usdt_trc20" ? "~50 TRX" : t.setup.gasBnb)).join(t.setup.and))}
+            action={
+              <button type="button" className="a-btn sm" aria-expanded={gasOpen} disabled={!nets} onClick={() => setGasOpen(!gasOpen)}>
+                {gasOpen ? t.setup.hide : t.setup.showAddresses}
+              </button>
+            }
+          >
+            {gasOpen && nets && (
+              <div className={tokens.length > 1 ? "a-gas-grid" : undefined}>
+                {tokens.map((n) => {
+                  const address = n === "usdt_trc20" ? nets.gas.tron : nets.gas.evm;
+                  return (
+                    <div key={n} className="a-inset a-gas">
+                      <NetLabel id={n} size={20}>
+                        {n === "usdt_trc20" ? "TRX · TRON" : "BNB · BSC"}
+                      </NetLabel>
+                      <QrCode value={address} size={132} label={address} />
+                      <Addr value={address} />
+                      <CopyButton text={address} />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </NextThing>
         )}
-        <p className="a-hint">{t.setup.apiKeyHint}</p>
-      </section>
-      <section className="a-wblock">
-        <span className="a-strong">{t.setup.seeCheckout}</span>
-        <span className="a-sec">{t.setup.seeCheckoutText}</span>
-        <FormError error={act.error} />
-        <div className="a-row a-wrap">
-          {checkout ? (
-            <ExtLink href={checkout} className="a-btn primary">
-              {t.setup.openCheckout}
-            </ExtLink>
-          ) : (
-            <button type="button" className="a-btn" disabled={act.busy} onClick={() => void createTest()}>
-              {act.busy && <Spinner />}
-              {t.setup.createTest}
-            </button>
+        <NextThing
+          icon={<IcCode />}
+          title={t.setup.apiKey}
+          text={key ? t.setup.apiKeySave : t.setup.apiKeyHint}
+          action={
+            !key && (
+              <button
+                type="button"
+                className="a-btn sm"
+                disabled={keyAct.busy}
+                onClick={async () => {
+                  const k = await keyAct.run(() => api.rotateApiKey());
+                  if (k) setKey(k.api_key);
+                }}
+              >
+                {keyAct.busy && <Spinner />}
+                {t.setup.show}
+              </button>
+            )
+          }
+        >
+          {key && (
+            <div className="a-linkbox">
+              <span className="a-mono a-linkbox-url">{key}</span>
+              <CopyButton text={key} className="a-btn sm primary" />
+            </div>
           )}
-        </div>
-        <p className="a-hint">{t.setup.firstTest}</p>
+          <FormError error={keyAct.error} />
+        </NextThing>
       </section>
+      {nets && <TestnetCoins nets={nets} />}
       <p className="a-hint">{t.setup.rest}</p>
-      <Nav onBack={onBack} next={onFinish} nextLabel={t.setup.toAdmin} />
-    </form>
+      <Nav onBack={onBack} next={onFinish} nextLabel={t.setup.toAdmin} plain />
+    </div>
+  );
+}
+
+function NextThing({ icon, title, text, action, children }: { icon: ReactNode; title: string; text: string; action: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="a-scoin">
+      <div className="a-scoin-head">
+        <span className="a-next-ic" aria-hidden>
+          {icon}
+        </span>
+        <div className="a-wcoin-name">
+          <span className="a-strong">{title}</span>
+          <span className="a-sub">{text}</span>
+        </div>
+        {action}
+      </div>
+      {children}
+    </div>
   );
 }
 

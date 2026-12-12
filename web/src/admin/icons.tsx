@@ -28,6 +28,24 @@ export const IcTopups = () => (
     <path d="M3.5 10h17M15.5 14.5h2" />
   </svg>
 );
+export const IcWallet = () => (
+  <svg {...p}>
+    <path d="M18 7.5V5.8a1.5 1.5 0 0 0-1.8-1.5L5 6.4" />
+    <path d="M3.5 7.5h15a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+    <path d="M16 13.7h1" />
+  </svg>
+);
+export const IcGas = () => (
+  <svg {...p}>
+    <path d="M5 20.5V5a1.5 1.5 0 0 1 1.5-1.5h6A1.5 1.5 0 0 1 14 5v15.5M3.5 20.5h12M5 11h9" />
+    <path d="M14 13h1.8a1.5 1.5 0 0 1 1.5 1.5v2a1.6 1.6 0 0 0 3.2 0V9.3L17 6" />
+  </svg>
+);
+export const IcCode = () => (
+  <svg {...p}>
+    <path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5" />
+  </svg>
+);
 export const IcHealth = () => (
   <svg {...p}>
     <path d="M3 12h4l2.5-6 5 12 2.5-6h4" />

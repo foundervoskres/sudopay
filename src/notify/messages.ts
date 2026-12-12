@@ -124,7 +124,7 @@ export function sweepReview(l: Lang, d: { network: NetworkId; address: string; r
     dot: "yellow",
     title: t("Collection needs a look", "Сбор требует проверки"),
     lines: [assetOn(d.network), t(`Reason: ${d.reason}`, `Причина: ${SWEEP_REASON_RU[d.reason] ?? d.reason}`), t("From address", "С адреса"), { code: d.address }],
-    buttons: [{ text: t("Open wallet", "Открыть кошелёк"), to: "/admin/settings/wallet" }],
+    buttons: [{ text: t("Open wallet", "Открыть кошелёк"), to: "/admin/wallet" }],
   };
 }
 

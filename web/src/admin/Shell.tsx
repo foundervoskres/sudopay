@@ -4,7 +4,7 @@ import { getTheme, setTheme, type Theme } from "./theme";
 import { Link, match, navigate, type Loc } from "./router";
 import { SessionContext, useSession } from "./session";
 import { Loading, Modal, Segmented, useI18n, useT } from "./ui";
-import { IcAuto, IcBack, IcHealth, IcInvoices, IcLinks, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSun, IcTopups, IcWarn } from "./icons";
+import { IcAuto, IcBack, IcHealth, IcInvoices, IcLinks, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSun, IcTopups, IcWallet, IcWarn } from "./icons";
 import { CreateInvoiceModal } from "./pages/CreateInvoice";
 import { OverviewPage } from "./pages/Overview";
 import { InvoicesPage } from "./pages/Invoices";
@@ -12,10 +12,13 @@ import { InvoicePage } from "./pages/Invoice";
 import { HealthPage } from "./pages/Health";
 import { LinksPage } from "./pages/Links";
 import { TopupsPage } from "./pages/Topups";
+import { TransfersPage, WalletPage } from "./pages/Wallet";
 import { SECTIONS, SettingsPage, type Section } from "./settings/Settings";
 
 const RELEASES = "https://github.com/foundervoskres/sudopay/releases";
 const REFRESH_MS = 30_000;
+/** Links in old Telegram messages and bookmarks. */
+const OLD_WALLET = ["/admin/settings/wallet", "/admin/settings/networks"];
 
 export function AdminShell({ loc }: { loc: Loc }) {
   const t = useT();
@@ -57,6 +60,10 @@ export function AdminShell({ loc }: { loc: Loc }) {
   }, [username, refresh]);
 
   useEffect(() => {
+    if (username && OLD_WALLET.includes(loc.path)) navigate(loc.hash === "sweeps" ? "/admin/wallet/log" : `/admin/wallet${loc.hash && `#${loc.hash}`}`, { replace: true });
+  }, [loc, username]);
+
+  useEffect(() => {
     document.title = shopName ? `${shopName} — SudoPay` : "SudoPay";
   }, [shopName]);
 
@@ -86,6 +93,9 @@ export function AdminShell({ loc }: { loc: Loc }) {
   else if ((m = match("/admin/invoices/:id", loc.path))) page = <InvoicePage key={m.id} id={m.id!} />;
   else if (loc.path === "/admin/links") page = <LinksPage />;
   else if (loc.path === "/admin/topups") page = <TopupsPage loc={loc} />;
+  else if (loc.path === "/admin/wallet") page = <WalletPage loc={loc} />;
+  else if (loc.path === "/admin/wallet/log") page = <TransfersPage />;
+  else if (OLD_WALLET.includes(loc.path)) page = null;
   else if (loc.path === "/admin/health") page = <HealthPage />;
   else if (loc.path === "/admin/settings") page = <SettingsPage section="shop" loc={loc} />;
   else if ((m = match("/admin/settings/:section", loc.path))) page = <SettingsPage section={m.section!} loc={loc} />;
@@ -202,6 +212,7 @@ function Sidebar({ section, sub }: { section: string; sub: string }) {
         <NavItem to="/admin/invoices" icon={<IcInvoices />} label={t.nav.invoices} active={section === "invoices"} badge={needsDecision(s.overview)} />
         <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
         <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
+        <NavItem to="/admin/wallet" icon={<IcWallet />} label={t.nav.wallet} active={section === "wallet"} />
         <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
         <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
       </nav>
@@ -282,7 +293,7 @@ function TabBar({ section }: { section: string }) {
           <span>{t.nav.newInvoiceShort}</span>
         </button>
         {tab("/admin/settings", <IcSettings />, t.nav.settings, section === "settings")}
-        <button type="button" className={`a-tab${["health", "links", "topups"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
+        <button type="button" className={`a-tab${["wallet", "health", "links", "topups"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
           <span className="a-tab-ic">
             <IcMore />
           </span>
@@ -292,6 +303,7 @@ function TabBar({ section }: { section: string }) {
       <Modal open={more} onClose={() => setMore(false)} title={t.nav.more}>
         <div className="a-stack" onClick={(e) => (e.target as HTMLElement).closest("a") && setMore(false)}>
           <nav className="a-nav">
+            <NavItem to="/admin/wallet" icon={<IcWallet />} label={t.nav.wallet} active={section === "wallet"} />
             <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
             <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
             <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
@@ -325,7 +337,7 @@ function Banners() {
     items.push(
       <Banner key="http" title={t.banner.httpTitle} text={t.banner.httpText} action={<Link to="/admin#domain" className="a-btn sm">{t.banner.httpAction}</Link>} />,
     );
-  if (s.testnet) items.push(<Banner key="testnet" title={t.banner.testnetTitle} text={t.banner.testnetText} action={<Link to="/admin/settings/networks#testnet" className="a-btn sm">{t.banner.testnetAction}</Link>} />);
+  if (s.testnet) items.push(<Banner key="testnet" title={t.banner.testnetTitle} text={t.banner.testnetText} action={<Link to="/admin/wallet#testnet" className="a-btn sm">{t.banner.testnetAction}</Link>} />);
   if (!s.twoFa && !s.overview.demo)
     items.push(
       <Banner

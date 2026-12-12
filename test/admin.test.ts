@@ -207,7 +207,7 @@ describe("admin", () => {
     const webDir = fs.mkdtempSync(path.join(os.tmpdir(), "sudopay-web-"));
     fs.writeFileSync(path.join(webDir, "index.html"), "<!doctype html><div id=root></div>");
     const web = await buildApp({ db, keyring: new Keyring(WORDS), dataDir: webDir, publicUrl: "https://pay.example.com", webDir });
-    for (const url of ["/", "/login", "/setup", "/admin", "/admin/invoices/inv_1", "/admin/settings/wallet", "/pay/inv_1"]) {
+    for (const url of ["/", "/login", "/setup", "/admin", "/admin/invoices/inv_1", "/admin/wallet", "/admin/settings/wallet", "/pay/inv_1"]) {
       const res = await web.inject({ method: "GET", url });
       expect(res.statusCode, url).toBe(200);
       expect(res.headers["content-security-policy"]).toContain("default-src 'self'");

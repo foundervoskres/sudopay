@@ -32,4 +32,4 @@ You are adding crypto payments to someone's project with a running SudoPay serve
 
 ## Test it
 
-In the admin turn on Settings → Networks → test networks. The banner on top shows where to get free test coins. Pay an invoice in TRON Nile or BSC testnet and check that your handler gets `invoice.detected`, then `invoice.paid`.
+In the admin open Wallet and switch to Test mode. The banner on top shows where to get free test coins. Pay an invoice in TRON Nile or BSC testnet and check that your handler gets `invoice.detected`, then `invoice.paid`.

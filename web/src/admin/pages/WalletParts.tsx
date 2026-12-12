@@ -1,169 +1,15 @@
-import { useEffect, useState } from "react";
-import { api, type Energy, type EnergyProvider, type NetworkId, type Reauth, type Sweep, type Wallet } from "../api";
-import { addressUrl, assetOf, cents, coin, dt, gasAmount, isEvm, isTron, netShort, shortAddr, shortHash, toCents, TOKEN_NETS, txUrl, usd } from "../fmt";
-import { writeClipboard } from "../../clipboard";
-import { NetIcon, netColor } from "../../NetIcon";
+import { useState } from "react";
+import { api, type Energy, type EnergyProvider, type GasBalance, type NetworkId, type Networks, type Reauth, type RulesResponse, type Sweep, type Wallet } from "../api";
+import { addressUrl, coin, dt, gasAmount, isEvm, isTron, netShort, shortAddr, shortHash, TOKEN_NETS, txUrl } from "../fmt";
 import { NetLabel } from "../NetworkMode";
 import { useSession } from "../session";
-import {
-  Addr,
-  Async,
-  Badge,
-  Card,
-  Cmd,
-  CopyButton,
-  Empty,
-  Ends,
-  ExtLink,
-  Field,
-  FormError,
-  Modal,
-  Money,
-  QrCode,
-  ReauthField,
-  ReauthModal,
-  reauthFilled,
-  Segmented,
-  Spinner,
-  Switch,
-  useAction,
-  useI18n,
-  useLoad,
-  useT,
-} from "../ui";
-import { sweepTone } from "../pages/Invoice";
-import { GasLine } from "../pages/Health";
+import { Addr, Async, Badge, Card, CopyButton, Empty, Ends, ExtLink, Field, FormError, Loading, Modal, QrCode, ReauthField, reauthFilled, Segmented, Spinner, useAction, useI18n, useLoad, useT } from "../ui";
+import { sweepTone } from "./Invoice";
 
-export function WalletSettings() {
-  const load = useLoad(() => api.wallet(), []);
-  return (
-    <Async load={load}>
-      {(w) => (
-        <div className="a-col">
-          <WalletBody w={w} reload={() => void load.reload()} />
-        </div>
-      )}
-    </Async>
-  );
-}
+// What the Wallet page opens: the address, the public key, the gas address, the mode, confirmations, TRON energy; and the log of transfers.
 
-function WalletBody({ w, reload }: { w: Wallet; reload: () => void }) {
-  const t = useT();
-  const s = useSession();
-  const enabled = s.networks?.enabled ?? ["usdt_trc20", "usdt_bep20"];
-  return (
-    <>
-      <MoneyCard w={w} reload={reload} coins={[...TOKEN_NETS, ...(["btc", "ltc"] as const).filter((c) => enabled.includes(c) || w.xpubs[c] || w.received.some((r) => r.network === c))]} />
-      <GasCard w={w} />
-      <EnergyCard />
-      <SweepJournal sweeps={w.sweeps} reload={reload} />
-      <WithdrawCard />
-    </>
-  );
-}
-
-// ---- where the money goes ------------------------------------------------------------
-
-/** Every coin in one list: what came through SudoPay and the address (or public key) it goes to. */
-function MoneyCard({ w, reload, coins }: { w: Wallet; reload: () => void; coins: NetworkId[] }) {
-  const t = useT();
-  const [editing, setEditing] = useState<NetworkId | null>(null);
-  const got = (n: NetworkId) => w.received.find((r) => r.network === n);
-  const paid = coins.filter((n) => Number(got(n)?.usd ?? 0) > 0);
-  const total = w.received.reduce((sum, r) => sum + (toCents(r.usd) ?? 0), 0);
-  return (
-    <Card title={t.wallet.collectTitle}>
-      {total > 0 && (
-        <div className="a-money-total">
-          <Money value={cents(total)} className="a-big" />
-          <span className="a-sec">{t.wallet.received}</span>
-        </div>
-      )}
-      {paid.length > 1 && (
-        <div className="a-money-bar" aria-hidden>
-          {paid.map((n) => (
-            <span key={n} style={{ flexGrow: Number(got(n)!.usd), background: netColor(n) }} />
-          ))}
-        </div>
-      )}
-      <div className="a-money">
-        {coins.map((n) => {
-          const key = n === "btc" || n === "ltc" ? w.xpubs[n]?.xpub : undefined;
-          const to = key ?? w.collect[n] ?? null;
-          const r = got(n);
-          return (
-            <div key={n} className="a-money-row">
-              <NetIcon id={n} size={32} />
-              <div className="a-money-main">
-                <span className="a-money-name">{n === "usdt_trc20" ? "USDT · TRON" : n === "usdt_bep20" ? "USDT · BSC" : netShort(n)}</span>
-                {to ? <Destination value={to} label={key ? t.wallet.key : null} /> : <span className="a-hint">{t.wallet.notSet}</span>}
-              </div>
-              {r && (
-                <div className="a-money-sum">
-                  <span className="a-num">
-                    {coin(r.amount)} {assetOf(n)}
-                  </span>
-                  {r.on_way ? (
-                    <span className="a-hint a-money-way">{t.wallet.onWay(coin(r.on_way))}</span>
-                  ) : (
-                    <span className="a-hint">
-                      {TOKEN_NETS.includes(n) ? "" : `≈ ${usd(r.usd)} · `}
-                      {t.wallet.payments(r.payments)}
-                    </span>
-                  )}
-                </div>
-              )}
-              <button type="button" className="a-btn sm" onClick={() => setEditing(n)}>
-                {to ? t.wallet.change : t.wallet.set}
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      <p className="a-hint">{t.wallet.collectText}</p>
-      {editing === "btc" || editing === "ltc" ? (
-        <XpubModal coin={editing} onClose={() => setEditing(null)} onDone={reload} />
-      ) : (
-        editing && <ChangeAddressModal network={editing} current={w.collect[editing] ?? null} onClose={() => setEditing(null)} onDone={reload} />
-      )}
-    </Card>
-  );
-}
-
-/** Short until pressed; a press shows the whole address and copies it. */
-function Destination({ value, label }: { value: string; label: string | null }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const id = setTimeout(() => setCopied(false), 1800);
-    return () => clearTimeout(id);
-  }, [copied]);
-  return (
-    <button
-      type="button"
-      className="a-money-to"
-      title={t.copy}
-      aria-expanded={open}
-      onClick={() => {
-        if (!open) {
-          void writeClipboard(value);
-          setCopied(true);
-        }
-        setOpen(!open);
-      }}
-    >
-      {label && <span>{label} </span>}
-      <span className="a-mono">{open ? value : `${value.slice(0, label ? 8 : 4)}…${value.slice(-4)}`}</span>
-      <span className="a-money-copied" aria-live="polite">
-        {copied && t.copied}
-      </span>
-    </button>
-  );
-}
-
-function ChangeAddressModal({ network, current, onClose, onDone }: { network: NetworkId; current: string | null; onClose: () => void; onDone: () => void }) {
+/** `turnsOn`: opened by the switch of a coin that has no address yet, so saving turns the coin on. */
+export function ChangeAddressModal({ network, current, turnsOn, onClose, onDone }: { network: NetworkId; current: string | null; turnsOn?: boolean; onClose: () => void; onDone: () => void }) {
   const t = useT();
   const s = useSession();
   const [address, setAddress] = useState("");
@@ -189,6 +35,7 @@ function ChangeAddressModal({ network, current, onClose, onDone }: { network: Ne
           }
         }}
       >
+        {turnsOn && <p className="a-text">{t.wallet.turnsOn}</p>}
         {current && (
           <div className="a-field">
             <span className="a-label">{t.wallet.now}</span>
@@ -201,7 +48,7 @@ function ChangeAddressModal({ network, current, onClose, onDone }: { network: Ne
         {formatOk && <Ends value={a} />}
         <ReauthField twoFa={s.twoFa} value={r} onChange={setR} />
         {!s.twoFa && <p className="a-hint">{t.wallet.no2faHint}</p>}
-        <p className="a-hint">{t.wallet.changeNote}</p>
+        {current && <p className="a-hint">{t.wallet.changeNote}</p>}
         <FormError error={act.error} />
         <div className="a-row a-end">
           <button type="button" className="a-btn" onClick={onClose}>
@@ -209,7 +56,7 @@ function ChangeAddressModal({ network, current, onClose, onDone }: { network: Ne
           </button>
           <button type="submit" className="a-btn primary" disabled={act.busy || !formatOk || !reauthFilled(r, s.twoFa)}>
             {act.busy && <Spinner />}
-            {t.wallet.changeSubmit}
+            {current ? t.wallet.changeSubmit : turnsOn ? t.wallet.saveAndOn : t.save}
           </button>
         </div>
       </form>
@@ -223,7 +70,7 @@ export function needsType(xpub: string): boolean {
   return /^(xpub|tpub)/.test(xpub.trim());
 }
 
-function XpubModal({ coin: c, onClose, onDone }: { coin: "btc" | "ltc"; onClose: () => void; onDone: () => void }) {
+export function XpubModal({ coin: c, turnsOn, onClose, onDone }: { coin: "btc" | "ltc"; turnsOn?: boolean; onClose: () => void; onDone: () => void }) {
   const t = useT();
   const s = useSession();
   const [xpub, setXpub] = useState("");
@@ -265,6 +112,7 @@ function XpubModal({ coin: c, onClose, onDone }: { coin: "btc" | "ltc"; onClose:
           }
         }}
       >
+        {turnsOn && <p className="a-text">{t.wallet.turnsOnKey}</p>}
         <Field label={t.wallet.xpubLabel} hint={t.wallet.xpubHint}>
           <textarea className="a-input a-mono a-textarea" rows={3} value={xpub} onChange={(e) => setXpub(e.target.value)} spellCheck={false} autoFocus />
         </Field>
@@ -285,7 +133,7 @@ function XpubModal({ coin: c, onClose, onDone }: { coin: "btc" | "ltc"; onClose:
           </button>
           <button type="submit" className="a-btn primary" disabled={act.busy || xpub.trim().length < 20 || !reauthFilled(r, s.twoFa)}>
             {act.busy && <Spinner />}
-            {t.save}
+            {turnsOn ? t.wallet.saveAndOn : t.save}
           </button>
         </div>
       </form>
@@ -293,57 +141,113 @@ function XpubModal({ coin: c, onClose, onDone }: { coin: "btc" | "ltc"; onClose:
   );
 }
 
-const gasCoin = (n: NetworkId) => (n === "usdt_trc20" ? "TRX" : "BNB");
+export const gasCoin = (n: NetworkId) => (n === "usdt_trc20" ? "TRX" : "BNB");
 
 // ---- gas wallet ----------------------------------------------------------------------
 
-function GasCard({ w }: { w: Wallet }) {
+/** Where to put gas and how much; the address belongs to the server. */
+export function GasModal({ network, address, g, onClose }: { network: NetworkId; address: string; g: GasBalance | undefined; onClose: () => void }) {
   const t = useT();
   const s = useSession();
-  const [qr, setQr] = useState<string | null>(null);
-  const enabled = s.networks?.enabled ?? TOKEN_NETS;
-  const gas = useLoad(() => api.gas(), []);
+  const tron = network === "usdt_trc20";
+  const url = addressUrl(s.networks?.explorer_tx[network], address);
   return (
-    <Card title={t.wallet.gasTitle} id="gas">
-      <p className="a-text a-sec">{t.wallet.gasText}</p>
-      <div className="a-kvs">
-        {TOKEN_NETS.filter((n) => enabled.includes(n)).map((n) => {
-          const address = n === "usdt_trc20" ? w.gas.tron : w.gas.evm;
-          const url = addressUrl(s.networks?.explorer_tx[n], address);
-          const g = gas.data?.data.find((x) => x.network === n);
-          const spent = w.spent.find((x) => x.network === n);
-          return (
-            <div key={n} className="a-kv a-kv-wide">
-              <span className="a-kv-k">
-                <NetLabel id={n}>{n === "usdt_trc20" ? t.wallet.gasTron : t.wallet.gasBsc}</NetLabel>
-              </span>
-              <span className="a-kv-v a-stack-sm">
-                {g ? <GasLine g={g} /> : gas.loading && <Spinner />}
-                {g && <span className="a-hint">{t.wallet.gasPer(gasAmount(g.per), g.coin, g.first)}</span>}
-                {spent && <span className="a-hint">{t.wallet.gasSpent(`${gasAmount(spent.gas)} ${gasCoin(n)}`, spent.usd, spent.collections)}</span>}
-                <Addr value={address} />
-                <span className="a-row a-wrap a-gap-sm">
-                  <CopyButton text={address} className="a-btn xs" />
-                  <button type="button" className="a-btn xs" onClick={() => setQr(address)}>
-                    QR
-                  </button>
-                  {url && <ExtLink href={url}>{t.health.balanceInExplorer}</ExtLink>}
-                </span>
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      <p className="a-hint">{t.wallet.gasHow}</p>
-      <Modal open={!!qr} onClose={() => setQr(null)} title={t.wallet.gasTitle}>
-        {qr && (
-          <div className="a-stack a-center-col">
-            <QrCode value={qr} size={200} label={qr} />
-            <Addr value={qr} />
-          </div>
+    <Modal
+      open
+      onClose={onClose}
+      title={
+        <NetLabel id={network} size={20}>
+          {t.wallet.gasTop(gasCoin(network))}
+        </NetLabel>
+      }
+    >
+      <div className="a-stack">
+        <p className="a-text">{tron ? t.wallet.gasPutTron : t.wallet.gasPutBsc}</p>
+        <div className="a-inset a-stack-sm a-center-col">
+          <QrCode value={address} size={160} label={address} />
+          <Addr value={address} />
+          <CopyButton text={address} />
+        </div>
+        {g && (
+          <p className="a-hint">
+            {g.balance !== null && <>{t.wallet.gasNow(`${gasAmount(g.balance)} ${g.coin}`)} </>}
+            {t.wallet.gasPer(gasAmount(g.per), g.coin, g.first)}
+          </p>
         )}
-      </Modal>
-    </Card>
+        <p className="a-hint">
+          {t.wallet.gasNote} {url && <ExtLink href={url}>{t.wallet.gasExplorer}</ExtLink>}
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
+// ---- how long a payment waits ------------------------------------------------------------
+
+/** Blocks per level and the usual wait in minutes. A Litecoin block is 4 times faster and protects less, so it takes more of them. */
+export const CONFIRM_LEVELS = {
+  btc: { fast: [1, 10], normal: [2, 20], safe: [3, 30] },
+  ltc: { fast: [3, 8], normal: [6, 15], safe: [12, 30] },
+} as const;
+const LEVELS = ["fast", "normal", "safe"] as const;
+
+export function LevelModal({ coin: c, rules, onClose, onDone }: { coin: "btc" | "ltc"; rules: RulesResponse; onClose: () => void; onDone: () => void }) {
+  const t = useT();
+  const now = rules.rules.confirmations;
+  const [value, setValue] = useState(now[c] ?? CONFIRM_LEVELS[c].normal[0]);
+  const act = useAction();
+  const level = LEVELS.find((l) => CONFIRM_LEVELS[c][l][0] === value);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={
+        <NetLabel id={c} size={20}>
+          {t.nets.confirmTitle}
+        </NetLabel>
+      }
+    >
+      <div className="a-stack">
+        <p className="a-text a-sec">{t.nets.confirmHow}</p>
+        <div className="a-levels" role="radiogroup" aria-label={t.nets.confirmTitle}>
+          {LEVELS.map((l) => {
+            const [blocks, minutes] = CONFIRM_LEVELS[c][l];
+            return (
+              <button key={l} type="button" role="radio" aria-checked={l === level} className={`a-choice${l === level ? " is-on" : ""}`} onClick={() => setValue(blocks)}>
+                <span className="a-row a-between">
+                  <span className="a-strong">{t.nets.confirmLevel[l]}</span>
+                  <span className="a-sec">
+                    {t.nets.blocks(blocks)}, {t.nets.confirmTime(minutes)}
+                  </span>
+                </span>
+                <span className="a-hint">{t.nets.confirmLevelText[l]}</span>
+              </button>
+            );
+          })}
+        </div>
+        {!level && <p className="a-hint">{t.nets.confirmCustom(t.nets.blocks(value))}</p>}
+        <FormError error={act.error} />
+        <div className="a-row a-end">
+          <button type="button" className="a-btn" onClick={onClose}>
+            {t.cancel}
+          </button>
+          <button
+            type="button"
+            className="a-btn primary"
+            disabled={act.busy}
+            onClick={async () => {
+              if (await act.run(() => api.saveRules({ confirmations: { ...now, [c]: value } }))) {
+                onDone();
+                onClose();
+              }
+            }}
+          >
+            {act.busy && <Spinner />}
+            {t.save}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -354,16 +258,25 @@ const PROVIDER_SITES: Record<EnergyProvider, string> = { catfee: "https://catfee
 /** One rental, about: the same number as in the text below the form. */
 const RENT_TRX = 3;
 
-function EnergyCard() {
+export function EnergyModal({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const load = useLoad(() => api.energy(), []);
   return (
-    <Async load={load}>
-      {(e) => <EnergyForm key={`${e.provider}:${e.enabled}:${e.has_key}`} e={e} onSaved={(n) => load.setData({ ...e, ...n })} />}
-    </Async>
+    <Modal
+      open
+      onClose={onClose}
+      title={
+        <NetLabel id="usdt_trc20" size={20}>
+          {t.wallet.energyTitle}
+        </NetLabel>
+      }
+    >
+      <Async load={load}>{(e) => <EnergyForm e={e} onClose={onClose} />}</Async>
+    </Modal>
   );
 }
 
-function EnergyForm({ e, onSaved }: { e: Energy; onSaved: (e: Energy) => void }) {
+function EnergyForm({ e, onClose }: { e: Energy; onClose: () => void }) {
   const t = useT();
   const s = useSession();
   const [mode, setMode] = useState<"burn" | "rent">(e.enabled ? "rent" : "burn");
@@ -371,29 +284,19 @@ function EnergyForm({ e, onSaved }: { e: Energy; onSaved: (e: Energy) => void })
   const [key, setKey] = useState("");
   const [secret, setSecret] = useState("");
   const [max, setMax] = useState(e.max_trx);
-  const [saved, setSaved] = useState(false);
   const act = useAction();
   const available = (id: EnergyProvider) => e.providers?.find((p) => p.id === id)?.available ?? true;
-  useEffect(() => {
-    if (!saved) return;
-    const id = setTimeout(() => setSaved(false), 2500);
-    return () => clearTimeout(id);
-  }, [saved]);
 
   const save = async () => {
     const body =
       mode === "burn"
         ? { enabled: false }
         : { enabled: true, provider, max_trx: max.trim(), ...(key.trim() ? { api_key: key.trim() } : {}), ...(secret.trim() ? { api_secret: secret.trim() } : {}) };
-    const next = await act.run(() => api.saveEnergy(body));
-    if (next) {
-      onSaved(next);
-      setSaved(true);
-    }
+    if (await act.run(() => api.saveEnergy(body))) onClose();
   };
 
   return (
-    <Card title={t.wallet.energyTitle} id="energy">
+    <div className="a-stack">
       <p className="a-text a-sec">{t.wallet.energyText}</p>
       <Segmented
         label={t.wallet.energyTitle}
@@ -459,19 +362,21 @@ function EnergyForm({ e, onSaved }: { e: Energy; onSaved: (e: Energy) => void })
       <p className="a-hint">{t.wallet.energyCost}</p>
       <FormError error={act.error} />
       <div className="a-row a-end">
-        {saved && <span className="a-grn">{t.saved}</span>}
+        <button type="button" className="a-btn" onClick={onClose}>
+          {t.cancel}
+        </button>
         <button type="button" className="a-btn primary" disabled={act.busy} onClick={() => void save()}>
           {act.busy && <Spinner />}
           {t.save}
         </button>
       </div>
-    </Card>
+    </div>
   );
 }
 
 // ---- collection journal ----------------------------------------------------------------
 
-function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void }) {
+export function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void }) {
   const { t, lang } = useI18n();
   const s = useSession();
   const [filter, setFilter] = useState<"all" | "review" | "open">("all");
@@ -480,8 +385,6 @@ function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void 
   const rows = filter === "review" ? review : filter === "open" ? open : sweeps;
   return (
     <Card
-      title={t.wallet.journal}
-      id="sweeps"
       className="is-flush"
       aside={
         <Segmented
@@ -542,100 +445,50 @@ function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void 
       ) : (
         <Empty title={t.wallet.jEmpty} text={t.wallet.jEmptyText} />
       )}
-      <p className="a-hint a-pad">{t.wallet.jNote}</p>
+      <p className="a-hint">{t.wallet.jNote}</p>
     </Card>
   );
 }
 
-// ---- twelve words: shown and asked back (recovery words, a new wallet) ---------------------
+// ---- real money or test mode ---------------------------------------------------------------
 
-export function WordGrid({ words }: { words: string[] }) {
-  return (
-    <ol className="a-words">
-      {words.map((w, i) => (
-        <li key={i} className="a-word">
-          <span className="a-word-n">{i + 1}</span>
-          <span className="a-word-w">{w}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** Three words back, by position: the same check for the recovery words and a new wallet. */
-export function WordCheck({ positions, onSubmit, busy, error, submitLabel }: { positions: number[]; onSubmit: (answers: Record<string, string>) => void; busy?: boolean; error?: unknown; submitLabel: string }) {
+/** Changing the mode decides whether real payments are taken, so it asks first. */
+export function ModeModal({ to, enabled, busy, error, onClose, onConfirm }: { to: "live" | "test"; enabled: NetworkId[]; busy: boolean; error: unknown; onClose: () => void; onConfirm: () => void }) {
   const t = useT();
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const filled = positions.every((p) => (answers[p] ?? "").trim());
+  const wallet = useLoad(() => api.wallet(), []);
+  const live = to === "live";
   return (
-    <form
-      className="a-stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSubmit(answers);
-      }}
-    >
-      <p className="a-text">{t.wallet.enterWords(positions.map((p) => `№${p}`).join(", "))}</p>
-      <div className="a-word-inputs">
-        {positions.map((p, i) => (
-          <Field key={p} label={t.wallet.wordN(p)}>
-            <input
-              className="a-input a-mono"
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              autoFocus={i === 0}
-              value={answers[p] ?? ""}
-              onChange={(e) => setAnswers({ ...answers, [p]: e.target.value.toLowerCase() })}
-            />
-          </Field>
-        ))}
+    <Modal open onClose={onClose} title={live ? t.nets.toLiveTitle : t.nets.toTestTitle}>
+      <div className="a-stack">
+        <p className="a-text">{live ? t.nets.toLiveText : t.nets.toTestText}</p>
+        {live &&
+          (wallet.data ? (
+            TOKEN_NETS.filter((n) => enabled.includes(n)).map((n) => {
+              const a = wallet.data!.collect[n];
+              return (
+                <div key={n} className="a-inset a-stack-sm">
+                  <NetLabel id={n} size={20}>
+                    {t.nets.title[n]}
+                  </NetLabel>
+                  {a ? <Addr value={a} /> : <Badge tone="amber">{t.wallet.notSet}</Badge>}
+                </div>
+              );
+            })
+          ) : (
+            <Loading />
+          ))}
+        {live && (enabled.includes("btc") || enabled.includes("ltc")) && <p className="a-hint">{t.nets.toLiveXpub}</p>}
+        <FormError error={error} />
+        <div className="a-row a-end">
+          <button type="button" className="a-btn" onClick={onClose}>
+            {t.cancel}
+          </button>
+          <button type="button" className="a-btn primary" disabled={busy || (live && !wallet.data)} onClick={onConfirm}>
+            {busy && <Spinner />}
+            {t.nets.toLive}
+          </button>
+        </div>
       </div>
-      <FormError error={error} />
-      <div className="a-row a-end">
-        <button type="submit" className="a-btn primary" disabled={busy || !filled}>
-          {busy && <Spinner />}
-          {submitLabel}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-// ---- withdraw everything --------------------------------------------------------------------
-
-function WithdrawCard() {
-  const t = useT();
-  const s = useSession();
-  const [asking, setAsking] = useState(false);
-  const [started, setStarted] = useState(false);
-  return (
-    <Card title={t.wallet.withdrawTitle}>
-      <p className="a-text a-sec">{t.wallet.withdrawText}</p>
-      <div className="a-row a-wrap">
-        <button type="button" className="a-btn" onClick={() => setAsking(true)} disabled={started}>
-          {t.wallet.withdrawTitle}
-        </button>
-        {started && <span className="a-grn">{t.wallet.withdrawStarted}</span>}
-      </div>
-      <p className="a-hint">{t.wallet.rescueHint}</p>
-      <Cmd cmd="docker exec sudopay rescue" />
-      <p className="a-hint">{t.wallet.exportHint}</p>
-      <Cmd cmd={`docker exec sudopay rescue export-key ${t.wallet.addressPlaceholder}`} />
-      <p className="a-hint">{t.wallet.btcRescue}</p>
-      <ReauthModal
-        open={asking}
-        onClose={() => setAsking(false)}
-        title={t.wallet.withdrawTitle}
-        text={t.wallet.withdrawConfirm}
-        confirmLabel={t.wallet.withdrawGo}
-        twoFa={s.twoFa}
-        onConfirm={async (r) => {
-          await api.withdrawAll(r);
-          setAsking(false);
-          setStarted(true);
-        }}
-      />
-    </Card>
+    </Modal>
   );
 }

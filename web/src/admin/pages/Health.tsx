@@ -25,7 +25,7 @@ export function HealthPage() {
           const gaps = (s.overview?.attention ?? []).filter((a) => a.kind === "chain_gap");
           return (
             <div className="a-grid-2 a-health">
-              <Card title={t.health.networks} aside={<Link to="/admin/settings/networks" className="a-link">{t.settings.networks}</Link>}>
+              <Card title={t.health.networks} aside={<Link to="/admin/wallet" className="a-link">{t.nav.wallet}</Link>}>
                 <div className="a-kvs">
                   {nets.available
                     .filter((n) => nets.enabled.includes(n.id))
@@ -73,7 +73,7 @@ export function HealthPage() {
                 )}
               </Card>
 
-              <Card title={t.health.gas} aside={<Link to="/admin/settings/wallet#gas" className="a-link">{t.settings.wallet}</Link>}>
+              <Card title={t.health.gas} aside={<Link to="/admin/wallet" className="a-link">{t.nav.wallet}</Link>}>
                 {TOKEN_NETS.filter((n) => nets.enabled.includes(n)).map((n) => {
                   const address = n === "usdt_trc20" ? nets.gas.tron : nets.gas.evm;
                   const url = addressUrl(nets.explorer_tx[n], address);
@@ -92,14 +92,14 @@ export function HealthPage() {
                 })}
                 {nets.testnet && (
                   <p className="a-hint">
-                    <Link to="/admin/settings/networks#testnet" className="a-link">
+                    <Link to="/admin/wallet#testnet" className="a-link">
                       {t.testnetCoins.title}
                     </Link>
                   </p>
                 )}
               </Card>
 
-              <Card title={t.health.queue} aside={<Link to="/admin/settings/wallet#sweeps" className="a-link">{t.health.journal}</Link>}>
+              <Card title={t.health.queue} aside={<Link to="/admin/wallet/log" className="a-link">{t.health.journal}</Link>}>
                 <div className="a-kvs">
                   {TOKEN_NETS.filter((n) => nets.enabled.includes(n)).map((n) => {
                     const q = open.filter((x) => x.network === n);
