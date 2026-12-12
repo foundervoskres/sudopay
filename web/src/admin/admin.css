@@ -1296,6 +1296,25 @@
   gap: 8px;
 }
 
+/* confirmations: three levels per coin */
+.a-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.a-confirm:last-child {
+  padding-bottom: 0;
+}
+.a-confirm .a-choice-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.a-confirm .a-choice {
+  padding: 11px 14px;
+}
+
 /* badges and dots: color only for status */
 .a-badge {
   display: inline-flex;
@@ -2279,8 +2298,17 @@
   .a-grid-2,
   .a-form-grid,
   .a-choice-grid,
-  .a-gas-grid {
+  .a-gas-grid,
+  .a-confirm .a-choice-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .a-confirm .a-choice-grid {
+    gap: 8px;
+  }
+  .a-confirm .a-choice {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: baseline;
   }
   .a-desk-spacer {
     display: none;

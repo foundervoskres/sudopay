@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type NetworkId, type Networks, type RulesResponse } from "../api";
 import { ago, assetNet, NETWORK_ORDER, TOKEN_NETS } from "../fmt";
 import { Link } from "../router";
@@ -175,14 +175,27 @@ function ModeModal({ to, enabled, busy, error, onClose, onConfirm }: { to: "live
   );
 }
 
+/** Blocks per level and the usual wait in minutes. A Litecoin block is 4 times faster and protects less, so it takes more of them. */
+const CONFIRM_LEVELS = {
+  btc: { fast: [1, 10], normal: [2, 20], safe: [3, 30] },
+  ltc: { fast: [3, 8], normal: [6, 15], safe: [12, 30] },
+} as const;
+const LEVELS = ["fast", "normal", "safe"] as const;
+
 function ConfirmationsCard({ rules, enabled, onSaved }: { rules: RulesResponse; enabled: NetworkId[]; onSaved: () => void }) {
   const t = useT();
-  const [btc, setBtc] = useState(String(rules.rules.confirmations.btc ?? 2));
-  const [ltc, setLtc] = useState(String(rules.rules.confirmations.ltc ?? 6));
+  const [value, setValue] = useState({ btc: rules.rules.confirmations.btc ?? 2, ltc: rules.rules.confirmations.ltc ?? 6 });
+  const [saved, setSaved] = useState(false);
   const act = useAction();
-  const utxo = enabled.includes("btc") || enabled.includes("ltc");
+  const coins = (["btc", "ltc"] as const).filter((c) => enabled.includes(c));
+  useEffect(() => {
+    if (!saved) return;
+    const id = setTimeout(() => setSaved(false), 2500);
+    return () => clearTimeout(id);
+  }, [saved]);
   return (
     <Card title={t.nets.confirmations}>
+      {coins.length > 0 && <p className="a-text a-sec">{t.nets.confirmHow}</p>}
       <div className="a-kvs">
         <div className="a-kv">
           <span className="a-kv-k">
@@ -196,36 +209,44 @@ function ConfirmationsCard({ rules, enabled, onSaved }: { rules: RulesResponse; 
           </span>
           <span className="a-kv-v a-sec">{t.nets.bscFinal}</span>
         </div>
-        {utxo &&
-          (
-            [
-              ["BTC", btc, setBtc],
-              ["LTC", ltc, setLtc],
-            ] as const
-          ).map(([k, v, set]) => (
-            <div key={k} className="a-kv">
-              <span className="a-kv-k">
-                <NetLabel id={k.toLowerCase()}>{k}</NetLabel>
-              </span>
-              <span className="a-kv-v a-row a-gap-sm">
-                <input className="a-input a-mono a-w-xs" inputMode="numeric" value={v} onChange={(e) => set(e.target.value.replace(/\D/g, ""))} aria-label={k} />
-                <span className="a-sec">{t.nets.blocks}</span>
-              </span>
+        {coins.map((c) => {
+          const level = LEVELS.find((l) => CONFIRM_LEVELS[c][l][0] === value[c]);
+          return (
+            <div key={c} className="a-confirm">
+              <NetLabel id={c}>{c.toUpperCase()}</NetLabel>
+              <div className="a-choice-grid" role="radiogroup" aria-label={`${t.nets.confirmations} · ${c.toUpperCase()}`}>
+                {LEVELS.map((l) => {
+                  const [blocks, minutes] = CONFIRM_LEVELS[c][l];
+                  return (
+                    <button key={l} type="button" role="radio" aria-checked={l === level} className={`a-choice${l === level ? " is-on" : ""}`} onClick={() => setValue({ ...value, [c]: blocks })}>
+                      <span className="a-strong">{t.nets.confirmLevel[l]}</span>
+                      <span className="a-hint">
+                        {t.nets.blocks(blocks)} · {t.nets.confirmTime(minutes)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="a-hint">{level ? t.nets.confirmLevelText[level] : t.nets.confirmCustom(t.nets.blocks(value[c]))}</p>
             </div>
-          ))}
+          );
+        })}
       </div>
-      <p className="a-hint">{t.nets.confirmHint}</p>
-      {utxo && (
+      {coins.length > 0 && (
         <>
           <FormError error={act.error} />
           <div className="a-row a-end">
+            {saved && <span className="a-grn">{t.saved}</span>}
             <button
               type="button"
               className="a-btn primary"
               disabled={act.busy}
               onClick={async () => {
-                const ok = await act.run(() => api.saveRules({ confirmations: { btc: Number(btc) || 2, ltc: Number(ltc) || 6 } }));
-                if (ok) onSaved();
+                const ok = await act.run(() => api.saveRules({ confirmations: value }));
+                if (ok) {
+                  setSaved(true);
+                  onSaved();
+                }
               }}
             >
               {act.busy && <Spinner />}
