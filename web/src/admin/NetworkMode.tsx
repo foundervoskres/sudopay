@@ -1,14 +1,20 @@
 import type { ReactNode } from "react";
 import { NetIcon } from "../NetIcon";
-import { netShort } from "./fmt";
+import { assetOf, chainOf } from "./fmt";
 import { useT } from "./ui";
 
-/** Network logo with its name: "TRC20", or any text given. */
-export function NetLabel({ id, size = 16, children }: { id: string; size?: number; children?: ReactNode }) {
+/** A coin with its logo, the same on every page: "USDT TRON", or any text given. */
+export function NetLabel({ id, size = 20, children }: { id: string; size?: number; children?: ReactNode }) {
   return (
     <span className="a-net">
       <NetIcon id={id} size={size} />
-      <span>{children ?? netShort(id)}</span>
+      {children ? (
+        <span>{children}</span>
+      ) : (
+        <span>
+          {assetOf(id)} <span className="a-sec">{chainOf(id)}</span>
+        </span>
+      )}
     </span>
   );
 }

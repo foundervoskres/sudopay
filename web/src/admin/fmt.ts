@@ -19,6 +19,8 @@ const CHAIN: Record<NetworkId, string> = { usdt_trc20: "TRON", usdt_bep20: "BSC"
 export const chainOf = (n: string) => CHAIN[n as NetworkId] ?? n;
 export const netShort = (n: string) => NET[n as NetworkId]?.short ?? n;
 export const assetOf = (n: string) => NET[n as NetworkId]?.asset ?? n.toUpperCase();
+/** A coin in a sentence: "USDT TRON", "Bitcoin". With its logo it is `NetLabel`. */
+export const coinOf = (n: string) => (TOKEN_NETS.includes(n as NetworkId) ? `${assetOf(n)} ${chainOf(n)}` : chainOf(n));
 
 /** "149" → "$149.00"; groups thousands with a thin space for reading. */
 export function usd(v: string | number): string {

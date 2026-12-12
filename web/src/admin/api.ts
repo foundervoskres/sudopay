@@ -226,7 +226,9 @@ export interface RulesResponse {
 export interface Rate {
   asset: string;
   usd: string;
+  /** The price on each exchange that answered. */
   sources: Record<string, string>;
+  asked: string[];
   updated_at: string;
 }
 
@@ -297,7 +299,8 @@ export interface Wallet {
   collect: Partial<Record<NetworkId, string | null>>;
   gas: { tron: string; evm: string };
   xpubs: { btc: { xpub: string; type: string } | null; ltc: { xpub: string; type: string } | null };
-  sweeps: Sweep[];
+  /** How many transfers the log holds. */
+  sweeps: { total: number; review: number; open: number };
   /** Last 30 days. */
   spent: { network: NetworkId; collections: number; gas: string; usd: string | null }[];
   /** All time; only networks that had payments. */
@@ -358,10 +361,20 @@ export interface WebhookEvent {
 export interface Webhooks {
   url: string | null;
   secret: string;
-  events: WebhookEvent[];
 }
 
 // ---- calls ----------------------------------------------------------------------
+
+/** One page of a long list; `next` goes into `before` of the next call. */
+export interface PageOf<T> {
+  data: T[];
+  next: string | null;
+}
+const getPage = <T,>(url: string, q: Record<string, string | number | undefined>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
+  return get<PageOf<T>>(`${url}?${p}`);
+};
 
 export const api = {
   setupNeeded: () => get<{ needed: boolean; demo?: boolean }>("/api/setup"),
@@ -384,11 +397,7 @@ export const api = {
   receivedOver: (days: number) => get<ReceivedOver>(`/api/admin/received?days=${days}`),
   dismissGap: (index: number) => del<{ ok: true }>(`/api/admin/attention/chain-gaps/${index}`),
 
-  invoices: (q: { status?: string; order_id?: string; limit?: number; before?: string }) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
-    return get<{ data: Invoice[]; next: string | null }>(`/api/admin/invoices?${p}`);
-  },
+  invoices: (q: { status?: string; order_id?: string; limit?: number; before?: string }) => getPage<Invoice>("/api/admin/invoices", q),
   invoice: (id: string) => get<Invoice>(`/api/admin/invoices/${encodeURIComponent(id)}`),
   createInvoice: (b: { amount: string; description?: string; order_id?: string; expires_in?: number }) =>
     post<Invoice>("/api/admin/invoices", b),
@@ -403,11 +412,12 @@ export const api = {
   createLink: (b: { title: string; amount?: string; slug?: string; success_url?: string }) => post<PayLink>("/api/admin/links", b),
   setLinkActive: (id: string, active: boolean) => put<PayLink>(`/api/admin/links/${encodeURIComponent(id)}`, { active }),
 
-  deposits: (customer_id?: string) =>
-    get<{ deposits: Deposit[]; addresses: DepositAddress[] }>(`/api/admin/deposits${customer_id ? `?customer_id=${encodeURIComponent(customer_id)}` : ""}`),
+  deposits: (q: { customer_id?: string; before?: string }) => getPage<Deposit>("/api/admin/deposits", q),
+  depositAddresses: (q: { customer_id?: string; before?: string }) => getPage<DepositAddress>("/api/admin/deposits/addresses", q),
   createDeposit: (b: { customer_id: string; network: NetworkId }) => post<DepositAddress>("/api/admin/deposits", b),
 
   gas: () => get<{ data: GasBalance[]; costs: TransferCost[] }>("/api/admin/wallet/gas"),
+  sweeps: (q: { status?: "review" | "open"; invoice_id?: string; limit?: number; before?: string }) => getPage<Sweep>("/api/admin/wallet/sweeps", q),
   recheckSweep: (id: string) => post<{ ok: true }>(`/api/admin/wallet/sweeps/${encodeURIComponent(id)}/recheck`),
 
   rules: () => get<RulesResponse>("/api/admin/rules"),
@@ -444,6 +454,7 @@ export const api = {
   telegramLang: (lang: "en" | "ru") => put<{ lang: "en" | "ru" }>("/api/admin/telegram/lang", { lang }),
   disconnectTelegram: () => del<{ connected: false }>("/api/admin/telegram"),
   webhooks: () => get<Webhooks>("/api/admin/webhooks"),
+  webhookEvents: (q: { invoice_id?: string; limit?: number; before?: string }) => getPage<WebhookEvent>("/api/admin/webhooks/events", q),
   saveWebhook: (url: string | null) => put<{ url: string | null }>("/api/admin/webhooks", { url }),
   resendWebhook: (id: string) => post<{ ok: true }>(`/api/admin/webhooks/${encodeURIComponent(id)}/resend`),
 };

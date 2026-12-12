@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type NetworkId, type Networks, type Reauth, type Source, type SourceCheck, type SourcePing, type SourcesOf } from "../api";
-import { ago, NETWORK_ORDER } from "../fmt";
+import { ago, coinOf, NETWORK_ORDER } from "../fmt";
 import { NetLabel } from "../NetworkMode";
 import { IcChevron } from "../icons";
 import { useSession } from "../session";
@@ -81,9 +81,7 @@ function NetworkSources({ of, nets, pings, since, onChanged }: { of: SourcesOf; 
   return (
     <details className="a-details a-src-net">
       <summary>
-        <NetLabel id={of.network} size={20}>
-          {t.nets.title[of.network]}
-        </NetLabel>
+        <NetLabel id={of.network} />
         <NetState of={of} nets={nets} pings={pings} />
         <span className="a-src-open">
           <IcChevron />
@@ -159,8 +157,8 @@ function NetworkSources({ of, nets, pings, since, onChanged }: { of: SourcesOf; 
         )}
       </div>
       {modal === "add" && <AddSource network={of.network} onClose={() => setModal(null)} onAdded={onChanged} />}
-      <ReauthModal open={modal === "save"} onClose={() => setModal(null)} title={t.src.saveTitle(t.nets.title[of.network])} confirmLabel={t.save} twoFa={s.twoFa} onConfirm={save} />
-      <ReauthModal open={modal === "reset"} onClose={() => setModal(null)} title={t.src.resetTitle(t.nets.title[of.network])} text={t.src.resetText} confirmLabel={t.src.reset} twoFa={s.twoFa} onConfirm={reset} />
+      <ReauthModal open={modal === "save"} onClose={() => setModal(null)} title={t.src.saveTitle(coinOf(of.network))} confirmLabel={t.save} twoFa={s.twoFa} onConfirm={save} />
+      <ReauthModal open={modal === "reset"} onClose={() => setModal(null)} title={t.src.resetTitle(coinOf(of.network))} text={t.src.resetText} confirmLabel={t.src.reset} twoFa={s.twoFa} onConfirm={reset} />
     </details>
   );
 }
@@ -223,7 +221,7 @@ function AddSource({ network, onClose, onAdded }: { network: NetworkId; onClose:
   };
   const help = t.src.help[network];
   return (
-    <Modal open onClose={onClose} title={t.src.addTitle(t.nets.title[network])}>
+    <Modal open onClose={onClose} title={t.src.addTitle(coinOf(network))}>
       <form
         className="a-stack"
         onSubmit={(e) => {

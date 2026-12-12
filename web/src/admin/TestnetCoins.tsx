@@ -43,7 +43,7 @@ function Faucets({ nets }: { nets: Nets }) {
             <div key={i.id} className={`a-faucet${i.unavailable ? " is-off" : ""}`}>
               <div className="a-faucet-head">
                 <span className="a-strong">
-                  <NetLabel id={i.network} size={20}>
+                  <NetLabel id={i.network}>
                     {i.coin}
                   </NetLabel>
                 </span>

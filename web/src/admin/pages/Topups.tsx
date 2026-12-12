@@ -1,23 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, type DepositAddress, type DepositStatus, type NetworkId } from "../api";
-import { assetOf, coin, dt, netShort, shortHash, txUrl, usd } from "../fmt";
+import { coin, coinOf, dt, shortHash, txUrl, usd } from "../fmt";
 import { NetLabel } from "../NetworkMode";
 import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
-import { Addr, Async, Badge, Card, CopyButton, Empty, ExtLink, Field, FormError, Modal, QrCode, Spinner, useAction, useI18n, useLoad, useT, type Tone } from "../ui";
+import { Addr, Async, Badge, Card, CopyButton, Empty, ExtLink, Field, FormError, Modal, QrCode, Spinner, TableFoot, useAction, useI18n, useLoad, usePages, useT, type Tone } from "../ui";
 
 const TONE: Record<DepositStatus, Tone> = { detected: "blue", credited: "green", review: "amber", rejected: "gray", dropped: "gray" };
 
 /** Top-ups to customers' permanent addresses, and the addresses themselves. */
 export function TopupsPage({ loc }: { loc: Loc }) {
-  const { t, lang } = useI18n();
-  const s = useSession();
+  const t = useT();
   const tab = loc.query.get("tab") === "addresses" ? "addresses" : "list";
   const customer = loc.query.get("customer") ?? "";
   const [input, setInput] = useState(customer);
   const [creating, setCreating] = useState(false);
-  const load = useLoad(() => Promise.all([api.deposits(customer || undefined), api.rules()]), [customer]);
+  const [version, setVersion] = useState(0);
 
   const setQuery = (patch: Record<string, string>) => {
     const p = new URLSearchParams(loc.query);
@@ -30,6 +29,17 @@ export function TopupsPage({ loc }: { loc: Loc }) {
     <button type="button" className={cls} onClick={() => setCreating(true)}>
       {t.topups.newAddress}
     </button>
+  );
+  const empty = (
+    <Card>
+      {customer ? (
+        <Empty title={t.topups.nothingFound} />
+      ) : (
+        <Empty title={tab === "list" ? t.topups.empty : t.topups.noAddresses} text={t.topups.emptyText}>
+          {newButton("a-btn primary")}
+        </Empty>
+      )}
+    </Card>
   );
 
   return (
@@ -68,93 +78,109 @@ export function TopupsPage({ loc }: { loc: Loc }) {
           </button>
         )}
       </form>
-      <Async load={load}>
-        {([d, rules]) => {
-          const rows = tab === "list" ? d.deposits : d.addresses;
-          if (!rows.length) {
-            return (
-              <Card>
-                {customer ? (
-                  <Empty title={t.topups.nothingFound} />
-                ) : (
-                  <Empty title={tab === "list" ? t.topups.empty : t.topups.noAddresses} text={t.topups.emptyText}>
-                    {newButton("a-btn primary")}
-                  </Empty>
-                )}
-              </Card>
-            );
-          }
-          return (
-            <>
-              <Card className="is-flush">
-                {tab === "list" ? (
-                  <div className="a-table a-topup-table" role="table">
-                    <div className="a-tr a-th" role="row">
-                      <span>{t.col.time}</span>
-                      <span>{t.topups.customer}</span>
-                      <span className="r">{t.topups.value}</span>
-                      <span className="r">{t.topups.credited}</span>
-                      <span>{t.col.tx}</span>
-                      <span>{t.col.status}</span>
-                    </div>
-                    {d.deposits.map((p) => {
-                      const url = txUrl(s.networks?.explorer_tx[p.network], p.tx_hash);
-                      return (
-                        <div key={p.payment_id} className="a-tr" role="row">
-                          <span className="a-time a-sec">{dt(p.seen_at, lang)}</span>
-                          <span className="a-mono" title={p.customer_id}>
-                            <span className="a-ellipsis">{p.customer_id}</span>
-                          </span>
-                          <span className="r">
-                            <span className="a-num">{coin(p.amount)}</span>
-                            <span className="a-unit">
-                              <NetLabel id={p.network}>{assetOf(p.network)} · {netShort(p.network)}</NetLabel>
-                            </span>
-                          </span>
-                          <span className="r a-num">{p.credited ? usd(p.credited) : "—"}</span>
-                          <span className="a-mono">{url ? <ExtLink href={url}>{shortHash(p.tx_hash)}</ExtLink> : shortHash(p.tx_hash)}</span>
-                          <span>
-                            <Badge tone={TONE[p.status]}>{t.topups.status[p.status]}</Badge>
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="a-table a-addr-table" role="table">
-                    <div className="a-tr a-th" role="row">
-                      <span>{t.topups.customer}</span>
-                      <span>{t.col.network}</span>
-                      <span>{t.col.address}</span>
-                      <span />
-                    </div>
-                    {d.addresses.map((a) => (
-                      <div key={a.id} className="a-tr" role="row">
-                        <span className="a-mono" title={a.customer_id}>
-                          <span className="a-ellipsis">{a.customer_id}</span>
-                        </span>
-                        <span className="a-sec">
-                          <NetLabel id={a.network} />
-                        </span>
-                        <span>
-                          <Addr value={a.address} short />
-                        </span>
-                        <span>
-                          <CopyButton text={a.address} className="a-btn xs" />
-                          <ExtLink href={a.url}>{t.topups.page}</ExtLink>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Card>
-              {rules.rules.clientPaysNetworkFee && <p className="a-hint">{t.topups.feeNote}</p>}
-            </>
-          );
-        }}
-      </Async>
-      <NewAddressModal open={creating} onClose={() => setCreating(false)} onCreated={() => void load.reload()} />
+      {tab === "list" ? <TopupList customer={customer} empty={empty} /> : <AddressList key={version} customer={customer} empty={empty} />}
+      <NewAddressModal open={creating} onClose={() => setCreating(false)} onCreated={() => setVersion((v) => v + 1)} />
     </Page>
+  );
+}
+
+function TopupList({ customer, empty }: { customer: string; empty: ReactNode }) {
+  const { t, lang } = useI18n();
+  const s = useSession();
+  const rules = useLoad(() => api.rules(), []);
+  const list = usePages((before) => api.deposits({ customer_id: customer, before }), [customer]);
+  return (
+    <Async load={list}>
+      {(rows) =>
+        rows.length ? (
+          <>
+            <Card className="is-flush">
+              <div className="a-table a-topup-table" role="table">
+                <div className="a-tr a-th" role="row">
+                  <span>{t.col.time}</span>
+                  <span>{t.topups.customer}</span>
+                  <span className="r">{t.topups.value}</span>
+                  <span className="r">{t.topups.credited}</span>
+                  <span>{t.col.tx}</span>
+                  <span>{t.col.status}</span>
+                </div>
+                {rows.map((p) => {
+                  const url = txUrl(s.networks?.explorer_tx[p.network], p.tx_hash);
+                  return (
+                    <div key={p.payment_id} className="a-tr" role="row">
+                      <span className="a-time a-sec">{dt(p.seen_at, lang)}</span>
+                      <span className="a-mono" title={p.customer_id}>
+                        <span className="a-ellipsis">{p.customer_id}</span>
+                      </span>
+                      <span className="r">
+                        <span className="a-num">{coin(p.amount)}</span>
+                        <span className="a-unit">
+                          <NetLabel id={p.network} />
+                        </span>
+                      </span>
+                      <span className="r a-num">{p.credited ? usd(p.credited) : "—"}</span>
+                      <span className="a-mono">{url ? <ExtLink href={url}>{shortHash(p.tx_hash)}</ExtLink> : shortHash(p.tx_hash)}</span>
+                      <span>
+                        <Badge tone={TONE[p.status]}>{t.topups.status[p.status]}</Badge>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+            <TableFoot list={list} />
+            {rules.data?.rules.clientPaysNetworkFee && <p className="a-hint">{t.topups.feeNote}</p>}
+          </>
+        ) : (
+          empty
+        )
+      }
+    </Async>
+  );
+}
+
+function AddressList({ customer, empty }: { customer: string; empty: ReactNode }) {
+  const t = useT();
+  const list = usePages((before) => api.depositAddresses({ customer_id: customer, before }), [customer]);
+  return (
+    <Async load={list}>
+      {(rows) =>
+        rows.length ? (
+          <>
+            <Card className="is-flush">
+              <div className="a-table a-addr-table" role="table">
+                <div className="a-tr a-th" role="row">
+                  <span>{t.topups.customer}</span>
+                  <span>{t.col.network}</span>
+                  <span>{t.col.address}</span>
+                  <span />
+                </div>
+                {rows.map((a) => (
+                  <div key={a.id} className="a-tr" role="row">
+                    <span className="a-mono" title={a.customer_id}>
+                      <span className="a-ellipsis">{a.customer_id}</span>
+                    </span>
+                    <span className="a-sec">
+                      <NetLabel id={a.network} />
+                    </span>
+                    <span>
+                      <Addr value={a.address} short />
+                    </span>
+                    <span>
+                      <CopyButton text={a.address} className="a-btn xs" />
+                      <ExtLink href={a.url}>{t.topups.page}</ExtLink>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+            <TableFoot list={list} />
+          </>
+        ) : (
+          empty
+        )
+      }
+    </Async>
   );
 }
 
@@ -184,9 +210,7 @@ function NewAddressModal({ open, onClose, onCreated }: { open: boolean; onClose:
             <QrCode value={made.address} size={120} label={made.address} />
             <div className="a-stack-sm">
               <span className="a-strong">
-                <NetLabel id={made.network} size={20}>
-                  {t.nets.short[made.network]}
-                </NetLabel>
+                <NetLabel id={made.network} />
               </span>
               <Addr value={made.address} />
               <span>
@@ -229,7 +253,7 @@ function NewAddressModal({ open, onClose, onCreated }: { open: boolean; onClose:
           <select className="a-input a-select" value={chosen ?? ""} onChange={(e) => setNetwork(e.target.value as NetworkId)}>
             {networks.map((n) => (
               <option key={n} value={n}>
-                {t.nets.short[n]}
+                {coinOf(n)}
               </option>
             ))}
           </select>

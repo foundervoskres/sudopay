@@ -749,6 +749,15 @@
   padding: 12px 0 16px;
   border-top: 1px solid var(--line);
 }
+/* rates: the prices of the exchanges, under the name of the coin */
+.a-rate-list {
+  padding: 0 0 8px 30px;
+}
+.a-rate-list > .a-kv,
+.a-rate-list > .a-kv:first-child {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
 @media (max-width: 860px) {
   .a-details.a-src-net > summary {
     flex-wrap: wrap;
@@ -1004,7 +1013,8 @@
   min-width: 0;
   scroll-margin-top: 20px;
 }
-.a-wlog > .a-btn {
+/* "Show more" right under a table */
+.a-card > .a-table + .a-btn {
   align-self: flex-start;
 }
 /* a table: hairlines on the page itself, no box */
@@ -1976,7 +1986,7 @@
   grid-template-columns: 116px minmax(110px, 1fr) 170px 90px 136px 150px;
 }
 .a-addr-table .a-tr {
-  grid-template-columns: minmax(110px, 1fr) 80px minmax(170px, 1.4fr) 220px;
+  grid-template-columns: minmax(110px, 1fr) 124px minmax(170px, 1.4fr) 252px;
 }
 .a-pay-table .a-tr {
   grid-template-columns: minmax(120px, 1fr) 170px 116px 88px;
@@ -2348,10 +2358,10 @@
 
 
 /* a network's logo with its name */
-.a-net .net-icon {
-  display: inline-block;
-  vertical-align: middle;
-  margin: -2px 6px 0 0;
+.a-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .a-page-head:has(.a-mode) {
@@ -2394,7 +2404,7 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
 }
 .a-mode button.is-on i {
-  background: var(--ink);
+  background: var(--grn);
 }
 .a-mode button.is-on.is-test {
   background: var(--ambBg);
@@ -2408,7 +2418,7 @@
   cursor: default;
 }
 
-/* ---- Wallet: TRON large, the other coins next to it. Gray logos: color is only for buttons and for what needs attention ---- */
+/* ---- Wallet: TRON large, the other coins next to it. ---- */
 
 .a-wcoins {
   display: grid;
@@ -2422,14 +2432,6 @@
 .a-wcoin.is-main {
   grid-row: span 3;
   padding: 22px 26px;
-}
-.a-wcoins .net-icon circle,
-.a-sweep-table .net-icon circle {
-  fill: var(--hov);
-}
-.a-wcoins .net-icon path,
-.a-sweep-table .net-icon path {
-  fill: var(--ink);
 }
 .a-wcoin.is-off :is(.net-icon, .a-coin-title) {
   opacity: 0.55;
@@ -2931,6 +2933,9 @@
   .a-wcoin:not(.is-main) .a-wrow-k {
     width: auto;
   }
+  .a-addr-table .a-tr {
+    grid-template-columns: minmax(80px, 1fr) 110px 200px 240px;
+  }
 }
 
 @media (max-width: 980px) {
@@ -2955,6 +2960,9 @@
   }
   .a-sweep-table .a-tr {
     grid-template-columns: 20px 90px minmax(110px, 1fr) 80px 110px 130px;
+  }
+  .a-addr-table .a-tr {
+    grid-template-columns: minmax(64px, 1fr) 112px minmax(130px, 200px) 240px;
   }
   .a-inv-table .c-desc {
     display: none;

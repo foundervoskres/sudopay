@@ -125,12 +125,14 @@ const PAYMENT_SQL = `SELECT p.id, p.deposit_id, d.customer_id, p.network, p.addr
   p.fee_cents, p.credited_cents, p.handled_at, p.confirmations, p.seen_at
   FROM payments p JOIN deposit_addresses d ON d.id = p.deposit_id`;
 
-export function listDeposits(db: DB, f: { customerId?: string; depositId?: string; limit: number }) {
+/** Newest first; `before` is the payment id the previous page ended with. */
+export function listDeposits(db: DB, f: { customerId?: string; depositId?: string; before?: string; limit: number }) {
   const where: string[] = ["p.usd_cents > 0"]; // dust someone sprinkled on the address is not a top-up
   const args: (string | number)[] = [];
   if (f.customerId) (where.push("d.customer_id = ?"), args.push(f.customerId));
   if (f.depositId) (where.push("p.deposit_id = ?"), args.push(f.depositId));
-  const rows = db.prepare(`${PAYMENT_SQL} WHERE ${where.join(" AND ")} ORDER BY p.seen_at DESC, p.id LIMIT ?`).all(...args, f.limit) as DepositPaymentRow[];
+  if (f.before) (where.push("(p.seen_at, p.id) < (SELECT seen_at, id FROM payments WHERE id = ?)"), args.push(f.before));
+  const rows = db.prepare(`${PAYMENT_SQL} WHERE ${where.join(" AND ")} ORDER BY p.seen_at DESC, p.id DESC LIMIT ?`).all(...args, f.limit) as DepositPaymentRow[];
   return rows.map(depositToApi);
 }
 

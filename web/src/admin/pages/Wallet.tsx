@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type GasBalance, type NetworkId, type Networks, type RulesResponse, type TransferCost, type Wallet } from "../api";
-import { coin, gasAmount, NETWORK_ORDER, shortAddr, TOKEN_NETS } from "../fmt";
+import { assetOf, chainOf, coin, coinOf, gasAmount, NETWORK_ORDER, shortAddr, TOKEN_NETS } from "../fmt";
 import { ModeSwitch } from "../NetworkMode";
 import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
@@ -93,7 +93,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
                 />
               ))}
             </div>
-            <SweepJournal sweeps={wallet.sweeps} reload={reload} />
+            <SweepJournal count={wallet.sweeps} reload={reload} />
 
             {opened?.what === "address" &&
               (isKeyCoin(opened.id) ? (
@@ -137,12 +137,10 @@ export function WalletPage({ loc }: { loc: Loc }) {
 const isKeyCoin = (id: NetworkId): id is "btc" | "ltc" => id === "btc" || id === "ltc";
 const destination = (w: Wallet, id: NetworkId): string | null => (isKeyCoin(id) ? (w.xpubs[id]?.xpub ?? null) : (w.collect[id] ?? null));
 
-const NAME: Record<NetworkId, [string, string]> = { usdt_trc20: ["USDT", "TRON"], usdt_bep20: ["USDT", "BSC"], btc: ["BTC", "Bitcoin"], ltc: ["LTC", "Litecoin"] };
-
 export function CoinName({ id }: { id: NetworkId }) {
   return (
     <span className="a-coin-title">
-      {NAME[id][0]} <span>{NAME[id][1]}</span>
+      {assetOf(id)} <span>{chainOf(id)}</span>
     </span>
   );
 }
@@ -185,10 +183,10 @@ function CoinCard({
   return (
     <section className={`a-card a-wcoin${main ? " is-main" : ""}${on ? "" : " is-off"}`}>
       <header className="a-wcoin-head">
-        <NetIcon id={id} size={28} />
+        <NetIcon id={id} size={32} />
         <CoinName id={id} />
         {busy && <Spinner />}
-        <Switch label={w.accept(`${NAME[id][0]} ${NAME[id][1]}`)} checked={on} disabled={disabled || !here} onChange={onSwitch} />
+        <Switch label={w.accept(coinOf(id))} checked={on} disabled={disabled || !here} onChange={onSwitch} />
       </header>
       {!on ? (
         <p className="a-wcoin-why">{!here ? w.offNotHere : to ? w.offReady : key ? w.offKey : w.offAddress}</p>

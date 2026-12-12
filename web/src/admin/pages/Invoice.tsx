@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { api, type Invoice, type Sweep, type WebhookEvent } from "../api";
-import { assetOf, coin, dt, netShort, shortHash, statusBadge, txUrl, usd } from "../fmt";
+import { assetOf, chainOf, coin, dt, shortHash, statusBadge, txUrl, usd } from "../fmt";
 import { NetLabel } from "../NetworkMode";
 import { Link } from "../router";
 import { Page } from "../Shell";
@@ -13,7 +13,7 @@ import { dec } from "../../format";
 export function InvoicePage({ id }: { id: string }) {
   const { t } = useI18n();
   const load = useLoad(() => api.invoice(id), [id]);
-  const extra = useLoad(() => Promise.all([api.webhooks().catch(() => null), api.wallet().catch(() => null)]), [id]);
+  const extra = useLoad(() => Promise.all([api.webhookEvents({ invoice_id: id, limit: 100 }).catch(() => null), api.sweeps({ invoice_id: id, limit: 100 }).catch(() => null)]), [id]);
   const inv = load.data;
   const title = inv ? (inv.order_id ? t.card.title(inv.order_id) : t.card.titleNoOrder) : t.card.titleNoOrder;
   const b = inv ? statusBadge(inv.status, t) : null;
@@ -27,8 +27,8 @@ export function InvoicePage({ id }: { id: string }) {
         {(inv) => (
           <InvoiceBody
             inv={inv}
-            events={(extra.data?.[0]?.events ?? []).filter((e) => e.invoice_id === inv.id)}
-            sweeps={(extra.data?.[1]?.sweeps ?? []).filter((s) => inv.addresses.some((a) => a.address === s.address))}
+            events={extra.data?.[0]?.data ?? []}
+            sweeps={extra.data?.[1]?.data ?? []}
             onChange={(next) => {
               load.setData(next);
               void extra.reload();
@@ -84,7 +84,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
             <KV k={t.card.price} v={<span className="a-num">{usd(inv.amount)}</span>} />
             {addr && (
               <KV
-                k={t.card.networkFee(netShort(addr.network))}
+                k={t.card.networkFee(chainOf(addr.network))}
                 v={
                   dec.isZero(addr.network_fee) ? (
                     <span className="a-sec">{t.card.shopPays}</span>
@@ -138,13 +138,12 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
                 return (
                   <div key={p.payment_id} className="a-tr" role="row">
                     <span className="a-mono">
-                      {shortHash(p.tx_hash)}
-                      {url && <ExtLink href={url}>{t.card.explorer}</ExtLink>}
+                      {url ? <ExtLink href={url}>{shortHash(p.tx_hash)}</ExtLink> : shortHash(p.tx_hash)}
                     </span>
                     <span className="r">
                       <span className="a-num">{coin(p.amount)}</span>
                       <span className="a-unit">
-                        <NetLabel id={p.network}>{assetOf(p.network)} · {netShort(p.network)}</NetLabel>
+                        <NetLabel id={p.network} />
                       </span>
                     </span>
                     <span>
@@ -168,9 +167,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
                 <div key={a.network} className="a-inset a-stack-sm">
                   <div className="a-row a-between">
                     <span className="a-strong">
-                      <NetLabel id={a.network} size={20}>
-                        {assetOf(a.network)} · {netShort(a.network)}
-                      </NetLabel>
+                      <NetLabel id={a.network} />
                     </span>
                     <span>
                       <span className="a-num">{coin(a.amount_due)}</span> <span className="a-unit">{assetOf(a.network)}</span>
@@ -307,7 +304,7 @@ export function sweepTone(st: Sweep["status"]): Tone {
 function History({ inv }: { inv: Invoice }) {
   const { t, lang } = useI18n();
   const items: { at: string; text: string; tone?: string }[] = [{ at: inv.created_at, text: t.card.hCreated }];
-  for (const p of inv.payments) items.push({ at: p.seen_at, text: t.card.hSeen(`${coin(p.amount)} ${assetOf(p.network)}`, netShort(p.network)), tone: "is-blue" });
+  for (const p of inv.payments) items.push({ at: p.seen_at, text: t.card.hSeen(`${coin(p.amount)} ${assetOf(p.network)}`, chainOf(p.network)), tone: "is-blue" });
   const expired = Date.parse(inv.expires_at) < Date.now();
   if (expired && inv.status !== "cancelled" && (!inv.paid_at || Date.parse(inv.paid_at) > Date.parse(inv.expires_at))) items.push({ at: inv.expires_at, text: t.card.hExpired });
   if (inv.paid_at) items.push({ at: inv.paid_at, text: inv.late ? t.card.hPaidLate : t.card.hPaid, tone: "is-green" });

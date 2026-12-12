@@ -60,10 +60,10 @@ export function seedDemo(
   const HOUR = 60 * MIN;
   const DAY = 24 * HOUR;
   const putRate = db.prepare("INSERT OR REPLACE INTO rates (asset, usd, sources, updated_at) VALUES (?, ?, ?, ?)");
-  putRate.run("TRX", "0.2335", JSON.stringify({ binance: "0.2334", okx: "0.2336", bybit: "0.2335" }), NOW - 2 * MIN);
-  putRate.run("BNB", "612.40", JSON.stringify({ binance: "612.38", okx: "612.45" }), NOW - 2 * MIN);
-  putRate.run("BTC", "97250.10", JSON.stringify({ binance: "97249.00", okx: "97251.20" }), NOW - 2 * MIN);
-  putRate.run("LTC", "104.18", JSON.stringify({ binance: "104.17", okx: "104.20" }), NOW - 2 * MIN);
+  putRate.run("TRX", "0.2335", JSON.stringify({ binance: "0.2334", okx: "0.2336", bybit: "0.2335", kraken: "0.2335" }), NOW - 2 * MIN);
+  putRate.run("BNB", "612.40", JSON.stringify({ binance: "612.38", okx: "612.45", bybit: "612.40" }), NOW - 2 * MIN);
+  putRate.run("BTC", "97250.10", JSON.stringify({ binance: "97249.00", okx: "97251.20", bybit: "97248.60", kraken: "97253.40", coinbase: "97255.10", bitstamp: "97247.00" }), NOW - 2 * MIN);
+  putRate.run("LTC", "104.18", JSON.stringify({ binance: "104.17", okx: "104.20", bybit: "104.16", kraken: "104.19", coinbase: "104.21", bitstamp: "104.15" }), NOW - 2 * MIN);
 
   const PRODUCTS = DEMO_PRODUCTS[lang];
   let orderNo = 1040;

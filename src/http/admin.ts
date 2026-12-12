@@ -56,6 +56,8 @@ interface AdminCtx {
 
 const Reauth = z.object({ password: z.string().max(256).optional(), code: z.string().max(10).optional() });
 const Network = z.enum(NETWORK_IDS as [NetworkId, ...NetworkId[]]);
+/** Long lists go page by page: `before` is the id the previous page ended with (its `next`). */
+const PageQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), before: z.string().optional() });
 
 export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   const { db } = ctx;
@@ -147,9 +149,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   // ---- invoices -------------------------------------------------------------------
 
   app.get("/invoices", async (req) => {
-    const q = z
-      .object({ status: z.string().optional(), order_id: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50), before: z.string().optional() })
-      .parse(req.query);
+    const q = PageQuery.extend({ status: z.string().optional(), order_id: z.string().optional() }).parse(req.query);
     const rows = listInvoiceRows(db, { status: q.status as never, orderId: q.order_id, limit: q.limit, before: q.before });
     return { data: rows.map((r) => invoiceToApi(db, r.id, ctx.publicUrl)), next: rows.length === q.limit ? rows.at(-1)!.id : null };
   });
@@ -226,17 +226,21 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   // ---- deposits -------------------------------------------------------------------
 
   app.get("/deposits", async (req) => {
-    const q = z.object({ customer_id: z.string().trim().optional() }).parse(req.query);
-    const addresses = db
+    const q = PageQuery.extend({ customer_id: z.string().trim().optional() }).parse(req.query);
+    const data = listDeposits(db, { customerId: q.customer_id || undefined, before: q.before, limit: q.limit });
+    return { data, next: data.length === q.limit ? data.at(-1)!.payment_id : null };
+  });
+  app.get("/deposits/addresses", async (req) => {
+    const q = PageQuery.extend({ customer_id: z.string().trim().optional() }).parse(req.query);
+    const rows = db
       .prepare(
         `SELECT id, customer_id, network, address, created_at FROM deposit_addresses
-         ${q.customer_id ? "WHERE customer_id = ?" : ""} ORDER BY created_at DESC, id LIMIT 200`,
+         WHERE (@customer IS NULL OR customer_id = @customer)
+           AND (@before IS NULL OR (created_at, id) < (SELECT created_at, id FROM deposit_addresses WHERE id = @before))
+         ORDER BY created_at DESC, id DESC LIMIT @limit`,
       )
-      .all(...(q.customer_id ? [q.customer_id] : [])) as DepositAddress[];
-    return {
-      deposits: listDeposits(db, { customerId: q.customer_id || undefined, limit: 200 }),
-      addresses: addresses.map((a) => depositAddressToApi(db, a, ctx.publicUrl)),
-    };
+      .all({ customer: q.customer_id || null, before: q.before ?? null, limit: q.limit }) as DepositAddress[];
+    return { data: rows.map((a) => depositAddressToApi(db, a, ctx.publicUrl)), next: rows.length === q.limit ? rows.at(-1)!.id : null };
   });
   app.post("/deposits", async (req) => {
     const b = z.object({ customer_id: CustomerId, network: Network }).strict().parse(req.body);
@@ -339,16 +343,35 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     collect: Object.fromEntries(TOKEN_NETWORKS.map((n) => [n, getCollectAddress(db, n)])),
     gas: { tron: ctx.keyring.gas("tron").address, evm: ctx.keyring.gas("evm").address },
     xpubs: Object.fromEntries((["btc", "ltc"] as const).map((c) => [c, getXpubText(db, c)])),
-    sweeps: (db
+    /** How many collections there are, for the tabs of the log. */
+    sweeps: db
       .prepare(
-        `SELECT id, network, address, destination, amount, status, gas_tx, transfer_tx, gas_spent, error, created_at, finished_at
-         FROM sweeps ORDER BY created_at DESC LIMIT 100`,
+        `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'review') AS review,
+           COUNT(*) FILTER (WHERE status IN ('gas', 'transfer')) AS open FROM sweeps`,
       )
-      .all() as { network: NetworkId; amount: string }[]).map((s) => ({ ...s, amount: fromUnits(BigInt(s.amount), NETWORKS[s.network].decimals) })),
+      .get() as { total: number; review: number; open: number },
     /** Cost of the collections of the last 30 days. */
     spent: gasSpentSince(db, now() - 30 * 86_400_000),
     received: receivedTotals(db),
   }));
+
+  /** The log of collections: all, under review, under way, or of one invoice. */
+  app.get("/wallet/sweeps", async (req) => {
+    const q = PageQuery.extend({ status: z.enum(["review", "open"]).optional(), invoice_id: z.string().optional() }).parse(req.query);
+    const rows = db
+      .prepare(
+        `SELECT id, network, address, destination, amount, status, gas_tx, transfer_tx, gas_spent, error, created_at, finished_at FROM sweeps
+         WHERE (@status IS NULL OR (CASE WHEN status IN ('gas', 'transfer') THEN 'open' ELSE status END) = @status)
+           AND (@invoice IS NULL OR address IN (SELECT address FROM invoice_addresses WHERE invoice_id = @invoice))
+           AND (@before IS NULL OR (created_at, id) < (SELECT created_at, id FROM sweeps WHERE id = @before))
+         ORDER BY created_at DESC, id DESC LIMIT @limit`,
+      )
+      .all({ status: q.status ?? null, invoice: q.invoice_id ?? null, before: q.before ?? null, limit: q.limit }) as { id: string; network: NetworkId; amount: string }[];
+    return {
+      data: rows.map((s) => ({ ...s, amount: fromUnits(BigInt(s.amount), NETWORKS[s.network].decimals) })),
+      next: rows.length === q.limit ? rows.at(-1)!.id : null,
+    };
+  });
 
   app.get("/wallet/gas", async () => {
     const data = await gasBalances(db, ctx.keyring, now());
@@ -622,15 +645,20 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
 
   app.get("/webhooks", async () => {
     const cfg = getWebhookConfig(db);
-    return {
-      url: cfg.url,
-      secret: cfg.secret,
-      events: db
-        .prepare(
-          "SELECT id, invoice_id, type, status, attempts, last_status, last_error, created_at, delivered_at FROM webhook_events ORDER BY rowid DESC LIMIT 100",
-        )
-        .all(),
-    };
+    return { url: cfg.url, secret: cfg.secret };
+  });
+  /** The log of deliveries: all, or of one invoice. */
+  app.get("/webhooks/events", async (req) => {
+    const q = PageQuery.extend({ invoice_id: z.string().optional() }).parse(req.query);
+    const data = db
+      .prepare(
+        `SELECT id, invoice_id, type, status, attempts, last_status, last_error, created_at, delivered_at FROM webhook_events
+         WHERE (@invoice IS NULL OR invoice_id = @invoice)
+           AND (@before IS NULL OR rowid < (SELECT rowid FROM webhook_events WHERE id = @before))
+         ORDER BY rowid DESC LIMIT @limit`,
+      )
+      .all({ invoice: q.invoice_id ?? null, before: q.before ?? null, limit: q.limit }) as { id: string }[];
+    return { data, next: data.length === q.limit ? data.at(-1)!.id : null };
   });
   app.put("/webhooks", async (req) => {
     const b = z.object({ url: z.url({ protocol: /^https?$/ }).max(2048).nullable() }).parse(req.body);

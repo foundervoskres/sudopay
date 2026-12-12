@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, type NetworkId, type Networks, type Reauth } from "../api";
-import { NETWORK_ORDER, isEvm, isTron, TOKEN_NETS, cents } from "../fmt";
+import { cents, coinOf, isEvm, isTron, NETWORK_ORDER, TOKEN_NETS } from "../fmt";
 import { navigate } from "../router";
 import { Addr, Badge, Callout, Cmd, CopyButton, Ends, ExtLink, Field, FormError, Loading, QrCode, ReauthField, reauthFilled, Spinner, Switch, useAction, useI18n, useT } from "../ui";
 import { Splash } from "../../Splash";
@@ -428,12 +428,12 @@ function WalletStep({ state, password, onNext, onBack }: { state: Saved; passwor
           return (
             <div key={n} className={`a-scoin${here(n) ? "" : " is-off"}`}>
               <div className="a-scoin-head">
-                <NetIcon id={n} size={34} />
+                <NetIcon id={n} size={32} />
                 <div className="a-wcoin-name">
                   <CoinName id={n} />
                   {!on && <span className="a-sub">{!here(n) ? t.nets.subTest[n] : isKeyCoin(n) ? t.setup.needsKey : t.setup.needsAddress}</span>}
                 </div>
-                <Switch label={t.wallet.accept(t.nets.short[n])} checked={on} disabled={!here(n)} onChange={(x) => toggle(n, x)} />
+                <Switch label={t.wallet.accept(coinOf(n))} checked={on} disabled={!here(n)} onChange={(x) => toggle(n, x)} />
               </div>
               {on && (
                 <Field
@@ -528,7 +528,7 @@ function FirstAddresses({ first, onNext }: { first: Partial<Record<"btc" | "ltc"
       {(Object.entries(first) as ["btc" | "ltc", string[]][]).map(([c, list]) => (
         <section key={c} className="a-wblock">
           <span className="a-strong">
-            <NetLabel id={c} size={20} />
+            <NetLabel id={c} />
           </span>
           <ol className="a-first-addrs">
             {list.map((a) => (
@@ -636,10 +636,10 @@ function CreateWallet({ sel, testnet, twoFa, password, onNext, onBack }: { sel: 
       <section className="a-wblock a-derived">
         {sel.map((n) => (
           <div key={n} className="a-derived-row">
-            <NetIcon id={n} />
+            <NetIcon id={n} size={32} />
             <div className="a-stack-sm">
               <div>
-                <p className="a-strong">{t.nets.title[n]}</p>
+                <p className="a-strong">{coinOf(n)}</p>
                 <p className="a-hint">{n === "btc" || n === "ltc" ? t.setup.derivedKey : t.setup.derivedAddress}</p>
               </div>
               {n === "btc" || n === "ltc" ? <span className="a-addr">{v[n]}</span> : <Addr value={v[n]} />}
@@ -695,7 +695,7 @@ function DoneStep({ selected, onBack, onFinish }: { selected: NetworkId[]; onBac
       <span className="a-done-ic" aria-hidden>
         <IcCheck />
       </span>
-      <StepHead title={t.setup.doneTitle} text={t.setup.doneText(selected.map((n) => t.nets.short[n]).join(", "))} />
+      <StepHead title={t.setup.doneTitle} text={t.setup.doneText(selected.map((n) => coinOf(n)).join(", "))} />
       <section className="a-wblock a-scoins">
         <NextThing
           icon={<IcInvoices />}
@@ -733,7 +733,7 @@ function DoneStep({ selected, onBack, onFinish }: { selected: NetworkId[]; onBac
                   const address = n === "usdt_trc20" ? nets.gas.tron : nets.gas.evm;
                   return (
                     <div key={n} className="a-inset a-gas">
-                      <NetLabel id={n} size={20}>
+                      <NetLabel id={n}>
                         {n === "usdt_trc20" ? "TRX · TRON" : "BNB · BSC"}
                       </NetLabel>
                       <QrCode value={address} size={132} label={address} />

@@ -152,7 +152,6 @@ export function CreateInvoiceModal({ open, reusable, onClose }: { open: boolean;
             placeholder="49.00"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            onBlur={() => setTouched(true)}
             autoFocus
             aria-invalid={!!amountError}
           />

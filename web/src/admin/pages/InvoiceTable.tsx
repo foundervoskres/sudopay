@@ -1,5 +1,5 @@
 import type { Invoice } from "../api";
-import { assetOf, coin, dt, netShort, statusBadge, usd } from "../fmt";
+import { assetOf, coin, coinOf, dt, statusBadge, usd } from "../fmt";
 import { navigate } from "../router";
 import { Badge, Money, Tag, useI18n } from "../ui";
 import { NetIcon } from "../../NetIcon";
@@ -76,8 +76,8 @@ export function InvoiceTable({ rows }: { rows: Invoice[] }) {
             <span className="c-desc" role="cell">
               {inv.description ?? <span className="a-mute">—</span>}
             </span>
-            <span className="c-got a-sec" role="cell" title={net ? `${assetOf(net)} · ${netShort(net)}` : undefined}>
-              {net && <NetIcon id={net} size={18} />}
+            <span className="c-got a-sec" role="cell" title={net ? coinOf(net) : undefined}>
+              {net && <NetIcon id={net} size={20} />}
               {got ? `${got.amount} ${assetOf(got.network)}` : <span className="a-mute">—</span>}
             </span>
             <span className="c-status" role="cell">

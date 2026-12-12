@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { api, type Aml, type NetworkId, type RulesResponse } from "../api";
-import { cents, gasAmount, NETWORK_ORDER, netShort, toCents, TOKEN_NETS, usd } from "../fmt";
+import { cents, gasAmount, NETWORK_ORDER, toCents, TOKEN_NETS, usd } from "../fmt";
 import { NetLabel } from "../NetworkMode";
 import { Async, Card, FormError, ToggleRow, useAction, useLoad, useT } from "../ui";
 import { SaveRow, SetRow, useSaved } from "./parts";
@@ -173,7 +173,7 @@ function FeeRules({ data, onSaved }: { data: RulesResponse; onSaved: () => void 
             const fee = data.network_fees[n];
             return (
               <div key={n} className="a-tr" role="row">
-                <NetLabel id={n}>USDT · {netShort(n)}</NetLabel>
+                <NetLabel id={n} />
                 <span data-label={t.rules.surcharge}>
                   <Unit unit={fee?.gas_asset ?? ""}>
                     <input

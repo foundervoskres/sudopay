@@ -3,7 +3,7 @@ import { writeClipboard } from "../clipboard";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { Switch as UiSwitch, SwitchThumb } from "@ui-sdk/react/switch";
 import { create } from "qrcode";
-import { ApiError, type Reauth } from "./api";
+import { ApiError, type PageOf, type Reauth } from "./api";
 import type { ADict, Lang } from "./i18n";
 import { addressChunks } from "../format";
 import { usd } from "./fmt";
@@ -69,6 +69,65 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []): Loaded<T
   return { data, error, loading, reload, setData };
 }
 
+/** Calls for the next page until there are `count` rows or no more of them. */
+export async function readPages<T>(fetch: (before?: string) => Promise<PageOf<T>>, count = Infinity, from?: PageOf<T>): Promise<PageOf<T>> {
+  let p: PageOf<T> = from ?? { data: [], next: null };
+  do {
+    const r = await fetch(p.next ?? undefined);
+    p = { data: [...p.data, ...r.data], next: r.next };
+  } while (p.next && p.data.length < count);
+  return p;
+}
+
+export interface Paged<T> {
+  /** null: the first page is on its way. */
+  data: T[] | null;
+  error: unknown;
+  loading: boolean;
+  hasMore: boolean;
+  more: () => Promise<void>;
+  /** Reads again as many rows as are on the screen. */
+  reload: () => Promise<void>;
+}
+
+/** A long list: the first page on mount and when deps change, the next ones by <More>. */
+export function usePages<T>(fetch: (before?: string) => Promise<PageOf<T>>, deps: unknown[] = []): Paged<T> {
+  const [page, setPage] = useState<PageOf<T> | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(true);
+  const seq = useRef(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const get = useCallback(fetch, deps);
+  const read = useCallback(
+    async (count: number, from?: PageOf<T>) => {
+      const n = ++seq.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const p = await readPages(get, count, from);
+        if (n === seq.current) setPage(p);
+      } catch (err) {
+        if (n === seq.current) setError(err);
+      } finally {
+        if (n === seq.current) setLoading(false);
+      }
+    },
+    [get],
+  );
+  useEffect(() => {
+    setPage(null);
+    void read(1);
+  }, [read]);
+  return {
+    data: page?.data ?? null,
+    error,
+    loading,
+    hasMore: !!page?.next,
+    more: () => (page?.next ? read(page.data.length + 1, page) : Promise.resolve()),
+    reload: () => read(page?.data.length || 1),
+  };
+}
+
 /** A submit: busy flag and the error to show next to the form. */
 export function useAction() {
   const [busy, setBusy] = useState(false);
@@ -119,8 +178,35 @@ export function ErrorState({ error, retry }: { error: unknown; retry?: () => voi
   );
 }
 
-/** Loading / error / content for one useLoad. */
-export function Async<T>({ load, children }: { load: Loaded<T>; children: (d: T) => ReactNode }) {
+/** "Show more" under a long list; nothing when all of it is shown. */
+export function More({ list, className = "a-btn" }: { list: Paged<unknown>; className?: string }) {
+  const t = useT();
+  return (
+    <>
+      {list.data && <FormError error={list.error} />}
+      {list.hasMore && (
+        <button type="button" className={className} onClick={() => void list.more()} disabled={list.loading}>
+          {list.loading && <Spinner />}
+          {t.inv.more}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** The line under a table that is a page of its own: how many rows are shown, and more of them. */
+export function TableFoot({ list }: { list: Paged<unknown> }) {
+  const t = useT();
+  return (
+    <div className="a-row a-between a-table-foot">
+      <span className="a-sec">{t.inv.shown(list.data?.length ?? 0)}</span>
+      <More list={list} />
+    </div>
+  );
+}
+
+/** Loading / error / content for one useLoad or usePages. */
+export function Async<T>({ load, children }: { load: Pick<Loaded<T>, "data" | "error" | "reload">; children: (d: T) => ReactNode }) {
   if (load.data !== null) return <>{children(load.data)}</>;
   if (load.error) return <ErrorState error={load.error} retry={() => void load.reload()} />;
   return <Loading />;

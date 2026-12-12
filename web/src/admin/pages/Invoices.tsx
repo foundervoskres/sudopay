@@ -4,7 +4,7 @@ import { assetOf, netShort, saveCsv } from "../fmt";
 import { navigate, type Loc } from "../router";
 import { CreateButton, Page } from "../Shell";
 import { useSession } from "../session";
-import { Card, Empty, ErrorState, Loading, Spinner, useI18n, useT } from "../ui";
+import { Card, Empty, ErrorState, FormError, Loading, readPages, Spinner, TableFoot, useAction, useI18n, usePages, useT } from "../ui";
 import { AttentionDecision, InvoiceDecision } from "./Decisions";
 import { InvoiceTable, invoiceNetwork, receivedCoin } from "./InvoiceTable";
 import { ReusableInvoices } from "./ReusableInvoices";
@@ -21,52 +21,18 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
   const status = loc.query.get("status") ?? "";
   const order = loc.query.get("order") ?? "";
   const [orderInput, setOrderInput] = useState(order);
-  const [rows, setRows] = useState<Invoice[] | null>(null);
-  const [next, setNext] = useState<string | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [more, setMore] = useState(false);
   const [version, setVersion] = useState(0);
 
   const query = tab === "decide" ? { status: "underpaid,review" } : { status: status || undefined, order_id: order || undefined };
 
-  useEffect(() => {
-    if (!invoices) return;
-    let stop = false;
-    setRows(null);
-    setError(null);
-    api.invoices({ ...query, limit: 50 }).then(
-      (r) => {
-        if (stop) return;
-        setRows(r.data);
-        setNext(r.next);
-      },
-      (err) => !stop && setError(err),
-    );
-    return () => {
-      stop = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, status, order, version]);
+  const list = usePages<Invoice>(async (before) => (invoices ? api.invoices({ ...query, before }) : { data: [], next: null }), [tab, status, order, version]);
+  const rows = list.data;
 
   useEffect(() => {
     const on = () => setVersion((v) => v + 1);
     window.addEventListener("sudopay:invoices-changed", on);
     return () => window.removeEventListener("sudopay:invoices-changed", on);
   }, []);
-
-  const loadMore = async () => {
-    if (!next) return;
-    setMore(true);
-    try {
-      const r = await api.invoices({ ...query, limit: 50, before: next });
-      setRows((cur) => [...(cur ?? []), ...r.data]);
-      setNext(r.next);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setMore(false);
-    }
-  };
 
   const setQuery = (patch: Record<string, string>) => {
     const p = new URLSearchParams(loc.query);
@@ -78,13 +44,16 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
   const orphans = (s.overview?.attention ?? []).filter((a): a is Extract<Attention, { kind: "payment_without_invoice" }> => a.kind === "payment_without_invoice");
   const decideCount = (s.overview?.attention ?? []).filter((a) => a.kind === "invoice_underpaid" || a.kind === "invoice_review").length;
 
-  const exportCsv = () => {
-    if (!rows) return;
+  /** The whole list behind the filter, not only the rows on the screen. */
+  const csv = useAction();
+  const exportCsv = async () => {
+    const all = await csv.run(() => readPages((before) => api.invoices({ ...query, limit: 100, before })));
+    if (!all) return;
     const head = [t.col.created, "id", t.col.order, t.col.description, t.col.price, t.col.received, t.col.network, t.col.status, "paid_at"];
     saveCsv(
       [
         head,
-        ...rows.map((inv) => {
+        ...all.data.map((inv) => {
           const got = receivedCoin(inv);
           const net = invoiceNetwork(inv);
           return [inv.created_at, inv.id, inv.order_id, inv.description, inv.amount, got ? `${got.amount} ${assetOf(got.network)}` : "", net ? netShort(net) : "", inv.status, inv.paid_at];
@@ -100,7 +69,8 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
       actions={
         <>
           {invoices && (
-            <button type="button" className="a-btn" onClick={exportCsv} disabled={!rows?.length}>
+            <button type="button" className="a-btn" onClick={() => void exportCsv()} disabled={!rows?.length || csv.busy}>
+              {csv.busy && <Spinner />}
               {t.inv.csv}
             </button>
           )}
@@ -124,6 +94,7 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
         </div>
       }
     >
+      <FormError error={csv.error} />
       {tab === "all" && (
         <form
           className="a-filters"
@@ -167,17 +138,20 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
         <ReusableInvoices />
       ) : tab === "orphans" ? (
         <OrphanList items={orphans} />
-      ) : error && !rows ? (
-        <ErrorState error={error} retry={() => setVersion((v) => v + 1)} />
+      ) : list.error && !rows ? (
+        <ErrorState error={list.error} retry={() => void list.reload()} />
       ) : !rows ? (
         <Loading />
       ) : tab === "decide" ? (
         rows.length ? (
-          <div className="a-card a-needs">
-            {rows.map((inv) => (
-              <InvoiceDecision key={inv.id} inv={inv} onDone={() => setVersion((v) => v + 1)} />
-            ))}
-          </div>
+          <>
+            <div className="a-card a-needs">
+              {rows.map((inv) => (
+                <InvoiceDecision key={inv.id} inv={inv} onDone={() => void list.reload()} />
+              ))}
+            </div>
+            {list.hasMore && <TableFoot list={list} />}
+          </>
         ) : (
           <Card>
             <Empty title={t.inv.noDecisions} text={t.inv.noDecisionsText} />
@@ -188,15 +162,7 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
           <Card className="is-flush">
             <InvoiceTable rows={rows} />
           </Card>
-          <div className="a-row a-between a-table-foot">
-            <span className="a-sec">{t.inv.shown(rows.length)}</span>
-            {next && (
-              <button type="button" className="a-btn" onClick={() => void loadMore()} disabled={more}>
-                {more && <Spinner />}
-                {t.inv.more}
-              </button>
-            )}
-          </div>
+          <TableFoot list={list} />
         </>
       ) : (
         <Card>

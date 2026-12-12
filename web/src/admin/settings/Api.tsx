@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type Webhooks } from "../api";
 import { dt, shortId } from "../fmt";
 import { Link } from "../router";
-import { Async, Badge, Card, Cmd, ConfirmModal, CopyButton, Empty, Field, FormError, Spinner, useAction, useI18n, useLoad, useT, type Tone } from "../ui";
+import { Async, Badge, Card, Cmd, ConfirmModal, CopyButton, Empty, Field, FormError, More, Spinner, useAction, useI18n, useLoad, usePages, useT, type Tone } from "../ui";
 import { SaveRow, useSaved } from "./parts";
 
 export function ApiSettings() {
@@ -59,11 +59,10 @@ function ApiKeyCard() {
 }
 
 function WebhooksCard({ h, reload }: { h: Webhooks; reload: () => void }) {
-  const { t, lang } = useI18n();
+  const t = useT();
   const [url, setUrl] = useState(h.url ?? "");
   const [saved, flashSaved] = useSaved();
   const act = useAction();
-  const [busy, setBusy] = useState<string | null>(null);
   const u = url.trim();
   const urlOk = !u || /^https?:\/\/\S+$/i.test(u);
   return (
@@ -94,59 +93,75 @@ function WebhooksCard({ h, reload }: { h: Webhooks; reload: () => void }) {
         <span className="a-hint">{t.apiS.secretHint}</span>
       </div>
       <span className="a-label">{t.apiS.journal}</span>
-      {h.events.length ? (
-        <div className="a-table a-hook-table" role="table">
-          <div className="a-tr a-th" role="row">
-            <span>{t.col.time}</span>
-            <span>{t.apiS.event}</span>
-            <span>{t.col.invoice}</span>
-            <span>{t.col.status}</span>
-            <span>{t.apiS.response}</span>
-            <span />
-          </div>
-          {h.events.map((e) => {
-            const tone: Tone = e.status === "delivered" ? "green" : e.status === "failed" ? "amber" : "blue";
-            return (
-              <div key={e.id} className="a-tr" role="row">
-                <span className="a-time a-sec">{dt(e.created_at, lang)}</span>
-                <span className="a-mono">{e.type}</span>
-                <span className="a-mono">
-                  {e.invoice_id ? (
-                    <Link to={`/admin/invoices/${e.invoice_id}`} className="a-link">
-                      {shortId(e.invoice_id)}
-                    </Link>
-                  ) : (
-                    "—"
-                  )}
-                </span>
-                <span>
-                  <Badge tone={tone}>{t.hookStatus[e.status]}</Badge>
-                </span>
-                <span className="a-sec" title={e.last_error ?? undefined}>
-                  {e.last_status ?? e.last_error ?? "—"} · {t.attempts(e.attempts)}
-                </span>
-                <span className="r">
-                  <button
-                    type="button"
-                    className="a-btn xs"
-                    disabled={busy === e.id}
-                    onClick={async () => {
-                      setBusy(e.id);
-                      await api.resendWebhook(e.id).catch(() => undefined);
-                      setBusy(null);
-                      reload();
-                    }}
-                  >
-                    {t.resend}
-                  </button>
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <Empty title={t.apiS.noEvents} text={h.url ? t.apiS.noEventsText : t.apiS.noUrlText} />
-      )}
+      <EventLog hasUrl={!!h.url} />
     </Card>
+  );
+}
+
+function EventLog({ hasUrl }: { hasUrl: boolean }) {
+  const { t, lang } = useI18n();
+  const [busy, setBusy] = useState<string | null>(null);
+  const list = usePages((before) => api.webhookEvents({ limit: before ? 50 : 10, before }), []);
+  return (
+    <>
+      <Async load={list}>
+        {(rows) =>
+          rows.length ? (
+            <div className="a-table a-hook-table" role="table">
+              <div className="a-tr a-th" role="row">
+                <span>{t.col.time}</span>
+                <span>{t.apiS.event}</span>
+                <span>{t.col.invoice}</span>
+                <span>{t.col.status}</span>
+                <span>{t.apiS.response}</span>
+                <span />
+              </div>
+              {rows.map((e) => {
+                const tone: Tone = e.status === "delivered" ? "green" : e.status === "failed" ? "amber" : "blue";
+                return (
+                  <div key={e.id} className="a-tr" role="row">
+                    <span className="a-time a-sec">{dt(e.created_at, lang)}</span>
+                    <span className="a-mono">{e.type}</span>
+                    <span className="a-mono">
+                      {e.invoice_id ? (
+                        <Link to={`/admin/invoices/${e.invoice_id}`} className="a-link">
+                          {shortId(e.invoice_id)}
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </span>
+                    <span>
+                      <Badge tone={tone}>{t.hookStatus[e.status]}</Badge>
+                    </span>
+                    <span className="a-sec" title={e.last_error ?? undefined}>
+                      {e.last_status ?? e.last_error ?? "—"} · {t.attempts(e.attempts)}
+                    </span>
+                    <span className="r">
+                      <button
+                        type="button"
+                        className="a-btn xs"
+                        disabled={busy === e.id}
+                        onClick={async () => {
+                          setBusy(e.id);
+                          await api.resendWebhook(e.id).catch(() => undefined);
+                          setBusy(null);
+                          void list.reload();
+                        }}
+                      >
+                        {t.resend}
+                      </button>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <Empty title={t.apiS.noEvents} text={hasUrl ? t.apiS.noEventsText : t.apiS.noUrlText} />
+          )
+        }
+      </Async>
+      <More list={list} className="a-btn sm" />
+    </>
   );
 }

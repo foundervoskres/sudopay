@@ -59,6 +59,8 @@ export interface RateRow {
   asset: RateAsset;
   usd: string;
   sources: Record<string, string>;
+  /** Every exchange asked for this coin; the ones not in `sources` gave no price last time. */
+  asked: string[];
   updated_at: string;
 }
 
@@ -130,6 +132,7 @@ export function listRates(db: DB): RateRow[] {
     asset: r.asset,
     usd: r.usd,
     sources: JSON.parse(r.sources) as Record<string, string>,
+    asked: SOURCES.filter((s) => s.supports.includes(r.asset)).map((s) => s.name),
     updated_at: new Date(r.updated_at).toISOString(),
   }));
 }

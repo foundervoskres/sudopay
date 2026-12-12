@@ -379,7 +379,6 @@ const ru = {
     missing: "Не хватает",
     overpaid: "Переплата",
     payments: "Платежи",
-    explorer: "обозреватель",
     noPaymentsYet: "Переводов пока нет.",
     noNetworkYet: "Клиент ещё не выбрал сеть.",
     addresses: "Адреса по счёту",
@@ -421,9 +420,11 @@ const ru = {
     gapsCount: (n: number) => `${n} — на Обзоре`,
     modeTestnet: "Режим: тестовые сети.",
     modeMainnet: "Режим: основные сети.",
-    rates: "Курсы, $",
-    ratesFor: "для сумм в BTC и LTC и цены газа",
-    sources: (n: number) => `${n} ${plural(n, "биржа", "биржи", "бирж")}`,
+    rates: "Курсы",
+    ratesFrom: "Цены с бирж",
+    ratesHow: "По ним считаем суммы в BTC и LTC и цену газа. Спрашиваем сразу несколько бирж и берём цену посередине: сбой одной курс не собьёт.",
+    answer: (n: number, of: number) => `${of === 1 ? "ответила" : "ответили"} ${n} из ${of} ${plural(of, "биржи", "бирж", "бирж")}`,
+    noPrice: "не ответила",
     noRates: "Курсов пока нет — сервер получит их в течение минуты.",
     webhooks: "Вебхуки",
     noUrl: "Адрес для вебхуков не задан, события никуда не уходят.",
@@ -434,8 +435,8 @@ const ru = {
   },
 
   src: {
-    title: "Источники данных",
-    how: "Отсюда SudoPay узнаёт о платежах. Спрашивает первый в списке, при сбое сам переходит к следующему. Второй перепроверяет каждый платёж.",
+    title: "Источники данных (RPC)",
+    how: "RPC-узлы блокчейнов: через них SudoPay узнаёт о платежах и отправляет переводы. Спрашивает первый в списке, при сбое сам переходит к следующему. Второй перепроверяет каждый платёж.",
     own: "свой",
     key: "ключ",
     historyAll: "хранит все переводы",
@@ -575,7 +576,6 @@ const ru = {
     catfeeNile: "Кабинет CatFee Nile",
     energyCost: "Сжигание ≈ 7,5 TRX (~$2) за сбор · аренда ≈ 3 TRX (~$0,8), если дешевле сжигания. Пока на вашем кошельке нет USDT, сеть берёт почти вдвое больше: ≈ 14 TRX за сбор. Поэтому не выводите с него USDT в ноль, оставляйте хотя бы 0,01.",
     journal: "Переводы на ваш кошелёк",
-    jShowAll: "Показать все",
     jStatus: { gas: "ждёт газ", transfer: "в пути", done: "у вас", skipped: "меньше минимума", review: "на сверке" } as Record<string, string>,
     jAll: "Все",
     jReview: "На сверке",
@@ -637,8 +637,6 @@ const ru = {
   },
 
   nets: {
-    title: { usdt_trc20: "USDT · сеть TRON (TRC20)", usdt_bep20: "USDT · сеть BNB Chain (BEP20)", btc: "Bitcoin", ltc: "Litecoin" } as Record<NetworkId, string>,
-    short: { usdt_trc20: "USDT TRC20", usdt_bep20: "USDT BEP20", btc: "BTC", ltc: "LTC" } as Record<NetworkId, string>,
     subTest: {
       usdt_trc20: "тестовая сеть Nile",
       usdt_bep20: "тестовая сеть BSC testnet",
@@ -1336,7 +1334,6 @@ const en: ADict = {
     missing: "Missing",
     overpaid: "Overpaid",
     payments: "Payments",
-    explorer: "explorer",
     noPaymentsYet: "No transfers yet.",
     noNetworkYet: "The customer hasn't picked a network yet.",
     addresses: "Invoice addresses",
@@ -1378,9 +1375,11 @@ const en: ADict = {
     gapsCount: (n) => `${n} — see Overview`,
     modeTestnet: "Mode: test networks.",
     modeMainnet: "Mode: main networks.",
-    rates: "Rates, $",
-    ratesFor: "for BTC and LTC amounts and gas prices",
-    sources: (n) => `${n} ${n === 1 ? "exchange" : "exchanges"}`,
+    rates: "Rates",
+    ratesFrom: "Prices from exchanges",
+    ratesHow: "Used for BTC and LTC amounts and the price of gas. Several exchanges are asked at once and the middle price is taken, so one failing exchange can't shift the rate.",
+    answer: (n, of) => `${n} of ${of} exchanges answered`,
+    noPrice: "no answer",
     noRates: "No rates yet — the server fetches them within a minute.",
     webhooks: "Webhooks",
     noUrl: "No webhook address yet, so events go nowhere.",
@@ -1391,8 +1390,8 @@ const en: ADict = {
   },
 
   src: {
-    title: "Data sources",
-    how: "This is where SudoPay learns about payments. It asks the first in the list and moves to the next one by itself on a failure. The second one double-checks every payment.",
+    title: "Data sources (RPC)",
+    how: "Blockchain RPC nodes: through them SudoPay learns about payments and sends transfers. It asks the first in the list and moves to the next one by itself on a failure. The second one double-checks every payment.",
     own: "own",
     key: "key",
     historyAll: "keeps all transfers",
@@ -1532,7 +1531,6 @@ const en: ADict = {
     catfeeNile: "CatFee Nile dashboard",
     energyCost: "Burning ≈ 7.5 TRX (~$2) per collection · rental ≈ 3 TRX (~$0.8), when cheaper than burning. While your wallet holds no USDT, the network takes almost twice as much: ≈ 14 TRX per collection. So don't empty it completely, leave at least 0.01 USDT.",
     journal: "Transfers to your wallet",
-    jShowAll: "Show all",
     jStatus: { gas: "waiting for gas", transfer: "on the way", done: "yours", skipped: "below minimum", review: "under review" },
     jAll: "All",
     jReview: "Under review",
@@ -1594,8 +1592,6 @@ const en: ADict = {
   },
 
   nets: {
-    title: { usdt_trc20: "USDT · TRON network (TRC20)", usdt_bep20: "USDT · BNB Chain network (BEP20)", btc: "Bitcoin", ltc: "Litecoin" },
-    short: { usdt_trc20: "USDT TRC20", usdt_bep20: "USDT BEP20", btc: "BTC", ltc: "LTC" },
     subTest: {
       usdt_trc20: "Nile test network",
       usdt_bep20: "BSC testnet",
