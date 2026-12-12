@@ -1359,6 +1359,8 @@ button {
   .addr {
     font-size: 16px;
     line-height: 26px;
+    /* a 43-character Litecoin address fits on one line */
+    column-gap: 0;
   }
   .chunk.edge {
     background: var(--line);

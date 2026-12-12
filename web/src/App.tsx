@@ -275,18 +275,18 @@ export function App() {
 
   let body: ReactNode = null;
   if (m.mode === "net") {
-    const anyFee = inv.networks.some((n) => !dec.isZero(n.network_fee));
     const hasVolatile = inv.networks.some((n) => !netMeta(n.id, n.title, n.asset).usdPegged);
     body = (
       <>
         <div className="pick-head">
           <h1 className="h16">{t.pickTitle}</h1>
-          <span className="muted12">{anyFee ? t.pickHintFee : t.shopPaysFee}</span>
+          <span className="muted12">{t.walletFee}</span>
         </div>
         <div className="pick-list">
           {inv.networks.map((n) => {
             const meta = netMeta(n.id, n.title, n.asset);
-            const total = dec.add(inv.amount, n.network_fee);
+            const fee = feeOf(inv, n);
+            const total = dec.add(inv.amount, fee);
             const amt = meta.usdPegged ? `${dec.norm(total)} ${n.asset}` : usd(total);
             return (
               <button type="button" key={n.id} className="pick-row" onClick={() => void pick(n.id)} disabled={!!busy} aria-busy={busy === n.id}>
@@ -297,7 +297,11 @@ export function App() {
                 </span>
                 <span className="pick-amt">
                   <span className="mono-amt">{amt}</span>
-                  <span className="muted12">{dec.isZero(n.network_fee) ? t.noFee : t.feeShort(usd(n.network_fee))}</span>
+                  {!dec.isZero(fee) && (
+                    <span className="muted12">
+                      {usd(inv.amount)} + {t.networkFee(usd(fee))}
+                    </span>
+                  )}
                 </span>
                 {busy === n.id ? <span className="spinner" aria-hidden="true" /> : <ChevronRight />}
               </button>
@@ -592,9 +596,14 @@ interface Model {
   eta: string;
   etaShort: string;
   hero: { label: string; int: string; frac?: string; unit: string; tone: Tone | "muted"; struck?: boolean };
-  eq: { a: string; b?: string } | null;
+  eq: { a?: string; b?: string } | null;
   sub: { text: string; tone: Tone | "muted" } | null;
 }
+
+/** The surcharge for a network: fixed once the customer has picked it, today's estimate before that. */
+const feeOf = (inv: Invoice, n: Invoice["networks"][number]) =>
+  inv.addresses.find((a) => a.network === n.id)?.network_fee ?? n.network_fee;
+const anyFee = (inv: Invoice) => inv.networks.some((n) => !dec.isZero(feeOf(inv, n)));
 
 function derive(inv: Invoice, o: { now: number; chosen: string | null; picking: boolean; t: Dict; l: Lang }): Model {
   const { now, t, l } = o;
@@ -666,14 +675,15 @@ function derive(inv: Invoice, o: { now: number; chosen: string | null; picking: 
 
   switch (mode) {
     case "net": {
-      const anyFee = inv.networks.some((n) => !dec.isZero(n.network_fee));
       hero = { label: t.toPay, ...split(inv.amount), unit: inv.currency, tone: "muted" };
-      eq = { a: anyFee ? t.feeDepends : t.shopPaysFee };
+      if (anyFee(inv)) eq = { a: t.feeDepends };
       break;
     }
     case "pay":
       hero = { label: t.mustArrive, ...split(due), unit: asset, tone: "muted" };
-      eq = feeZero ? { a: t.shopPaysFee } : { a: `${usd(inv.amount)} + `, b: t.networkFee(usd(addr!.network_fee)) };
+      // BTC/LTC: the amount in coins says little on its own, so the price in dollars goes under it.
+      if (feeZero) eq = meta?.usdPegged ? null : { b: usd(inv.amount) };
+      else eq = { a: `${usd(inv.amount)} + `, b: t.networkFee(usd(addr!.network_fee)) };
       copyAmount = dec.norm(due);
       break;
     case "under":
@@ -918,15 +928,11 @@ function TxRows(p: {
 // ---- order details (desktop) ------------------------------------------------------
 
 function Details({ inv, m, t, l }: { inv: Invoice; m: Model; t: Dict; l: Lang }) {
+  // Only a surcharge the customer actually pays; what their wallet or exchange charges we don't know.
   const fee =
     m.mode === "net"
-      ? inv.networks.every((n) => dec.isZero(n.network_fee))
-        ? t.shopPays
-        : t.dependsOnNetwork
-      : m.addr && !dec.isZero(m.addr.network_fee)
-        ? usd(m.addr.network_fee)
-        : t.shopPays;
-  const feeMono = fee.startsWith("$");
+      ? anyFee(inv) && t.dependsOnNetwork
+      : m.addr && !dec.isZero(m.addr.network_fee) && usd(m.addr.network_fee);
   return (
     <Collapsible className="details desk-block">
       <CollapsibleTrigger className="details-trigger">
@@ -948,10 +954,12 @@ function Details({ inv, m, t, l }: { inv: Invoice; m: Model; t: Dict; l: Lang })
             <span className="muted">{t.price}</span>
             <span className="mono12">{usd(inv.amount)}</span>
           </div>
-          <div className="drow">
-            <span className="muted">{t.networkFeeRow}</span>
-            <span className={feeMono ? "mono12" : ""}>{fee}</span>
-          </div>
+          {fee && (
+            <div className="drow">
+              <span className="muted">{t.networkFeeRow}</span>
+              <span className={fee.startsWith("$") ? "mono12" : ""}>{fee}</span>
+            </div>
+          )}
           <div className="drow">
             <span className="muted">{t.serviceFee}</span>
             <span className="mono12">$0.00</span>
