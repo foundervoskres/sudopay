@@ -4,11 +4,11 @@
 #   curl -fsSL https://raw.githubusercontent.com/foundervoskres/sudopay/main/install.sh | sh -s -- --domain pay.example.com
 #
 # Without --domain it starts on http://IP:8080, just to try it out.
-# Run it again to update, or with --domain to connect a domain later. Data is kept.
+# It takes the latest release. Run it again to update, or with --domain to connect a domain later. Data is kept.
 set -eu
 
 DIR=/opt/sudopay
-SOURCE=${SUDOPAY_SOURCE:-https://github.com/foundervoskres/sudopay/archive/refs/heads/main.tar.gz}
+REPO=https://github.com/foundervoskres/sudopay
 DOMAIN=
 
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
@@ -40,9 +40,12 @@ if ! command -v docker >/dev/null; then
 fi
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing: https://docs.docker.com/compose/install/linux/"
 
-say "Downloading SudoPay"
+# GitHub redirects releases/latest to the page of the latest release, which ends with its tag.
+TAG=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$REPO/releases/latest")
+TAG=${TAG##*/}
+say "Downloading SudoPay $TAG"
 mkdir -p "$DIR"
-curl -fsSL "$SOURCE" -o "$DIR/source.tar.gz"
+curl -fsSL "$REPO/archive/refs/tags/$TAG.tar.gz" -o "$DIR/source.tar.gz"
 rm -rf /opt/sudopay/src /opt/sudopay/web
 tar -xzf "$DIR/source.tar.gz" -C "$DIR" --strip-components=1
 rm "$DIR/source.tar.gz"

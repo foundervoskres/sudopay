@@ -129,7 +129,7 @@ Complete receivers: [Node](examples/webhook.mjs), [Python](examples/webhook.py),
 
 ## Maintenance
 
-- **Update:** run the install command again, no options needed. The database is copied before it changes.
+- **Update:** run the install command again, no options needed: it takes the latest [release](https://github.com/foundervoskres/sudopay/releases). Your version is at the bottom of the admin menu. The database is copied before it changes.
 - **Backups:** a copy is made every day and kept for 14 days on the server. They are lost together with the server, so turn on the daily backup to Telegram in Settings → Backup (the bot sends the full file once a day), or download it there and keep it somewhere else. It's encrypted with your admin password at that moment.
 - **Telegram:** connect a bot in Settings → Telegram to hear about payments, decisions, low gas, silent networks, and to get a daily summary.
 
