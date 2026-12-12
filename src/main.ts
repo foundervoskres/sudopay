@@ -20,6 +20,7 @@ import { TronSweeper } from "./sweep/tron.js";
 import { withSweepLock } from "./sweep/lock.js";
 import { getCollectAddress } from "./sweep/common.js";
 import { telegramTick } from "./notify/telegram.js";
+import { autoBackupTick } from "./notify/auto-backup.js";
 import { checkSources, dailySummary } from "./notify/reports.js";
 import { amlTick } from "./aml/didit.js";
 import type { Keyring as KeyringT } from "./chain/keys.js";
@@ -90,6 +91,7 @@ async function main() {
       : [
           every(15_000, () => sweepNetworks(db, keyring)),
           every(5_000, () => telegramTick(db, cfg.publicUrl, fetch, log)),
+          every(60_000, () => autoBackupTick(db, cfg.dataDir)),
           every(30_000, async () => {
             await amlTick(db, { log });
             settlePayments(db);

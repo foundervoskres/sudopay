@@ -213,3 +213,30 @@ export function summary(l: Lang, d: { invoices: Total; topUps: Total; waiting: n
     buttons: [{ text: t("Open overview", "Открыть обзор"), to: "/admin" }],
   };
 }
+
+export function backupFile(l: Lang, d: { bytes: number }): Message {
+  const t = pick(l);
+  const size = d.bytes < 1_000_000 ? `${Math.max(1, Math.round(d.bytes / 1000))} ${t("KB", "КБ")}` : `${(d.bytes / 1_000_000).toFixed(1)} ${t("MB", "МБ")}`;
+  return {
+    dot: "blue",
+    title: t("Shop backup", "Бэкап магазина"),
+    lines: [
+      t(`${size} · opens with your admin password`, `${size} · открывается паролем от админки`),
+      t("If the server is gone: install SudoPay on a new one and pick “Restore from backup”.", "Если сервер пропал: поставьте SudoPay на новый и выберите «Восстановить из бэкапа»."),
+    ],
+  };
+}
+
+export function backupFailed(l: Lang, d: { reason: "no_key" | "too_big" }): Message {
+  const t = pick(l);
+  return {
+    dot: "yellow",
+    title: t("Daily backup was not sent", "Бэкап не отправлен"),
+    lines: [
+      d.reason === "no_key"
+        ? t("The server was restored. Turn the daily backup on again with your password.", "Сервер восстановлен из файла. Включите ежедневный бэкап заново, нужен ваш пароль.")
+        : t("The file is over 50 MB, Telegram doesn't take it. Download it in the admin.", "Файл больше 50 МБ, Telegram такой не берёт. Скачайте его в админке."),
+    ],
+    buttons: [{ text: t("Open backup", "Открыть бэкап"), to: "/admin/settings/backup" }],
+  };
+}

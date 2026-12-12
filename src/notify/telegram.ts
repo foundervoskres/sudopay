@@ -78,7 +78,7 @@ export function notify<D>(db: DB, template: (lang: Lang, data: D) => Message, da
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** The message as sendMessage takes it. Telegram refuses buttons to localhost, so those are left out. */
-export function render(m: Message, publicUrl: string): { text: string; reply_markup?: object } {
+export function render(m: Message, publicUrl = "http://localhost"): { text: string; reply_markup?: object } {
   const host = new URL(publicUrl).hostname;
   const reachable = host.includes(".") && host !== "127.0.0.1";
   const buttons = (m.buttons ?? []).flatMap((b) => ("url" in b ? [{ text: b.text, url: b.url }] : reachable ? [{ text: b.text, url: `${publicUrl}${b.to}` }] : []));
@@ -119,6 +119,22 @@ export async function telegramTick(db: DB, publicUrl: string, fetchImpl: typeof 
     }
   }
   if (!tg.user) await learnUser(db, tg, fetchImpl);
+}
+
+/** Sends a file to the linked chat without a sound. Throws with Telegram's reason when it is refused. */
+export async function sendFile(db: DB, file: Buffer, name: string, caption: Message, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const tg = getTelegram(db);
+  if (!tg?.chatId) throw new Error("no chat is linked");
+  const form = new FormData();
+  form.set("chat_id", String(tg.chatId));
+  form.set("caption", render(caption).text);
+  form.set("parse_mode", "HTML");
+  form.set("disable_notification", "true");
+  form.set("document", new Blob([new Uint8Array(file)]), name);
+  const res = (await (
+    await fetchImpl(`${API}/bot${tg.botToken}/sendDocument`, { method: "POST", body: form, signal: AbortSignal.timeout(120_000) })
+  ).json()) as { ok: boolean; description?: string };
+  if (!res.ok) throw new Error(res.description ?? "sendDocument failed");
 }
 
 async function pollLink(db: DB, tg: TelegramSettings, fetchImpl: typeof fetch, log: (m: string) => void): Promise<void> {

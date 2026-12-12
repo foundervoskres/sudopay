@@ -587,47 +587,31 @@
 }
 
 /* settings */
-.a-settings {
-  display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-.a-subnav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  position: sticky;
-  top: 20px;
-}
-.a-subnav-item {
-  height: 36px;
-  display: flex;
-  align-items: center;
-  padding: 0 12px;
-  border-radius: 9px;
-  color: var(--body);
-  text-decoration: none;
-  font-size: 14px;
-  white-space: nowrap;
-}
-.a-subnav-item:hover {
-  background: color-mix(in srgb, var(--surf) 60%, transparent);
-}
-.a-subnav-item.is-active {
-  background: var(--surf);
-  color: var(--ink);
-  font-weight: 500;
-  box-shadow: var(--shadow);
-}
 .a-settings-body {
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
 }
-.a-settings-title {
-  font-size: 18px;
+/* values stand next to their labels, not at the far edge of a wide card */
+@media (min-width: 861px) {
+  .a-settings-body .a-kv {
+    justify-content: flex-start;
+  }
+  .a-settings-body .a-kv .a-kv-k {
+    width: 180px;
+  }
+  .a-settings-body .a-kv .a-kv-v {
+    flex: 1;
+    text-align: left;
+    justify-content: flex-start;
+  }
+  .a-settings-body .a-kv .a-kv-v.a-between {
+    justify-content: space-between;
+  }
+  .a-settings-body .a-tg-who {
+    align-items: flex-start;
+  }
 }
 
 /* ---- cards ---------------------------------------------------------------------------- */
@@ -670,10 +654,9 @@
   font-size: 14px;
   color: var(--sec);
   line-height: 1.5;
-  max-width: 760px;
+  max-width: 960px;
 }
-.a-page-head + .a-how,
-.a-settings-body .a-how {
+.a-page-head + .a-how {
   margin-top: -8px;
 }
 
@@ -1461,7 +1444,7 @@
 }
 .a-tg-list li {
   display: grid;
-  grid-template-columns: 8px minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-columns: 8px 240px minmax(0, 1fr);
   gap: 2px 12px;
   align-items: baseline;
   padding: 9px 0;
@@ -1560,7 +1543,7 @@
   grid-template-columns: minmax(120px, 1fr) 190px 140px 100px;
 }
 .a-sweep-table .a-tr {
-  grid-template-columns: 88px minmax(80px, 1fr) 124px 90px 117px 143px;
+  grid-template-columns: 116px minmax(90px, 1fr) 140px 100px 124px 146px;
   gap: 10px;
   font-size: 13px;
 }
@@ -1568,7 +1551,7 @@
   grid-template-columns: 116px minmax(150px, 1.2fr) minmax(96px, 1fr) 110px 120px 150px;
 }
 .a-fee-table .a-tr {
-  grid-template-columns: 120px minmax(120px, 1fr) minmax(120px, 1fr) minmax(120px, 1fr);
+  grid-template-columns: 140px minmax(120px, 1fr) minmax(120px, 1fr) minmax(120px, 1fr);
 }
 .a-table-foot {
   padding: 12px 20px;
@@ -2250,6 +2233,13 @@
   .a-tr {
     gap: 12px;
   }
+  .a-hook-table .a-tr {
+    grid-template-columns: 106px minmax(110px, 1.2fr) minmax(70px, 1fr) 100px 104px 112px;
+  }
+  .a-sweep-table .a-tr {
+    grid-template-columns: 106px minmax(80px, 1fr) 124px 90px 117px 143px;
+    gap: 10px;
+  }
   .a-inv-table .a-tr {
     grid-template-columns: 96px 72px minmax(80px, 1fr) 88px 112px 156px;
   }
@@ -2262,20 +2252,6 @@
   .a-grid-overview,
   .a-grid-invoice {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .a-settings {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .a-subnav {
-    position: static;
-    flex-direction: row;
-    overflow-x: auto;
-    scrollbar-width: none;
-    margin: 0 -4px;
-    padding: 2px 4px 4px;
-  }
-  .a-subnav-item {
-    flex: none;
   }
 }
 

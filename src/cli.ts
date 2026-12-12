@@ -4,6 +4,7 @@ import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { loadConfig } from "./config.js";
 import { migrate, openDb } from "./db/index.js";
 import { getOwner, setPassword } from "./auth/owner.js";
+import { relockAutoBackup } from "./notify/auto-backup.js";
 import { randomToken } from "./auth/tokens.js";
 import { Keyring, loadOrCreateMnemonic, isTronAddress } from "./chain/keys.js";
 import { isTestnet, TOKEN_NETWORKS } from "./chain/chains.js";
@@ -40,6 +41,7 @@ async function main() {
       }
       const password = randomToken(15);
       await setPassword(db, password);
+      relockAutoBackup(db, cfg.dataDir, password);
       console.log(`Password for "${owner.username}" was reset. All sessions were logged out.`);
       console.log(`New password: ${password}`);
       console.log("Change it in the admin after logging in.");

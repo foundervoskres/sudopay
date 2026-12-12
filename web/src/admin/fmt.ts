@@ -75,6 +75,11 @@ export function timeOnly(v: string | number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+/** A file's size: 120 KB, 1.4 MB. */
+export function fileSize(bytes: number, t: ADict): string {
+  return bytes < 1_000_000 ? t.size.kb(Math.max(1, Math.round(bytes / 1000))) : t.size.mb((bytes / 1_000_000).toFixed(1));
+}
+
 /** "3 min ago" for freshness. */
 export function ago(v: string | number, t: ADict): string {
   const s = Math.max(0, Math.round((Date.now() - new Date(v).getTime()) / 1000));

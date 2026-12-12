@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
+import zlib from "node:zlib";
 import { stamp, type DB } from "./index.js";
 
 const DAILY_PREFIX = "sudopay-";
@@ -23,6 +25,22 @@ export function listBackups(dir: string, prefix = DAILY_PREFIX): string[] {
     .readdirSync(dir)
     .filter((f) => f.startsWith(prefix) && f.endsWith(".db"))
     .sort(); // timestamps sort lexicographically
+}
+
+let packed: { file: string; bytes: number } | null = null;
+
+/** About how much "Download backup" weighs now: the latest daily copy, compressed the same way. */
+export async function packedSize(dir: string): Promise<number | null> {
+  const file = listBackups(dir).at(-1);
+  if (!file) return null;
+  if (packed?.file !== file) {
+    let bytes = 0;
+    await pipeline(fs.createReadStream(path.join(dir, file)), zlib.createGzip(), async (chunks) => {
+      for await (const c of chunks) bytes += (c as Buffer).length;
+    });
+    packed = { file, bytes };
+  }
+  return packed.bytes;
 }
 
 export function prune(dir: string): void {

@@ -99,10 +99,13 @@ function TelegramBody({ tg, setTg, reload }: { tg: Telegram; setTg: (tg: Telegra
         {tg.connected ? (
           <div className="a-stack">
             <div className="a-kvs">
-              <div className="a-kv">
+              <div className="a-kv a-kv-mid">
                 <span className="a-kv-k">{t.tg.bot}</span>
-                <span className="a-kv-v">
+                <span className="a-kv-v a-between">
                   <ExtLink href={`https://t.me/${tg.bot}`}>@{tg.bot}</ExtLink>
+                  <button type="button" className="a-btn sm" onClick={() => setDisconnecting(true)}>
+                    {t.tg.disconnect}
+                  </button>
                 </span>
               </div>
               <div className="a-kv">
@@ -137,11 +140,6 @@ function TelegramBody({ tg, setTg, reload }: { tg: Telegram; setTg: (tg: Telegra
             </div>
             <FormError error={langAct.error} />
             {!tg.linked && !link && <p className="a-hint">{t.tg.relinkHint}</p>}
-            <div className="a-row a-end">
-              <button type="button" className="a-btn" onClick={() => setDisconnecting(true)}>
-                {t.tg.disconnect}
-              </button>
-            </div>
             {!tg.linked && connectForm}
           </div>
         ) : (
@@ -202,7 +200,7 @@ function WhatComes() {
       ],
     ],
     [g.urgent, [["red", g.address, g.addressText], ["red", g.gas, g.gasText]]],
-    [g.state, [["amber", g.silent, g.silentText], ["blue", g.daily, g.dailyText(time)]]],
+    [g.state, [["amber", g.silent, g.silentText], ["blue", g.daily, g.dailyText(time)], ["blue", g.backup, g.backupText]]],
   ];
   return (
     <Card title={g.listTitle}>

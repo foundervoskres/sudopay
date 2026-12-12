@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Link, type Loc } from "../router";
 import { Page } from "../Shell";
 import { useT } from "../ui";
@@ -28,6 +28,18 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
     backup: t.settings.backup,
   };
 
+  // On a phone the tabs scroll sideways: keep the open one in sight.
+  const tabs = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const center = () => {
+      const nav = tabs.current;
+      const on = nav?.querySelector<HTMLElement>(".is-active");
+      if (nav && on) nav.scrollLeft = on.offsetLeft - nav.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
+    };
+    center();
+    void document.fonts.ready.then(center); // the web font makes the tabs wider
+  }, [cur]);
+
   // "#words", "#twofa", "#testnet": scroll to that block once it is on the page.
   useEffect(() => {
     if (!loc.hash) return;
@@ -44,25 +56,22 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
 
   return (
     <Page title={t.nav.settings}>
-      <div className="a-settings">
-        <nav className="a-subnav" aria-label={t.nav.settings}>
-          {SECTIONS.map((s) => (
-            <Link key={s} to={`/admin/settings/${s}`} className={`a-subnav-item${s === cur ? " is-active" : ""}`} aria-current={s === cur ? "page" : undefined}>
-              {label[s]}
-            </Link>
-          ))}
-        </nav>
-        <div className="a-settings-body">
-          <h2 className="a-h2 a-settings-title">{label[cur]}</h2>
-          {cur === "shop" && <ShopSettings />}
-          {cur === "wallet" && <WalletSettings />}
-          {cur === "networks" && <NetworksSettings />}
-          {cur === "rules" && <RulesSettings />}
-          {cur === "telegram" && <TelegramSettings />}
-          {cur === "api" && <ApiSettings />}
-          {cur === "access" && <AccessSettings />}
-          {cur === "backup" && <BackupSettings />}
-        </div>
+      <nav ref={tabs} className="a-tabs-line" aria-label={t.nav.settings}>
+        {SECTIONS.map((s) => (
+          <Link key={s} to={`/admin/settings/${s}`} className={s === cur ? "is-active" : ""} aria-current={s === cur ? "page" : undefined}>
+            {label[s]}
+          </Link>
+        ))}
+      </nav>
+      <div className="a-settings-body">
+        {cur === "shop" && <ShopSettings />}
+        {cur === "wallet" && <WalletSettings />}
+        {cur === "networks" && <NetworksSettings />}
+        {cur === "rules" && <RulesSettings />}
+        {cur === "telegram" && <TelegramSettings />}
+        {cur === "api" && <ApiSettings />}
+        {cur === "access" && <AccessSettings />}
+        {cur === "backup" && <BackupSettings />}
       </div>
     </Page>
   );

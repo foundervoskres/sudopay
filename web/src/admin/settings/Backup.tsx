@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { api, downloadBackup, type Backup } from "../api";
-import { ago, dt } from "../fmt";
+import { useState, type ReactNode } from "react";
+import { Link } from "../router";
+import { api, downloadBackup, type Backup, type Reauth } from "../api";
+import { ago, dt, fileSize } from "../fmt";
 import { useSession } from "../session";
-import { Async, Badge, Card, Cmd, Field, FormError, How, Modal, ReauthField, ReauthModal, reauthFilled, Spinner, useAction, useI18n, useLoad, useT } from "../ui";
+import { Async, Badge, Card, Cmd, Field, FormError, How, Modal, ReauthField, ReauthModal, reauthFilled, Spinner, Switch, useAction, useI18n, useLoad, useT } from "../ui";
 import { WordCheck, WordGrid } from "./Wallet";
 
 /** What brings the shop back when the server is gone: the file (everything) and the words (the money only). */
@@ -16,7 +17,8 @@ export function BackupSettings() {
       <Async load={load}>
         {(b) => (
           <>
-            <FileCard at={b.downloaded_at} reload={reload} />
+            <FileCard b={b} reload={reload} />
+            <DailyCard tg={b.telegram} reload={reload} />
             <WordsCard confirmed={b.key_confirmed} reload={reload} />
             <LostCard />
             <AutoNote auto={b.auto} />
@@ -27,20 +29,29 @@ export function BackupSettings() {
   );
 }
 
-function FileCard({ at, reload }: { at: number | null; reload: () => void }) {
+function FileCard({ b, reload }: { b: Backup; reload: () => void }) {
   const t = useT();
   const s = useSession();
   const [open, setOpen] = useState(false);
+  const at = b.downloaded_at;
+  const safe = !!at || !!b.telegram.last_at;
   return (
-    <Card title={t.backup.fileTitle} id="file" aside={at ? <Badge tone="green">{t.backup.downloaded(ago(at, t))}</Badge> : <Badge tone="amber">{t.backup.never}</Badge>}>
-      <p className="a-text a-sec">{t.backup.fileText}</p>
+    <Card title={t.backup.fileTitle} id="file" aside={at ? <Badge tone="green">{t.backup.downloaded(ago(at, t))}</Badge> : safe ? null : <Badge tone="amber">{t.backup.never}</Badge>}>
+      <p className="a-text a-sec">
+        {t.backup.fileText} {b.size !== null && t.backup.size(fileSize(b.size, t))}
+      </p>
       <div className="a-row">
-        <button type="button" className={`a-btn${at ? "" : " primary"}`} onClick={() => setOpen(true)}>
+        <button type="button" className={`a-btn${safe ? "" : " primary"}`} onClick={() => setOpen(true)}>
           {t.backup.download}
         </button>
       </div>
       {open && (
-        <DownloadModal
+        <LockModal
+          title={t.backup.download}
+          text={t.backup.lockText}
+          note={t.backup.lockNote}
+          submit={t.backup.downloadGo}
+          run={downloadBackup}
           onClose={() => setOpen(false)}
           onDone={() => {
             setOpen(false);
@@ -53,32 +64,95 @@ function FileCard({ at, reload }: { at: number | null; reload: () => void }) {
   );
 }
 
+/** The same file to the linked Telegram chat once a day, so there is always a fresh one off the server. */
+function DailyCard({ tg, reload }: { tg: Backup["telegram"]; reload: () => void }) {
+  const t = useT();
+  const s = useSession();
+  const b = t.backup;
+  const [asking, setAsking] = useState(false);
+  const off = useAction();
+  const done = () => {
+    setAsking(false);
+    reload();
+    s.refresh();
+  };
+  return (
+    <Card
+      title={b.dailyTitle}
+      id="daily"
+      aside={
+        (tg.linked || tg.on) && (
+          <Switch
+            label={b.dailyTitle}
+            checked={tg.on}
+            disabled={off.busy}
+            onChange={async (on) => {
+              if (on) setAsking(true);
+              else if (await off.run(() => api.stopDailyBackup())) done();
+            }}
+          />
+        )
+      }
+    >
+      <p className="a-text a-sec">{b.dailyText}</p>
+      {!tg.linked ? (
+        <div className="a-row">
+          <span className="a-hint">{b.dailyNoTg}</span>
+          <Link className="a-btn sm" to="/admin/settings/telegram">
+            {b.dailyLink}
+          </Link>
+        </div>
+      ) : (
+        tg.on && (
+          <>
+            {tg.error && (
+              <div className="a-callout-mini">
+                {tg.error.code === "telegram" ? b.dailyError.telegram(tg.error.text ?? "") : b.dailyError[tg.error.code]}
+              </div>
+            )}
+            {tg.error?.code === "no_key" && (
+              <div className="a-row">
+                <button type="button" className="a-btn primary" onClick={() => setAsking(true)}>
+                  {b.dailyAgain}
+                </button>
+              </div>
+            )}
+            {tg.last_at && <p className="a-hint">{b.dailyLast(ago(tg.last_at, t))}</p>}
+          </>
+        )
+      )}
+      <FormError error={off.error} />
+      {asking && <LockModal title={b.dailyTitle} text={b.dailyLockText} note={b.dailyLockNote} submit={b.dailyGo} run={api.startDailyBackup} onClose={() => setAsking(false)} onDone={done} />}
+    </Card>
+  );
+}
+
 /** The login password locks the file, so there is nothing new to make up or remember. */
-function DownloadModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function LockModal({ title, text, note, submit, run, onClose, onDone }: { title: string; text: ReactNode; note: ReactNode; submit: string; run: (b: Reauth) => Promise<unknown>; onClose: () => void; onDone: () => void }) {
   const t = useT();
   const s = useSession();
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const act = useAction();
   return (
-    <Modal open onClose={onClose} title={t.backup.download}>
+    <Modal open onClose={onClose} title={title}>
       <form
         className="a-stack"
         onSubmit={async (e) => {
           e.preventDefault();
           const ok = await act.run(async () => {
-            await downloadBackup({ password, ...(s.twoFa ? { code } : {}) });
+            await run({ password, ...(s.twoFa ? { code } : {}) });
             return true;
           });
           if (ok) onDone();
         }}
       >
-        <p className="a-text">{t.backup.lockText}</p>
+        <p className="a-text">{text}</p>
         <Field label={t.reauth.password}>
           <input className="a-input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus required />
         </Field>
         {s.twoFa && <ReauthField twoFa value={{ code }} onChange={(r) => setCode(r.code ?? "")} />}
-        <p className="a-hint">{t.backup.lockNote}</p>
+        <p className="a-hint">{note}</p>
         <FormError error={act.error} />
         <div className="a-row a-end">
           <button type="button" className="a-btn" onClick={onClose}>
@@ -86,7 +160,7 @@ function DownloadModal({ onClose, onDone }: { onClose: () => void; onDone: () =>
           </button>
           <button type="submit" className="a-btn primary" disabled={act.busy || !password || (s.twoFa && !reauthFilled({ code }, true))}>
             {act.busy && <Spinner />}
-            {t.backup.downloadGo}
+            {submit}
           </button>
         </div>
       </form>

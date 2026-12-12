@@ -30,7 +30,13 @@ describe("backup archive", () => {
     old.db.prepare("INSERT INTO key_counters (family, next_index) VALUES ('tron', 7)").run();
 
     const admin = (method: "GET" | "POST", url: string, payload?: object) => old.app.inject({ method, url: `/api/admin${url}`, cookies, ...(payload ? { payload } : {}) });
-    expect((await admin("GET", "/backup")).json()).toEqual({ downloaded_at: null, key_confirmed: false, auto: { last_at: null, keep: 14 } });
+    expect((await admin("GET", "/backup")).json()).toEqual({
+      downloaded_at: null,
+      key_confirmed: false,
+      size: null,
+      telegram: { linked: false, on: false, last_at: null, error: null },
+      auto: { last_at: null, keep: 14 },
+    });
     expect((await admin("POST", "/backup", {})).statusCode).toBe(403);
     expect((await admin("POST", "/backup", { password: "not the password" })).statusCode).toBe(403);
     expect((await admin("GET", "/overview")).json().checklist.backup_file).toBe(false);

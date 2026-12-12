@@ -8,7 +8,7 @@ import { SEED_FILE } from "../chain/keys.js";
 
 /**
  * "Download backup": the database plus the receiving seed file in one archive, encrypted with a
- * password the merchant types when downloading. Restored from the setup wizard on a new server.
+ * key made from the login password. Restored from the setup wizard on a new server.
  *
  * Layout: MAGIC | salt(16) | iv(12) | tag(16) | AES-256-GCM( gzip( u32 seedLen | seed | db ) )
  * Key: scrypt(password, salt, N=2^17, r=8, p=1).
@@ -19,7 +19,18 @@ const RESTORE_SUFFIX = ".restore";
 
 const key = (password: string, salt: Buffer) => crypto.scryptSync(password.normalize("NFC"), salt, 32, SCRYPT);
 
-export function packBackup(db: DB, dataDir: string, password: string): Buffer {
+export interface Lock {
+  salt: Buffer;
+  key: Buffer;
+}
+
+/** What locks a file so that this password opens it. */
+export function newLock(password: string): Lock {
+  const salt = crypto.randomBytes(16);
+  return { salt, key: key(password, salt) };
+}
+
+export function packBackup(db: DB, dataDir: string, lock: Lock): Buffer {
   const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sudopay-backup-")), "db");
   try {
     db.prepare("VACUUM INTO ?").run(tmp);
@@ -28,11 +39,10 @@ export function packBackup(db: DB, dataDir: string, password: string): Buffer {
     const len = Buffer.alloc(4);
     len.writeUInt32BE(seed.length);
     const plain = zlib.gzipSync(Buffer.concat([len, seed, dbBytes]));
-    const salt = crypto.randomBytes(16);
     const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv("aes-256-gcm", key(password, salt), iv);
+    const cipher = crypto.createCipheriv("aes-256-gcm", lock.key, iv);
     const body = Buffer.concat([cipher.update(plain), cipher.final()]);
-    return Buffer.concat([MAGIC, salt, iv, cipher.getAuthTag(), body]);
+    return Buffer.concat([MAGIC, lock.salt, iv, cipher.getAuthTag(), body]);
   } finally {
     fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
   }

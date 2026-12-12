@@ -265,6 +265,10 @@ export interface Backup {
   /** When the owner last took the file away; null: never. */
   downloaded_at: number | null;
   key_confirmed: boolean;
+  /** About how many bytes the file weighs now; null: no copy to judge by yet. */
+  size: number | null;
+  /** The same file sent to the linked chat once a day. */
+  telegram: { linked: boolean; on: boolean; last_at: number | null; error: { code: "no_key" | "too_big" | "telegram"; text: string | null } | null };
   auto: { last_at: number | null; keep: number };
 }
 
@@ -357,6 +361,8 @@ export const api = {
   energy: () => get<Energy>("/api/admin/energy"),
   saveEnergy: (b: { provider?: EnergyProvider; enabled?: boolean; api_key?: string; api_secret?: string; max_trx?: string }) => put<Energy>("/api/admin/energy", b),
   backup: () => get<Backup>("/api/admin/backup"),
+  startDailyBackup: (b: Reauth) => put<{ on: true }>("/api/admin/backup/telegram", b),
+  stopDailyBackup: () => del<{ on: false }>("/api/admin/backup/telegram"),
   telegram: () => get<Telegram>("/api/admin/telegram"),
   connectTelegram: (bot_token: string, lang: "en" | "ru") => post<{ link: string }>("/api/admin/telegram", { bot_token, lang }),
   telegramLang: (lang: "en" | "ru") => put<{ lang: "en" | "ru" }>("/api/admin/telegram/lang", { lang }),
