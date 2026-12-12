@@ -95,7 +95,7 @@ Works until money arrives. Calling it twice is harmless.
 
 An `expired` invoice can still become `paid`: transfers that arrive within 24 hours after the timer are counted, with `late: true`. `overpaid_amount` shows how much came on top.
 
-## Payment links
+## Reusable invoices (links)
 
 `POST /v1/links` makes a page at `/l/<slug>`; every customer who presses "Pay" gets their own invoice with this `link_id`.
 
@@ -103,7 +103,7 @@ An `expired` invoice can still become `paid`: transfers that arrive within 24 ho
 { "title": "Consultation, 1 hour", "amount": "60.00", "slug": "consultation" }
 ```
 
-Only `title` is required. Without `amount` the customer types it; without `slug` you get a random one. `success_url` is optional. `GET /v1/links` returns them all with `paid_count` and `paid_total`. Links are switched off in the admin.
+Only `title` is required. Without `amount` the customer types it; without `slug` you get a random one. `success_url` is optional. `GET /v1/links` returns them all with `paid_count` and `paid_total`. In the admin they are in Invoices → Reusable, with a switch for each.
 
 ## Deposits
 

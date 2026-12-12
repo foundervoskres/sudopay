@@ -22,7 +22,7 @@ It's the real SudoPay in demo mode: dangerous actions are off and the data reset
 - **Your keys.** Money goes to your own wallet. You paste its addresses; its seed phrase is never asked for.
 - **One server, one command.** A single process and a single database file. No node to sync, no paid services needed.
 
-Four ways to get paid: an invoice over the API, an invoice made by hand in the admin, a payment link, and a permanent address for each customer to top up a balance.
+Four ways to get paid: an invoice over the API, an invoice made by hand in the admin, a reusable invoice anyone can pay, and a permanent address for each customer to top up a balance.
 
 ## Install
 
@@ -77,7 +77,7 @@ You can make the customer pay for it: Settings → Payment rules adds the cost t
 
 ## Connect your shop
 
-**Without code:** press "Create invoice" in the admin and send the link to the customer. Or make a payment link once and put it anywhere.
+**Without code:** press "Create invoice" in the admin and send the link to the customer. For a price on your site or a donation, pick "Many times" there: one link, any number of payments.
 
 **With code:** create an invoice and redirect the customer to `checkout_url`.
 

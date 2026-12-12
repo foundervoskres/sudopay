@@ -203,7 +203,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
               }
             />
             {inv.order_id && <KV k={t.col.order} v={<span className="a-mono">#{inv.order_id}</span>} />}
-            {inv.link_id && <KV k={t.card.fromLink} v={<Link to="/admin/links" className="a-link">{t.open}</Link>} />}
+            {inv.link_id && <KV k={t.card.fromLink} v={<Link to="/admin/invoices?tab=reusable" className="a-link">{t.open}</Link>} />}
             {inv.description && <KV k={t.col.description} v={inv.description} />}
             <KV k={t.card.created} v={<span className="a-time">{dt(inv.created_at, lang)}</span>} />
             <KV k={t.card.timer} v={<span className="a-time">{t.card.until(dt(inv.expires_at, lang))}</span>} />

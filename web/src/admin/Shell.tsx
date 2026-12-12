@@ -6,13 +6,12 @@ import { Link, match, navigate, type Loc } from "./router";
 import { SessionContext, useSession } from "./session";
 import { SkipTwoFa } from "./SkipTwoFa";
 import { Modal, Segmented, useI18n, useT } from "./ui";
-import { IcAuto, IcBack, IcHealth, IcInvoices, IcLinks, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSun, IcTopups, IcWallet, IcWarn } from "./icons";
+import { IcAuto, IcBack, IcHealth, IcInvoices, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSun, IcTopups, IcWallet, IcWarn } from "./icons";
 import { CreateInvoiceModal } from "./pages/CreateInvoice";
 import { OverviewPage } from "./pages/Overview";
 import { InvoicesPage } from "./pages/Invoices";
 import { InvoicePage } from "./pages/Invoice";
 import { HealthPage } from "./pages/Health";
-import { LinksPage } from "./pages/Links";
 import { TopupsPage } from "./pages/Topups";
 import { WalletPage } from "./pages/Wallet";
 import { SettingsPage } from "./settings/Settings";
@@ -29,7 +28,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
   const [networks, setNetworks] = useState<Networks | null>(null);
   const [shopName, setShopName] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<false | "once" | "many">(false);
 
   // Session check first: no session → /login, fresh install → /setup.
   useEffect(() => {
@@ -85,7 +84,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
     twoFa: overview?.checklist.two_fa ?? false,
     testnet: overview?.testnet ?? networks?.testnet ?? false,
     refresh: () => void refresh(),
-    createInvoice: () => setCreating(true),
+    createInvoice: (reusable = false) => setCreating(reusable ? "many" : "once"),
   };
 
   let page: ReactNode;
@@ -93,7 +92,6 @@ export function AdminShell({ loc }: { loc: Loc }) {
   if (loc.path === "/admin") page = <OverviewPage />;
   else if (loc.path === "/admin/invoices") page = <InvoicesPage loc={loc} />;
   else if ((m = match("/admin/invoices/:id", loc.path))) page = <InvoicePage key={m.id} id={m.id!} />;
-  else if (loc.path === "/admin/links") page = <LinksPage />;
   else if (loc.path === "/admin/topups") page = <TopupsPage loc={loc} />;
   else if (loc.path === "/admin/wallet") page = <WalletPage loc={loc} />;
   else if (OLD_WALLET.includes(loc.path)) page = null;
@@ -122,7 +120,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
         </div>
         <TabBar section={section} />
       </div>
-      <CreateInvoiceModal open={creating} onClose={() => setCreating(false)} />
+      <CreateInvoiceModal open={creating !== false} reusable={creating === "many"} onClose={() => setCreating(false)} />
     </SessionContext.Provider>
   );
 }
@@ -154,11 +152,11 @@ export function Page({ title, sub, how, back, actions, tabs, children }: { title
 }
 
 /** "Create invoice" in the header of Overview and Invoices. On a phone it is in the bottom bar. */
-export function CreateButton() {
+export function CreateButton({ reusable }: { reusable?: boolean }) {
   const t = useT();
   const s = useSession();
   return (
-    <button type="button" className="a-btn primary desk-only" onClick={s.createInvoice}>
+    <button type="button" className="a-btn primary desk-only" onClick={() => s.createInvoice(reusable)}>
       <IcPlus />
       {t.createInvoice}
     </button>
@@ -198,7 +196,6 @@ function Sidebar({ section }: { section: string }) {
         <NavItem to="/admin/wallet" icon={<IcWallet />} label={t.nav.wallet} active={section === "wallet"} />
         <NavItem to="/admin/invoices" icon={<IcInvoices />} label={t.nav.invoices} active={section === "invoices"} badge={needsDecision(s.overview)} />
         <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
-        <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
         <span className="a-nav-gap" aria-hidden="true" />
         <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
         <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
@@ -272,14 +269,14 @@ function TabBar({ section }: { section: string }) {
       <nav className="a-tabs" aria-label={t.nav.label}>
         {tab("/admin", <IcOverview />, t.nav.overview, section === "")}
         {tab("/admin/invoices", <IcInvoices />, t.nav.invoices, section === "invoices", badge)}
-        <button type="button" className="a-tab a-tab-plus" onClick={s.createInvoice}>
+        <button type="button" className="a-tab a-tab-plus" onClick={() => s.createInvoice()}>
           <span className="a-tab-ic a-tab-plus-ic">
             <IcPlus />
           </span>
           <span>{t.nav.newInvoiceShort}</span>
         </button>
         {tab("/admin/wallet", <IcWallet />, t.nav.wallet, section === "wallet")}
-        <button type="button" className={`a-tab${["topups", "links", "health", "settings"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
+        <button type="button" className={`a-tab${["topups", "health", "settings"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
           <span className="a-tab-ic">
             <IcMore />
           </span>
@@ -290,7 +287,6 @@ function TabBar({ section }: { section: string }) {
         <div className="a-stack" onClick={(e) => (e.target as HTMLElement).closest("a") && setMore(false)}>
           <nav className="a-nav">
             <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
-            <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
             <span className="a-nav-gap" aria-hidden="true" />
             <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
             <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />

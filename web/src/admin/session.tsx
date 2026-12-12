@@ -12,7 +12,8 @@ export interface Session {
   /** Reloads the overview (banners, menu badge, checklist) and networks. */
   refresh: () => void;
   /** Opens the "New invoice" window. */
-  createInvoice: () => void;
+  /** Opens "New invoice"; `reusable` picks "paid many times" right away. */
+  createInvoice: (reusable?: boolean) => void;
 }
 
 export const SessionContext = createContext<Session | null>(null);

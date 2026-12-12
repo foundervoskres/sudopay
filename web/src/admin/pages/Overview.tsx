@@ -60,9 +60,6 @@ export function OverviewPage() {
       title={t.nav.overview}
       actions={
         <>
-          <Link to="/admin/links" className="a-btn desk-only">
-            {t.ov.payLink}
-          </Link>
           <CreateButton />
         </>
       }
@@ -73,7 +70,7 @@ export function OverviewPage() {
         <Card>
           <Empty title={t.ov.emptyTitle} text={t.ov.emptyText}>
             <div className="a-row a-center-row">
-              <button type="button" className="a-btn primary" onClick={s.createInvoice}>
+              <button type="button" className="a-btn primary" onClick={() => s.createInvoice()}>
                 {t.createInvoice}
               </button>
               <Link to="/admin/settings/api" className="a-link">
@@ -289,7 +286,7 @@ function SetupChecklist({ o }: { o: Overview }) {
       title: t.ck.payment,
       sub: checklist.payment ? t.ck.paymentDone : t.ck.paymentSub,
       action: (
-        <button type="button" className="a-btn sm" onClick={s.createInvoice}>
+        <button type="button" className="a-btn sm" onClick={() => s.createInvoice()}>
           {t.ck.createInvoice}
         </button>
       ),

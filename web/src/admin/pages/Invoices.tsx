@@ -7,14 +7,17 @@ import { useSession } from "../session";
 import { Card, Empty, ErrorState, Loading, Spinner, useI18n, useT } from "../ui";
 import { AttentionDecision, InvoiceDecision } from "./Decisions";
 import { InvoiceTable, invoiceNetwork, receivedCoin } from "./InvoiceTable";
+import { ReusableInvoices } from "./ReusableInvoices";
 
 const STATUSES: InvoiceStatus[] = ["new", "pending", "detected", "paid", "underpaid", "review", "expired", "refunded", "cancelled"];
-type Tab = "all" | "decide" | "orphans";
+const TABS = ["all", "decide", "reusable", "orphans"] as const;
+type Tab = (typeof TABS)[number];
 
 export function InvoicesPage({ loc }: { loc: Loc }) {
   const { t } = useI18n();
   const s = useSession();
-  const tab = (["all", "decide", "orphans"].includes(loc.query.get("tab") ?? "") ? loc.query.get("tab") : "all") as Tab;
+  const tab = TABS.find((x) => x === loc.query.get("tab")) ?? "all";
+  const invoices = tab === "all" || tab === "decide";
   const status = loc.query.get("status") ?? "";
   const order = loc.query.get("order") ?? "";
   const [orderInput, setOrderInput] = useState(order);
@@ -27,7 +30,7 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
   const query = tab === "decide" ? { status: "underpaid,review" } : { status: status || undefined, order_id: order || undefined };
 
   useEffect(() => {
-    if (tab === "orphans") return;
+    if (!invoices) return;
     let stop = false;
     setRows(null);
     setError(null);
@@ -96,12 +99,12 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
       title={t.nav.invoices}
       actions={
         <>
-          {tab !== "orphans" && (
+          {invoices && (
             <button type="button" className="a-btn" onClick={exportCsv} disabled={!rows?.length}>
               {t.inv.csv}
             </button>
           )}
-          <CreateButton />
+          <CreateButton reusable={tab === "reusable"} />
         </>
       }
       tabs={
@@ -110,6 +113,7 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
             [
               ["all", t.inv.tabAll],
               ["decide", decideCount ? `${t.inv.tabDecide} · ${decideCount}` : t.inv.tabDecide],
+              ["reusable", t.reusable.tab],
               ["orphans", orphans.length ? `${t.inv.tabOrphans} · ${orphans.length}` : t.inv.tabOrphans],
             ] as [Tab, string][]
           ).map(([id, label]) => (
@@ -159,7 +163,9 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
         </form>
       )}
 
-      {tab === "orphans" ? (
+      {tab === "reusable" ? (
+        <ReusableInvoices />
+      ) : tab === "orphans" ? (
         <OrphanList items={orphans} />
       ) : error && !rows ? (
         <ErrorState error={error} retry={() => setVersion((v) => v + 1)} />
@@ -198,7 +204,7 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
             <Empty title={t.inv.nothingFound} text={t.inv.nothingFoundText} />
           ) : (
             <Empty title={t.inv.empty} text={t.inv.emptyText}>
-              <button type="button" className="a-btn primary" onClick={s.createInvoice}>
+              <button type="button" className="a-btn primary" onClick={() => s.createInvoice()}>
                 {t.createInvoice}
               </button>
             </Empty>

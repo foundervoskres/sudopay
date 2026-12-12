@@ -16,12 +16,6 @@ export const IcInvoices = () => (
     <path d="M9 11h6M9 15h6M9 7h3" />
   </svg>
 );
-export const IcLinks = () => (
-  <svg {...p}>
-    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
-    <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
-  </svg>
-);
 export const IcTopups = () => (
   <svg {...p}>
     <rect x="3.5" y="6" width="17" height="12.5" rx="2" />
