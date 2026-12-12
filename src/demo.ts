@@ -8,6 +8,8 @@ import type { DB } from "./db/index.js";
 import { setSetting } from "./db/settings.js";
 import type { Keyring } from "./chain/keys.js";
 import { issueAddress } from "./invoices/addresses.js";
+import { depositAddress, settlePayments } from "./invoices/deposits.js";
+import { createLink, setLinkActive } from "./invoices/links.js";
 import { createInvoice, recomputeInvoice } from "./invoices/service.js";
 import { saveRules } from "./invoices/rules.js";
 import { initialAml } from "./aml/didit.js";
@@ -67,11 +69,11 @@ export function seedDemo(
   let orderNo = 1040;
   let pick = 0;
 
-  function invoice(at: number, opts: { ttlMin?: number; product?: [string, number]; noOrder?: boolean } = {}) {
+  function invoice(at: number, opts: { ttlMin?: number; product?: [string, number]; noOrder?: boolean; linkId?: string } = {}) {
     const [description, amountCents] = opts.product ?? PRODUCTS[pick++ % PRODUCTS.length]!;
     return createInvoice(
       db,
-      { amountCents, description, ...(opts.noOrder ? {} : { orderId: String(++orderNo) }), expiresInSec: (opts.ttlMin ?? 30) * 60 },
+      { amountCents, description, linkId: opts.linkId, ...(opts.noOrder ? {} : { orderId: String(++orderNo) }), expiresInSec: (opts.ttlMin ?? 30) * 60 },
       at,
     );
   }
@@ -87,18 +89,22 @@ export function seedDemo(
   let txNo = 0;
   function pay(id: string, network: NetworkId, units: bigint, at: number, confirmed = true) {
     const a = db.prepare("SELECT address FROM invoice_addresses WHERE invoice_id = ? AND network = ?").get(id, network) as { address: string };
+    return transfer({ invoice_id: id, deposit_id: null }, network, a.address, units, at, confirmed);
+  }
+  function transfer(to: { invoice_id: string | null; deposit_id: string | null }, network: NetworkId, address: string, units: bigint, at: number, confirmed: boolean) {
     const h = crypto.createHash("sha256").update(`demo-tx-${++txNo}`).digest("hex");
     const hash = network === "usdt_bep20" ? `0x${h}` : h;
     const cents = Number(units / 10n ** BigInt(NETWORKS[network].decimals - 2));
     db.prepare(
-      `INSERT INTO payments (id, invoice_id, network, address, from_address, tx_hash, output_index, amount, usd_cents, status,
+      `INSERT INTO payments (id, invoice_id, deposit_id, network, address, from_address, tx_hash, output_index, amount, usd_cents, status,
          seen_at, confirmations, confirmed_at, created_at, aml)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       `${network}:${hash}:0`,
-      id,
+      to.invoice_id,
+      to.deposit_id,
       network,
-      a.address,
+      address,
       network === "usdt_bep20" ? "0x4b8e1D7a2C3f9E0b5A6d7C8e9F0a1B2c3D4e5F6a" : "TXk8rQS2mVfTUxjVbdD7PqmGjVJvE3qwhR",
       hash,
       units.toString(),
@@ -156,6 +162,22 @@ export function seedDemo(
     const a = address(inv.id, "usdt_trc20", t0 + MIN);
     pay(inv.id, "usdt_trc20", BigInt(a.amount_due), NOW - 2 * HOUR);
     seen(recompute(inv.id));
+  }
+
+  // Payment links: a fixed price, a donation and one switched off. Invoices made through them are paid.
+  {
+    const title = (en: string, ru: string) => (lang === "ru" ? ru : en);
+    const consult = createLink(db, { title: title("Consultation, 1 hour", "Консультация, 1 час"), amountCents: 6000, slug: "consultation" }, NOW - 9 * DAY);
+    const tips = createLink(db, { title: title("Support the project", "Поддержать проект"), slug: "support" }, NOW - 8 * DAY);
+    const old = createLink(db, { title: title("Early-bird webinar", "Вебинар, ранняя цена"), amountCents: 2500, slug: "webinar" }, NOW - 10 * DAY);
+    setLinkActive(db, old.id, false);
+    for (const [i, l] of [consult, tips, consult, old].entries()) {
+      const at = NOW - (i + 1) * 1.3 * DAY;
+      const inv = invoice(at, { product: [l.title, l.amount_cents ?? 1500], noOrder: true, linkId: l.id });
+      const a = address(inv.id, net(i), at + MIN);
+      pay(inv.id, net(i), BigInt(a.amount_due), at + 4 * MIN);
+      seen(recompute(inv.id));
+    }
   }
 
   // Waiting: no network yet, address issued, transfer seen but not final.
@@ -258,6 +280,29 @@ export function seedDemo(
      WHERE status = 'pending'`,
   ).run();
   db.prepare("UPDATE webhook_events SET created_at = MIN(created_at, ?) WHERE status = 'failed'").run(NOW - 5 * HOUR);
+  // Permanent addresses: top-ups credited over the last days and one waiting for confirmations.
+  {
+    const top = (who: string, network: NetworkId, usd: string, at: number, confirmed = true) => {
+      const d = depositAddress(db, keyring, who, network, at - DAY);
+      transfer({ invoice_id: null, deposit_id: d.id }, network, d.address, coin(network, usd), at, confirmed);
+      if (confirmed) settlePayments(db, at + 2 * MIN);
+    };
+    top("user-1042", "usdt_trc20", "50", NOW - 4 * DAY);
+    top("user-877", "usdt_bep20", "25", NOW - 2.5 * DAY);
+    top("user-1042", "usdt_trc20", "100", NOW - 26 * HOUR);
+    top("user-1193", "usdt_trc20", "30", NOW - 3 * HOUR);
+    top("user-877", "usdt_bep20", "12.5", NOW - MIN, false);
+    db.prepare("UPDATE webhook_events SET status = 'delivered', attempts = 1, last_status = 200, delivered_at = created_at + 2000 WHERE type = 'deposit'").run();
+  }
+  // Made-up gas balances; dated far ahead, so nothing re-reads them from a chain.
+  setSetting(db, "gas_balances", {
+    testnet: opts.testnet,
+    at: NOW + 3650 * DAY,
+    list: [
+      { network: "usdt_trc20", address: keyring.gas("tron").address, coin: "TRX", balance: "186.42", low: false },
+      { network: "usdt_bep20", address: keyring.gas("evm").address, coin: "BNB", balance: "0.0118", low: false },
+    ],
+  });
   // A queued webhook.
   {
     const id = (db.prepare("SELECT id FROM invoices WHERE status = 'pending' LIMIT 1").get() as { id: string } | undefined)?.id ?? null;

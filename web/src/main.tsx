@@ -8,17 +8,18 @@ import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "./styles.css";
 import { App } from "./App";
+import { LinkPage } from "./LinkPage";
+import { TopUpPage } from "./TopUpPage";
 
-// /pay/:id is the public checkout. Everything else (/, /login, /setup, /admin/*) is the owner's
+// /pay/:id is the public checkout, /l/:slug a payment link, /d/:id a customer's permanent address. Everything else (/, /login, /setup, /admin/*) is the owner's
 // side, loaded as a separate chunk so customers never download it.
 const Admin = lazy(() => import("./admin/Root"));
-const isCheckout = window.location.pathname.startsWith("/pay/");
+const path = window.location.pathname;
+const publicPage = path.startsWith("/pay/") ? <App /> : path.startsWith("/l/") ? <LinkPage /> : path.startsWith("/d/") ? <TopUpPage /> : null;
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {isCheckout ? (
-      <App />
-    ) : (
+    {publicPage ?? (
       <Suspense fallback={<div className="page" aria-busy="true" />}>
         <Admin />
       </Suspense>

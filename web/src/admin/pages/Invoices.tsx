@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, type Attention, type Invoice, type InvoiceStatus } from "../api";
-import { assetOf, fromUnits, NET, netShort, saveCsv, shortAddr, shortHash, txUrl } from "../fmt";
+import { assetOf, netShort, saveCsv } from "../fmt";
 import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
-import { Callout, Card, Empty, ErrorState, ExtLink, Loading, Spinner, useI18n, useT } from "../ui";
-import { InvoiceDecision } from "./Decisions";
+import { Card, Empty, ErrorState, Loading, Spinner, useI18n, useT } from "../ui";
+import { AttentionDecision, InvoiceDecision } from "./Decisions";
 import { InvoiceTable, invoiceNetwork, receivedCoin } from "./InvoiceTable";
 
 const STATUSES: InvoiceStatus[] = ["new", "pending", "detected", "paid", "underpaid", "review", "expired", "refunded", "cancelled"];
@@ -217,31 +217,12 @@ function OrphanList({ items }: { items: Extract<Attention, { kind: "payment_with
   }
   return (
     <>
-      <Callout what={t.dec.orphanWhatAll} todo={t.dec.orphanTodo} />
-      <Card className="is-flush">
-        <div className="a-table a-orphan-table" role="table">
-          <div className="a-tr a-th" role="row">
-            <span>{t.col.network}</span>
-            <span>{t.col.address}</span>
-            <span className="r">{t.col.amount}</span>
-            <span>{t.col.tx}</span>
-          </div>
-          {items.map((a) => {
-            const url = txUrl(s.networks?.explorer_tx[a.network], a.tx_hash);
-            return (
-              <div key={a.id} className="a-tr" role="row">
-                <span className="a-sec">{netShort(a.network)}</span>
-                <span className="a-mono">{shortAddr(a.address)}</span>
-                <span className="r">
-                  <span className="a-num">{fromUnits(a.amount, NET[a.network]?.decimals ?? 6)}</span>
-                  <span className="a-unit">{assetOf(a.network)}</span>
-                </span>
-                <span className="a-mono">{url ? <ExtLink href={url}>{shortHash(a.tx_hash)}</ExtLink> : shortHash(a.tx_hash)}</span>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
+      <p className="a-how">{t.dec.orphanWhatAll}</p>
+      <div className="a-col">
+        {items.map((a) => (
+          <AttentionDecision key={a.id} item={a} onDone={s.refresh} />
+        ))}
+      </div>
     </>
   );
 }

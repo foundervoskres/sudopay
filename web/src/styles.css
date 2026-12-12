@@ -773,6 +773,54 @@ button {
   padding: 0 4px;
 }
 
+/* payment link: what for, how much, pay */
+.link-title {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.link-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.amt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.amt-input {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  background: var(--surf);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 500;
+}
+.amt-input:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -1px;
+}
+
+/* permanent address page */
+.topup-qr {
+  display: flex;
+  justify-content: center;
+}
+.topup-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.topup-copy {
+  flex: 1 0 auto;
+}
+
 /* address */
 .addr-card {
   gap: 12px;
@@ -813,6 +861,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
 }
 .warn {
@@ -1327,6 +1376,9 @@ button {
     align-items: center;
     gap: 4px;
     text-align: center;
+  }
+  .topup-copy {
+    flex-grow: 0;
   }
   .addr-card {
     gap: 8px;

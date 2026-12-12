@@ -8,6 +8,7 @@ its gas wallet pays the invoices and funds the sweeps.
 | `tron-encoding.ts` | Our TRON transaction bytes equal what the node builds (TRX and USDT transfers) |
 | `e2e.ts <network> <amount>` | invoice → address → real USDT payment → seen → paid (second-source check) → swept to the merchant |
 | `scenarios.ts <network> [filter]` | underpay + top-up, paid twice (overpaid_amount), late payment, one invoice paid in two networks, dead first source, restart mid-sweep |
+| `deposit-e2e.ts <network>` | a customer's permanent address topped up twice: credited once each, one webhook each, collected twice; then a cancelled invoice gets paid |
 | `deploy-test-usdt.ts` / `deploy-test-usdt-tron.ts` | A test USDT when the faucet gives none |
 
 Last runs (2026-12-11):

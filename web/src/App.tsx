@@ -8,8 +8,6 @@ import {
   clock,
   dec,
   explorerName,
-  isHexColor,
-  isImageDataUrl,
   safeUrl,
   shortAddress,
   shortHash,
@@ -18,6 +16,8 @@ import {
   usd,
   when,
 } from "./format";
+import { Foot, ShopLogo } from "./Frame";
+import { writeClipboard } from "./clipboard";
 import { netMeta, type NetMeta } from "./networks";
 import { Qr } from "./Qr";
 import { CheckIcon, ChevronDown, ChevronRight, ClockIcon, CopyIcon, ExternalIcon, PaidIcon, QrIcon, WarnIcon } from "./icons";
@@ -207,13 +207,7 @@ export function App() {
     <header className="head">
       <div className="head-top">
         <div className="shop">
-          {isImageDataUrl(inv.shop.logo) ? (
-            <img className="logo" src={inv.shop.logo} alt="" />
-          ) : (
-            <span className="logo logo-letter" style={isHexColor(inv.shop.color) ? { background: inv.shop.color, color: "#fff" } : undefined}>
-              {(inv.shop.name || "·").charAt(0).toUpperCase()}
-            </span>
-          )}
+          <ShopLogo shop={inv.shop} />
           <span className="shop-text">
             <span className="shop-name">{inv.shop.name}</span>
             {inv.order_id && <span className="muted12">{t.order(inv.order_id)}</span>}
@@ -560,29 +554,7 @@ export function App() {
     );
   }
 
-  const footer = (cls: string) => (
-    <footer className={`foot ${cls}`}>
-      <span>
-        <span className="brand">sudopay</span> · {t.footer}
-      </span>
-      <span className="foot-links">
-        {support && (
-          <a href={support} target="_blank" rel="noopener noreferrer" className="desk">
-            {t.supportShort}
-          </a>
-        )}
-        <span className="lang-switch">
-          <button type="button" className={l === "ru" ? "is-on" : ""} onClick={() => setLang("ru")} lang="ru">
-            RU
-          </button>
-          {" / "}
-          <button type="button" className={l === "en" ? "is-on" : ""} onClick={() => setLang("en")} lang="en">
-            EN
-          </button>
-        </span>
-      </span>
-    </footer>
-  );
+  const footer = (cls: string) => <Foot cls={cls} t={t} l={l} setLang={setLang} support={support} />;
 
   return (
     <div className={`page mode-${m.mode}${dock ? " has-dock" : ""}`}>
@@ -988,27 +960,4 @@ function Details({ inv, m, t, l }: { inv: Invoice; m: Model; t: Dict; l: Lang })
       </CollapsiblePanel>
     </Collapsible>
   );
-}
-
-// ---- clipboard ---------------------------------------------------------------------
-
-async function writeClipboard(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return;
-  } catch {
-    /* fall back below: older browsers or a page served over plain http */
-  }
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.setAttribute("readonly", "");
-  ta.style.position = "fixed";
-  ta.style.opacity = "0";
-  document.body.appendChild(ta);
-  ta.select();
-  try {
-    document.execCommand("copy");
-  } finally {
-    ta.remove();
-  }
 }

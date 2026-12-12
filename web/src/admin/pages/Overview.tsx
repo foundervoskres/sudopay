@@ -31,7 +31,8 @@ export function OverviewPage() {
     );
   }
 
-  const other = o.attention.filter((a) => a.kind === "payment_without_invoice" || a.kind === "sweep_review");
+  const other = o.attention.filter((a) => ["payment_without_invoice", "deposit_review", "sweep_review"].includes(a.kind));
+  const gas = o.attention.filter((a) => a.kind === "low_gas");
   const gaps = o.attention.filter((a): a is Extract<Attention, { kind: "chain_gap" }> => a.kind === "chain_gap");
   const invoiceDecisions = decisions.data?.data ?? [];
   const decisionCount = invoiceDecisions.length + other.length;
@@ -60,12 +61,12 @@ export function OverviewPage() {
                 <InvoiceDecision key={inv.id} inv={inv} onDone={reloadAll} />
               ))}
               {other.map((a) => (
-                <AttentionDecision key={`${a.kind}:${"id" in a ? a.id : ""}`} item={a} />
+                <AttentionDecision key={`${a.kind}:${"id" in a ? a.id : ""}`} item={a} onDone={reloadAll} />
               ))}
             </Card>
           )}
 
-          {gaps.length > 0 && (
+          {gaps.length + gas.length > 0 && (
             <Card
               title={t.ov.attention}
               aside={
@@ -74,6 +75,9 @@ export function OverviewPage() {
                 </Link>
               }
             >
+              {gas.map((a) => (
+                <AttentionDecision key={(a as { network: string }).network} item={a} onDone={reloadAll} />
+              ))}
               {gaps.map((g) => (
                 <GapNotice key={`${g.index}:${g.at}`} item={g} onDone={reloadAll} />
               ))}

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api, type Invoice, type Sweep, type WebhookEvent } from "../api";
 import { assetOf, coin, dt, netShort, shortHash, statusBadge, txUrl, usd } from "../fmt";
+import { Link } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
 import { Addr, Async, Badge, Callout, Card, ConfirmModal, CopyButton, ExtLink, Field, FormError, Modal, Spinner, Tag, useAction, useI18n, useLoad, type Tone } from "../ui";
@@ -44,6 +45,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
   const s = useSession();
   const [accepting, setAccepting] = useState(false);
   const [refunding, setRefunding] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const ex = s.networks?.explorer_tx ?? {};
   const paidNet = inv.payments[0]?.network ?? null;
   const addr = (paidNet && inv.addresses.find((a) => a.network === paidNet)) || (inv.addresses.length === 1 ? inv.addresses[0]! : null);
@@ -51,6 +53,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
   const shortBy = dec.sub(total, inv.received);
   const got = receivedCoin(inv);
   const decide = inv.status === "underpaid" || inv.status === "review";
+  const canCancel = ["new", "pending", "expired"].includes(inv.status) && !inv.payments.some((p) => p.status !== "dropped");
   const canRefund = ["paid", "underpaid", "review"].includes(inv.status);
   const pct = dec.isZero(total) ? 0 : Math.min(100, (Number(inv.received) / Number(total)) * 100);
 
@@ -197,6 +200,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
               }
             />
             {inv.order_id && <KV k={t.col.order} v={<span className="a-mono">#{inv.order_id}</span>} />}
+            {inv.link_id && <KV k={t.card.fromLink} v={<Link to="/admin/links" className="a-link">{t.open}</Link>} />}
             {inv.description && <KV k={t.col.description} v={inv.description} />}
             <KV k={t.card.created} v={<span className="a-mono">{dt(inv.created_at, lang)}</span>} />
             <KV k={t.card.timer} v={<span className="a-mono">{t.card.until(dt(inv.expires_at, lang))}</span>} />
@@ -217,6 +221,11 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
             {canRefund && !decide && (
               <button type="button" className="a-btn" onClick={() => setRefunding(true)}>
                 {t.card.markRefund}
+              </button>
+            )}
+            {canCancel && (
+              <button type="button" className="a-btn" onClick={() => setCancelling(true)}>
+                {t.card.cancelInvoice}
               </button>
             )}
           </div>
@@ -245,6 +254,18 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
         onConfirm={async () => {
           onChange(await api.accept(inv.id));
           setAccepting(false);
+          s.refresh();
+        }}
+      />
+      <ConfirmModal
+        open={cancelling}
+        onClose={() => setCancelling(false)}
+        title={t.card.cancelInvoice}
+        text={t.card.cancelText}
+        confirmLabel={t.card.cancelInvoice}
+        onConfirm={async () => {
+          onChange(await api.cancelInvoice(inv.id));
+          setCancelling(false);
           s.refresh();
         }}
       />
@@ -285,9 +306,10 @@ function History({ inv }: { inv: Invoice }) {
   const items: { at: string; text: string; tone?: string }[] = [{ at: inv.created_at, text: t.card.hCreated }];
   for (const p of inv.payments) items.push({ at: p.seen_at, text: t.card.hSeen(`${coin(p.amount)} ${assetOf(p.network)}`, netShort(p.network)), tone: "is-blue" });
   const expired = Date.parse(inv.expires_at) < Date.now();
-  if (expired && (!inv.paid_at || Date.parse(inv.paid_at) > Date.parse(inv.expires_at))) items.push({ at: inv.expires_at, text: t.card.hExpired });
+  if (expired && inv.status !== "cancelled" && (!inv.paid_at || Date.parse(inv.paid_at) > Date.parse(inv.expires_at))) items.push({ at: inv.expires_at, text: t.card.hExpired });
   if (inv.paid_at) items.push({ at: inv.paid_at, text: inv.late ? t.card.hPaidLate : t.card.hPaid, tone: "is-green" });
   if (inv.status === "refunded") items.push({ at: "", text: t.card.hRefunded });
+  if (inv.status === "cancelled") items.push({ at: "", text: t.card.hCancelled });
   items.sort((a, b) => (a.at && b.at ? Date.parse(a.at) - Date.parse(b.at) : a.at ? -1 : 1));
   return (
     <ol className="a-timeline">

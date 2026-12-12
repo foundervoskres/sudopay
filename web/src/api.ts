@@ -82,21 +82,52 @@ export class ApiError extends Error {
   }
 }
 
-async function call(url: string, init?: RequestInit): Promise<Invoice> {
+async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, cache: "no-store", headers: { accept: "application/json", ...init?.headers } });
-  const body = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | Invoice | null;
+  const body = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
   if (!res.ok) {
-    const err = body && "error" in body && body.error ? body.error : { code: "http_" + res.status, message: res.statusText };
+    const err = body?.error ? body.error : { code: "http_" + res.status, message: res.statusText };
     throw new ApiError(res.status, err.code, err.message);
   }
-  return body as Invoice;
+  return body as T;
 }
 
-export const getInvoice = (id: string) => call(`/api/pay/${encodeURIComponent(id)}`);
+export const getInvoice = (id: string) => call<Invoice>(`/api/pay/${encodeURIComponent(id)}`);
 
-export const chooseNetwork = (id: string, network: string) =>
-  call(`/api/pay/${encodeURIComponent(id)}/network`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ network }),
-  });
+const postJson = (body: unknown): RequestInit => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+export const chooseNetwork = (id: string, network: string) => call<Invoice>(`/api/pay/${encodeURIComponent(id)}/network`, postJson({ network }));
+
+// ---- payment links (/l/:slug) ------------------------------------------------------
+
+export interface PayLink {
+  shop: Shop;
+  title: string;
+  /** null: the customer types the amount. */
+  amount: string | null;
+  min_amount: string;
+}
+
+export const getLink = (slug: string) => call<PayLink>(`/api/link/${encodeURIComponent(slug)}`);
+export const payLink = (slug: string, amount?: string) => call<{ invoice_id: string }>(`/api/link/${encodeURIComponent(slug)}`, postJson(amount ? { amount } : {}));
+
+// ---- a customer's permanent address (/d/:id) ---------------------------------------
+
+export interface DepositPage {
+  shop: Shop;
+  network: { id: string; title: string; asset: string };
+  address: string;
+  min_amount: string;
+  network_fee: string;
+  deposits: {
+    amount: string;
+    /** USD, once it's credited. */
+    credited: string | null;
+    status: "detected" | "credited" | "review" | "rejected" | "dropped";
+    seen_at: string;
+    tx_hash: string;
+    explorer_url: string | null;
+  }[];
+}
+
+export const getDeposit = (id: string) => call<DepositPage>(`/api/deposit/${encodeURIComponent(id)}`);

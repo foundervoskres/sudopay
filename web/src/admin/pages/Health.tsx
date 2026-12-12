@@ -1,4 +1,4 @@
-import { api, type Sweep } from "../api";
+import { api, type GasBalance, type Sweep } from "../api";
 import { addressUrl, ago, assetOf, coin, dt, netShort, TOKEN_NETS } from "../fmt";
 import { Link } from "../router";
 import { Page } from "../Shell";
@@ -12,11 +12,11 @@ const STALE_MS = 15 * 60_000;
 export function HealthPage() {
   const { t, lang } = useI18n();
   const s = useSession();
-  const load = useLoad(() => Promise.all([api.networks(), api.wallet(), api.webhooks()]), []);
+  const load = useLoad(() => Promise.all([api.networks(), api.wallet(), api.webhooks(), api.gas()]), []);
   return (
     <Page title={t.nav.health} sub={load.data && <span className="a-sec">{t.health.updated(ago(Date.now(), t))}</span>}>
       <Async load={load}>
-        {([nets, wallet, hooks]) => {
+        {([nets, wallet, hooks, gas]) => {
           const open = wallet.sweeps.filter((x) => x.status === "gas" || x.status === "transfer" || x.status === "review");
           const failed = hooks.events.filter((e) => e.status === "failed");
           const pending = hooks.events.filter((e) => e.status === "pending");
@@ -31,7 +31,7 @@ export function HealthPage() {
                     .map((n) => (
                       <div key={n.id} className="a-kv">
                         <span className="a-kv-k">{n.title}</span>
-                        <span className="a-kv-v">{n.ready ? <Dot tone="green">{t.health.ready}</Dot> : <Dot tone="amber">{t.health.notReady}</Dot>}</span>
+                        <span className="a-kv-v"><NetState ready={n.ready} readAt={nets.read[n.id]?.updated_at} /></span>
                       </div>
                     ))}
                   {gaps.length > 0 && (
@@ -74,12 +74,14 @@ export function HealthPage() {
                 {TOKEN_NETS.filter((n) => nets.enabled.includes(n)).map((n) => {
                   const address = n === "usdt_trc20" ? nets.gas.tron : nets.gas.evm;
                   const url = addressUrl(nets.explorer_tx[n], address);
+                  const g = gas.data.find((x) => x.network === n);
                   return (
                     <div key={n} className="a-inset a-stack-sm">
                       <div className="a-row a-between">
                         <span className="a-strong">{n === "usdt_trc20" ? "TRX · TRON" : "BNB · BSC"}</span>
                         <CopyButton text={address} className="a-btn xs" />
                       </div>
+                      {g && <GasLine g={g} />}
                       <Addr value={address} short />
                       {url && <ExtLink href={url}>{t.health.balanceInExplorer}</ExtLink>}
                     </div>
@@ -141,6 +143,25 @@ export function HealthPage() {
         }}
       </Async>
     </Page>
+  );
+}
+
+function NetState({ ready, readAt }: { ready: boolean; readAt?: number }) {
+  const { t } = useI18n();
+  if (!ready) return <Dot tone="amber">{t.health.notReady}</Dot>;
+  if (!readAt) return <Dot tone="green">{t.health.ready}</Dot>;
+  const stale = Date.now() - readAt > STALE_MS;
+  return <Dot tone={stale ? "amber" : "green"}>{stale ? t.health.noAnswer(ago(readAt, t)) : `${t.health.ready} · ${t.health.readAgo(ago(readAt, t))}`}</Dot>;
+}
+
+/** The gas wallet's balance: green while it is enough, amber when it runs low or nobody answered. */
+export function GasLine({ g }: { g: GasBalance }) {
+  const { t } = useI18n();
+  if (g.balance === null) return <Dot tone="amber">{t.health.noBalance}</Dot>;
+  return (
+    <Dot tone={g.low ? "amber" : "green"}>
+      <span className="a-num">{coin(g.balance, g.coin === "BNB" ? 5 : 2)}</span> <span className="a-unit">{g.coin}</span>
+    </Dot>
   );
 }
 

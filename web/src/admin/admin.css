@@ -1411,17 +1411,28 @@
 .a-inv-table .a-tr {
   grid-template-columns: 116px 96px minmax(120px, 1fr) 100px 128px 80px 200px;
 }
-.a-orphan-table .a-tr {
-  grid-template-columns: 110px minmax(140px, 1fr) 140px minmax(120px, 1fr) 120px;
+.a-link-table .a-tr {
+  grid-template-columns: minmax(140px, 1.3fr) 110px minmax(150px, 1.2fr) 130px 52px;
+}
+.a-link-table .a-tr.is-off > :not(:last-child) {
+  opacity: 0.55;
+}
+.a-topup-table .a-tr {
+  grid-template-columns: 116px minmax(110px, 1fr) 170px 90px 136px 150px;
+}
+.a-addr-table .a-tr {
+  grid-template-columns: minmax(110px, 1fr) 80px minmax(170px, 1.4fr) 220px;
 }
 .a-pay-table .a-tr {
   grid-template-columns: minmax(120px, 1fr) 190px 140px 100px;
 }
 .a-sweep-table .a-tr {
-  grid-template-columns: 104px minmax(96px, 1fr) 160px 76px 124px 150px;
+  grid-template-columns: 106px minmax(82px, 1fr) 148px 58px 120px 138px;
+  gap: 10px;
+  font-size: 13px;
 }
 .a-hook-table .a-tr {
-  grid-template-columns: 104px minmax(150px, 1.2fr) minmax(96px, 1fr) 110px 120px 150px;
+  grid-template-columns: 116px minmax(150px, 1.2fr) minmax(96px, 1fr) 110px 120px 150px;
 }
 .a-fee-table .a-tr {
   grid-template-columns: 120px minmax(120px, 1fr) minmax(120px, 1fr) minmax(120px, 1fr);
@@ -2189,6 +2200,30 @@
   .a-sweep-table .a-tr > :nth-child(4) { grid-area: gas; justify-content: flex-end; font-size: 12px; }
   .a-sweep-table .a-tr > :nth-child(5) { grid-area: transfer; font-size: 12px; }
   .a-sweep-table .a-tr > :nth-child(6) { grid-area: status; justify-content: flex-end; }
+  .a-link-table .a-tr {
+    grid-template-areas: "title switch" "link link" "amount paid";
+  }
+  .a-link-table .a-tr > :nth-child(1) { grid-area: title; font-weight: 500; }
+  .a-link-table .a-tr > :nth-child(2) { grid-area: amount; justify-content: flex-start; }
+  .a-link-table .a-tr > :nth-child(3) { grid-area: link; }
+  .a-link-table .a-tr > :nth-child(4) { grid-area: paid; justify-content: flex-end; }
+  .a-link-table .a-tr > :nth-child(5) { grid-area: switch; justify-content: flex-end; }
+  .a-topup-table .a-tr {
+    grid-template-areas: "who credited" "time status" "tx got";
+  }
+  .a-topup-table .a-tr > :nth-child(1) { grid-area: time; font-size: 12px; }
+  .a-topup-table .a-tr > :nth-child(2) { grid-area: who; font-weight: 500; }
+  .a-topup-table .a-tr > :nth-child(3) { grid-area: got; font-size: 12px; }
+  .a-topup-table .a-tr > :nth-child(4) { grid-area: credited; }
+  .a-topup-table .a-tr > :nth-child(5) { grid-area: tx; font-size: 12px; }
+  .a-topup-table .a-tr > :nth-child(6) { grid-area: status; justify-content: flex-end; }
+  .a-addr-table .a-tr {
+    grid-template-areas: "who net" "addr actions";
+  }
+  .a-addr-table .a-tr > :nth-child(1) { grid-area: who; font-weight: 500; }
+  .a-addr-table .a-tr > :nth-child(2) { grid-area: net; justify-content: flex-end; }
+  .a-addr-table .a-tr > :nth-child(3) { grid-area: addr; }
+  .a-addr-table .a-tr > :nth-child(4) { grid-area: actions; justify-content: flex-end; }
   .a-fee-table .a-tr {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
     grid-template-areas: "net net" "surcharge sweep" "cost cost";

@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api, type Attention, type Invoice } from "../api";
-import { addressUrl, assetOf, fromUnits, NET, netShort, shortAddr, shortHash, txUrl, usd } from "../fmt";
+import { addressUrl, assetOf, fromUnits, NET, netShort, shortAddr, txUrl, usd } from "../fmt";
 import { Link } from "../router";
 import { useSession } from "../session";
-import { Callout, ConfirmModal, ExtLink, useT } from "../ui";
+import { Callout, ConfirmModal, ExtLink, FormError, Spinner, useAction, useT } from "../ui";
 
 /** The USD total the customer had to pay: price + network fee of the network they paid in. */
 export function invoiceTotal(inv: Invoice): string {
@@ -51,18 +51,58 @@ export function InvoiceDecision({ inv, onDone }: { inv: Invoice; onDone: () => v
   );
 }
 
-/** Payment without an invoice, collection under review: no button on the server yet, so a link to look. */
-export function AttentionDecision({ item }: { item: Attention }) {
+/** A button that runs one call and reloads the list; the error shows next to it. */
+function ActButton({ run, onDone, primary, children }: { run: () => Promise<unknown>; onDone: () => void; primary?: boolean; children: ReactNode }) {
+  const act = useAction();
+  return (
+    <>
+      <button
+        type="button"
+        className={`a-btn sm${primary ? " primary" : ""}`}
+        disabled={act.busy}
+        onClick={async () => {
+          if (await act.run(run)) onDone();
+        }}
+      >
+        {act.busy && <Spinner />}
+        {children}
+      </button>
+      <FormError error={act.error} />
+    </>
+  );
+}
+
+/** Everything that waits for the merchant and is not an invoice. */
+export function AttentionDecision({ item, onDone }: { item: Attention; onDone: () => void }) {
   const t = useT();
   const s = useSession();
   const ex = s.networks?.explorer_tx ?? {};
-  if (item.kind === "payment_without_invoice") {
+  if (item.kind === "payment_without_invoice" || item.kind === "deposit_review") {
     const amount = `${fromUnits(item.amount, NET[item.network]?.decimals ?? 6)} ${assetOf(item.network)}`;
     const tx = txUrl(ex[item.network], item.tx_hash);
+    const txLink = tx && <ExtLink href={tx} className="a-btn sm">{t.dec.openTx}</ExtLink>;
+    if (item.kind === "deposit_review") {
+      return (
+        <Callout title={t.dec.depositTitle(amount)} what={t.dec.depositWhat(item.customer_id)} todo={t.dec.depositTodo}>
+          <ActButton primary run={() => api.creditPayment(item.id)} onDone={onDone}>
+            {t.dec.depositCredit}
+          </ActButton>
+          <ActButton run={() => api.paymentHandled(item.id)} onDone={onDone}>
+            {t.dec.depositReject}
+          </ActButton>
+          {txLink}
+        </Callout>
+      );
+    }
     return (
       <Callout title={t.dec.orphanTitle(amount)} what={t.dec.orphanWhat(netShort(item.network), shortAddr(item.address))} todo={t.dec.orphanTodo}>
-        {tx && <ExtLink href={tx} className="a-btn sm">{t.dec.openTx}</ExtLink>}
-        <span className="a-mono a-muted">{shortHash(item.tx_hash)}</span>
+        <ActButton primary run={() => api.paymentHandled(item.id)} onDone={onDone}>
+          {t.dec.handled}
+        </ActButton>
+        <Link to={`/admin/invoices/${item.invoice_id}`} className="a-btn sm">
+          {t.dec.openInvoice}
+        </Link>
+        {txLink}
       </Callout>
     );
   }
@@ -70,10 +110,22 @@ export function AttentionDecision({ item }: { item: Attention }) {
     const addr = addressUrl(ex[item.network], item.address);
     return (
       <Callout title={t.dec.sweepTitle(netShort(item.network))} what={t.dec.sweepWhat(shortAddr(item.address), item.error)} todo={t.dec.sweepTodo}>
+        <ActButton primary run={() => api.recheckSweep(item.id)} onDone={onDone}>
+          {t.dec.recheck}
+        </ActButton>
         <Link to="/admin/settings/wallet#sweeps" className="a-btn sm">
           {t.dec.sweepJournal}
         </Link>
         {addr && <ExtLink href={addr} className="a-btn sm">{t.dec.openAddress}</ExtLink>}
+      </Callout>
+    );
+  }
+  if (item.kind === "low_gas") {
+    return (
+      <Callout title={t.dec.gasTitle(item.coin)} what={t.dec.gasWhat(`${item.balance} ${item.coin}`)} todo={t.dec.gasTodo}>
+        <Link to="/admin/settings/wallet#gas" className="a-btn sm">
+          {t.dec.gasOpen}
+        </Link>
       </Callout>
     );
   }

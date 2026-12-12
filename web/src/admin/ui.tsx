@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { writeClipboard } from "../clipboard";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { Switch as UiSwitch, SwitchThumb } from "@ui-sdk/react/switch";
 import { create } from "qrcode";
@@ -280,23 +281,6 @@ export function Segmented<V extends string>({ value, options, onChange, label }:
 }
 
 // ---- copy, addresses, commands -----------------------------------------------------------
-
-export async function writeClipboard(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    // http pages have no async clipboard: fall back to a hidden textarea.
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand("copy");
-    ta.remove();
-  }
-}
 
 export function CopyButton({ text, label, className = "a-btn sm" }: { text: string; label?: string; className?: string }) {
   const t = useT();

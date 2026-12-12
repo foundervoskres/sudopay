@@ -10,6 +10,8 @@ import { OverviewPage } from "./pages/Overview";
 import { InvoicesPage } from "./pages/Invoices";
 import { InvoicePage } from "./pages/Invoice";
 import { HealthPage } from "./pages/Health";
+import { LinksPage } from "./pages/Links";
+import { TopupsPage } from "./pages/Topups";
 import { SettingsPage } from "./settings/Settings";
 
 const RELEASES = "https://github.com/foundervoskres/sudopay/releases";
@@ -82,6 +84,8 @@ export function AdminShell({ loc }: { loc: Loc }) {
   if (loc.path === "/admin") page = <OverviewPage />;
   else if (loc.path === "/admin/invoices") page = <InvoicesPage loc={loc} />;
   else if ((m = match("/admin/invoices/:id", loc.path))) page = <InvoicePage key={m.id} id={m.id!} />;
+  else if (loc.path === "/admin/links") page = <LinksPage />;
+  else if (loc.path === "/admin/topups") page = <TopupsPage loc={loc} />;
   else if (loc.path === "/admin/health") page = <HealthPage />;
   else if (loc.path === "/admin/settings") page = <SettingsPage section="shop" loc={loc} />;
   else if ((m = match("/admin/settings/:section", loc.path))) page = <SettingsPage section={m.section!} loc={loc} />;
@@ -142,17 +146,7 @@ export function Page({ title, sub, back, actions, children, wide }: { title: Rea
   );
 }
 
-function NavItem({ to, icon, label, active, badge, soon }: { to?: string; icon: ReactNode; label: string; active?: boolean; badge?: number; soon?: boolean }) {
-  const t = useT();
-  if (soon || !to) {
-    return (
-      <span className="a-nav-item is-soon" aria-disabled="true">
-        {icon}
-        <span className="a-nav-label">{label}</span>
-        <span className="a-soon">{t.soon}</span>
-      </span>
-    );
-  }
+function NavItem({ to, icon, label, active, badge }: { to: string; icon: ReactNode; label: string; active?: boolean; badge?: number }) {
   return (
     <Link to={to} className={`a-nav-item${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined}>
       {icon}
@@ -163,7 +157,7 @@ function NavItem({ to, icon, label, active, badge, soon }: { to?: string; icon: 
 }
 
 function needsDecision(o: { attention: { kind: string }[] } | null): number {
-  return o ? o.attention.filter((a) => a.kind === "invoice_underpaid" || a.kind === "invoice_review" || a.kind === "payment_without_invoice").length : 0;
+  return o ? o.attention.filter((a) => a.kind === "invoice_underpaid" || a.kind === "invoice_review" || a.kind === "payment_without_invoice" || a.kind === "deposit_review").length : 0;
 }
 
 function Sidebar({ section }: { section: string }) {
@@ -184,8 +178,8 @@ function Sidebar({ section }: { section: string }) {
       <nav className="a-nav" aria-label={t.nav.label}>
         <NavItem to="/admin" icon={<IcOverview />} label={t.nav.overview} active={section === ""} />
         <NavItem to="/admin/invoices" icon={<IcInvoices />} label={t.nav.invoices} active={section === "invoices"} badge={needsDecision(s.overview)} />
-        <NavItem icon={<IcLinks />} label={t.nav.links} soon />
-        <NavItem icon={<IcTopups />} label={t.nav.topups} soon />
+        <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
+        <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
         <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
         <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
       </nav>
@@ -266,7 +260,7 @@ function TabBar({ section }: { section: string }) {
           <span>{t.nav.newInvoiceShort}</span>
         </button>
         {tab("/admin/settings", <IcSettings />, t.nav.settings, section === "settings")}
-        <button type="button" className={`a-tab${section === "health" ? " is-active" : ""}`} onClick={() => setMore(true)}>
+        <button type="button" className={`a-tab${["health", "links", "topups"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
           <span className="a-tab-ic">
             <IcMore />
           </span>
@@ -277,8 +271,8 @@ function TabBar({ section }: { section: string }) {
         <div className="a-stack" onClick={(e) => (e.target as HTMLElement).closest("a") && setMore(false)}>
           <nav className="a-nav">
             <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
-            <NavItem icon={<IcLinks />} label={t.nav.links} soon />
-            <NavItem icon={<IcTopups />} label={t.nav.topups} soon />
+            <NavItem to="/admin/links" icon={<IcLinks />} label={t.nav.links} active={section === "links"} />
+            <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
           </nav>
           <SideFooter />
         </div>

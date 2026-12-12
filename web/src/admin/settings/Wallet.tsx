@@ -29,6 +29,7 @@ import {
   useT,
 } from "../ui";
 import { sweepTone } from "../pages/Invoice";
+import { GasLine } from "../pages/Health";
 
 export function WalletSettings() {
   const load = useLoad(() => api.wallet(), []);
@@ -54,7 +55,7 @@ function WalletBody({ w, reload }: { w: Wallet; reload: () => void }) {
       {(enabled.includes("btc") || enabled.includes("ltc") || w.xpubs.btc || w.xpubs.ltc) && <XpubCard w={w} reload={reload} />}
       <GasCard w={w} />
       <EnergyCard />
-      <SweepJournal sweeps={w.sweeps} />
+      <SweepJournal sweeps={w.sweeps} reload={reload} />
       <BackupKeyCard confirmed={w.backup_key_confirmed} reload={reload} />
       <WithdrawCard />
     </>
@@ -256,6 +257,7 @@ function GasCard({ w }: { w: Wallet }) {
   const s = useSession();
   const [qr, setQr] = useState<string | null>(null);
   const enabled = s.networks?.enabled ?? TOKEN_NETS;
+  const gas = useLoad(() => api.gas(), []);
   return (
     <Card title={t.wallet.gasTitle} id="gas">
       <p className="a-text a-sec">{t.wallet.gasText}</p>
@@ -263,17 +265,19 @@ function GasCard({ w }: { w: Wallet }) {
         {TOKEN_NETS.filter((n) => enabled.includes(n)).map((n) => {
           const address = n === "usdt_trc20" ? w.gas.tron : w.gas.evm;
           const url = addressUrl(s.networks?.explorer_tx[n], address);
+          const g = gas.data?.data.find((x) => x.network === n);
           return (
             <div key={n} className="a-kv a-kv-wide">
               <span className="a-kv-k">{n === "usdt_trc20" ? t.wallet.gasTron : t.wallet.gasBsc}</span>
               <span className="a-kv-v a-stack-sm">
+                {g ? <GasLine g={g} /> : gas.loading && <Spinner />}
                 <Addr value={address} />
                 <span className="a-row a-wrap a-gap-sm">
                   <CopyButton text={address} className="a-btn xs" />
                   <button type="button" className="a-btn xs" onClick={() => setQr(address)}>
                     QR
                   </button>
-                  {url && <ExtLink href={url}>{t.wallet.balance}</ExtLink>}
+                  {url && <ExtLink href={url}>{t.health.balanceInExplorer}</ExtLink>}
                 </span>
               </span>
             </div>
@@ -411,7 +415,7 @@ function EnergyForm({ e, onSaved }: { e: Energy; onSaved: (e: Energy) => void })
 
 // ---- collection journal ----------------------------------------------------------------
 
-function SweepJournal({ sweeps }: { sweeps: Sweep[] }) {
+function SweepJournal({ sweeps, reload }: { sweeps: Sweep[]; reload: () => void }) {
   const { t, lang } = useI18n();
   const s = useSession();
   const [filter, setFilter] = useState<"all" | "review" | "open">("all");
@@ -462,7 +466,18 @@ function SweepJournal({ sweeps }: { sweeps: Sweep[] }) {
                 <span className="a-sec a-mono">{x.gas_spent ?? "—"}</span>
                 <span className="a-mono">{tx ? <ExtLink href={tx}>{shortHash(x.transfer_tx!)}</ExtLink> : "—"}</span>
                 <span>
-                  <Badge tone={sweepTone(x.status)}>{t.sweepStatus[x.status]}</Badge>
+                  {x.status === "review" ? (
+                    <button
+                      type="button"
+                      className="a-btn xs"
+                      title={x.error ?? undefined}
+                      onClick={() => void api.recheckSweep(x.id).then(() => (reload(), s.refresh()), reload)}
+                    >
+                      {t.dec.recheckShort}
+                    </button>
+                  ) : (
+                    <Badge tone={sweepTone(x.status)}>{t.sweepStatus[x.status]}</Badge>
+                  )}
                 </span>
               </div>
             );

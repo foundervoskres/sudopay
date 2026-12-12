@@ -63,8 +63,58 @@ export interface Checklist {
 export type Attention =
   | { kind: "sweep_review"; id: string; network: NetworkId; address: string; error: string | null }
   | { kind: "invoice_review" | "invoice_underpaid"; id: string }
-  | { kind: "payment_without_invoice"; id: string; network: NetworkId; address: string; amount: string; tx_hash: string }
+  | { kind: "payment_without_invoice"; id: string; network: NetworkId; address: string; amount: string; tx_hash: string; invoice_id: string }
+  | { kind: "deposit_review"; id: string; network: NetworkId; address: string; amount: string; tx_hash: string; customer_id: string }
+  | ({ kind: "low_gas" } & GasBalance)
   | { kind: "chain_gap"; index: number; network: string; from: number; to: number; invoices: string[]; at: number };
+
+export interface GasBalance {
+  network: NetworkId;
+  address: string;
+  coin: string;
+  /** null: no source answered. */
+  balance: string | null;
+  low: boolean;
+}
+
+export interface PayLink {
+  id: string;
+  slug: string;
+  url: string;
+  title: string;
+  /** null: the customer types the amount. */
+  amount: string | null;
+  success_url: string | null;
+  active: boolean;
+  paid_count: number;
+  paid_total: string;
+  created_at: string;
+}
+
+export type DepositStatus = "detected" | "credited" | "review" | "rejected" | "dropped";
+export interface Deposit {
+  payment_id: string;
+  customer_id: string;
+  network: NetworkId;
+  address: string;
+  tx_hash: string;
+  amount: string;
+  value_usd: string;
+  network_fee: string;
+  credited: string | null;
+  status: DepositStatus;
+  seen_at: string;
+}
+export interface DepositAddress {
+  id: string;
+  customer_id: string;
+  network: NetworkId;
+  address: string;
+  url: string;
+  min_amount: string;
+  network_fee: string;
+  created_at: string;
+}
 
 export interface Overview {
   testnet: boolean;
@@ -103,6 +153,7 @@ export interface Invoice {
   overpaid_amount: string;
   late: boolean;
   order_id: string | null;
+  link_id: string | null;
   description: string | null;
   metadata: Record<string, unknown> | null;
   networks: NetworkId[];
@@ -145,6 +196,8 @@ export interface Networks {
   testnet: boolean;
   enabled: NetworkId[];
   available: { id: NetworkId; title: string; released: boolean; ready: boolean }[];
+  /** How far each network has been read, ms. */
+  read: Partial<Record<NetworkId, { block_time: number; updated_at: number }>>;
   rates: Rate[];
   tokens: Partial<Record<NetworkId, string>>;
   explorer_tx: Partial<Record<NetworkId, string | null>>;
@@ -243,6 +296,21 @@ export const api = {
     post<Invoice>("/api/admin/invoices", b),
   refund: (id: string, tx_hash: string) => post<Invoice>(`/api/admin/invoices/${encodeURIComponent(id)}/refund`, { tx_hash }),
   accept: (id: string) => post<Invoice>(`/api/admin/invoices/${encodeURIComponent(id)}/accept`),
+
+  cancelInvoice: (id: string) => post<Invoice>(`/api/admin/invoices/${encodeURIComponent(id)}/cancel`),
+  creditPayment: (id: string) => post<{ ok: true }>(`/api/admin/payments/${encodeURIComponent(id)}/credit`),
+  paymentHandled: (id: string) => post<{ ok: true }>(`/api/admin/payments/${encodeURIComponent(id)}/handled`),
+
+  links: () => get<{ data: PayLink[] }>("/api/admin/links"),
+  createLink: (b: { title: string; amount?: string; slug?: string; success_url?: string }) => post<PayLink>("/api/admin/links", b),
+  setLinkActive: (id: string, active: boolean) => put<PayLink>(`/api/admin/links/${encodeURIComponent(id)}`, { active }),
+
+  deposits: (customer_id?: string) =>
+    get<{ deposits: Deposit[]; addresses: DepositAddress[] }>(`/api/admin/deposits${customer_id ? `?customer_id=${encodeURIComponent(customer_id)}` : ""}`),
+  createDeposit: (b: { customer_id: string; network: NetworkId }) => post<DepositAddress>("/api/admin/deposits", b),
+
+  gas: () => get<{ data: GasBalance[] }>("/api/admin/wallet/gas"),
+  recheckSweep: (id: string) => post<{ ok: true }>(`/api/admin/wallet/sweeps/${encodeURIComponent(id)}/recheck`),
 
   rules: () => get<RulesResponse>("/api/admin/rules"),
   saveRules: (patch: Partial<Rules>) => put<{ rules: Rules }>("/api/admin/rules", patch),
