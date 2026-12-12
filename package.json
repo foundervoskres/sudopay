@@ -1,6 +1,6 @@
 {
   "name": "sudopay",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Self-hosted crypto payment gateway. 0% fee. No middleman. Your keys.",
   "license": "MIT",

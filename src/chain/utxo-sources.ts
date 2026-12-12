@@ -1,8 +1,9 @@
+import { blockbookGet } from "./blockbook.js";
 import type { Coin } from "./xpub.js";
 
 /**
  * Esplora-style HTTP sources for BTC and LTC (mempool.space, blockstream.info, litecoinspace
- * all speak it). Ordered: the first healthy one answers, errors fall through to the next and
+ * all speak it; a Blockbook server is translated to it). Ordered: the first healthy one answers, errors fall through to the next and
  * rest the failing source for a while.
  */
 
@@ -10,6 +11,8 @@ export interface EsploraSource {
   name: string;
   base: string;
   minIntervalMs: number;
+  /** Speaks Blockbook v2 instead of Esplora (see blockbook.ts). */
+  blockbook?: boolean;
 }
 
 export interface UtxoChain {
@@ -46,7 +49,10 @@ const CHAINS: Record<Coin, Record<"mainnet" | "testnet", UtxoChain | null>> = {
     mainnet: {
       coin: "ltc",
       testnet: false,
-      sources: [{ name: "litecoinspace", base: "https://litecoinspace.org/api", minIntervalMs: 500 }],
+      sources: [
+        { name: "litecoinspace", base: "https://litecoinspace.org/api", minIntervalMs: 500 },
+        { name: "zelcore", base: "https://blockbook.ltc.zelcore.io", minIntervalMs: 1_000, blockbook: true },
+      ],
       explorerTx: "https://litecoinspace.org/tx/",
     },
     testnet: null, // no public Esplora or Blockbook for Litecoin testnet (research/LIMITS.md)
@@ -117,7 +123,8 @@ export class EsploraPool {
       st.nextFreeAt = Date.now() + s.minIntervalMs;
       let res: Response;
       try {
-        res = await this.fetchImpl(`${s.base}${path}`, { headers: { "user-agent": "SudoPay" }, signal: AbortSignal.timeout(60_000) });
+        const get = (url: string) => this.fetchImpl(url, { headers: { "user-agent": "SudoPay" }, signal: AbortSignal.timeout(60_000) });
+        res = await (s.blockbook ? blockbookGet(s.base, path, get) : get(`${s.base}${path}`));
       } catch (err) {
         st.pausedUntil = Date.now() + PAUSE_MS;
         throw new Error(`network error: ${(err as Error).message}`);

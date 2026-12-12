@@ -132,10 +132,12 @@ export class UtxoWatcher {
     }
   }
 
-  /** The same output, mined at the same height, in a second source. With one source: trusted. */
+  /**
+   * The same output, mined at the same height, in a second source. A coin with a single second
+   * source (LTC) doesn't stop when that one is down: the confirmations are enough then.
+   */
   private async recheck(p: { tx_hash: string; output_index: number; amount: string; block_height: number }): Promise<boolean> {
     const others = this.pool.sources.slice(1);
-    if (!others.length) return true;
     for (const s of others) {
       try {
         const tx = await this.pool.jsonFrom<EsploraTx>(s.name, `/tx/${p.tx_hash}`);
@@ -145,6 +147,7 @@ export class UtxoWatcher {
         // try the next one
       }
     }
+    if (others.length < 2) return true;
     this.log(`${this.coin}: second source unavailable, ${p.tx_hash} waits`);
     return false;
   }

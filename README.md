@@ -133,7 +133,7 @@ Complete receivers: [Node](examples/webhook.mjs), [Python](examples/webhook.py),
 
 ## What has been checked
 
-On real test networks, not mocks: payments in full, in parts, late, twice and in two networks; collection to the merchant's wallet, a restart in the middle of it, a data source going down; permanent addresses topped up and collected repeatedly; recovery with only the backup key. TRON Nile and BSC testnet for USDT, testnet4 for BTC. LTC has no public testnet source, so it runs on the same code as BTC but hasn't been paid on a testnet. How to repeat it: [scripts/testnet](scripts/testnet/README.md).
+On real test networks, not mocks: payments in full, in parts, late, twice and in two networks; collection to the merchant's wallet, a restart in the middle of it, a data source going down; permanent addresses topped up and collected repeatedly; recovery with only the backup key. TRON Nile and BSC testnet for USDT, testnet4 for BTC. LTC has no public testnet source: it runs on the same code as BTC, checked by reading real payments from the main network. How to repeat it: [scripts/testnet](scripts/testnet/README.md).
 
 ## Limits
 
@@ -143,4 +143,4 @@ On real test networks, not mocks: payments in full, in parts, late, twice and in
 
 ## License
 
-MIT
+[MIT](LICENSE)
