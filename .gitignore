@@ -7,8 +7,8 @@ data/
 .env
 .DS_Store
 
-# research: provider keys and raw measurement logs stay local
-research/keys.json
-research/keys-*.json
-research/*.jsonl
+# working notes, stay local
+/CONCEPT.md
+/VISUAL.md
+/research/
 data-testnet

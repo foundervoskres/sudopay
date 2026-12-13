@@ -137,7 +137,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     return receivedOver(db, days, now());
   });
 
-  // «Проверил» on a skipped-period notice.
+  // "Done with it" on a skipped-period notice.
   app.delete("/attention/chain-gaps/:index", async (req) => {
     const i = Number((req.params as { index: string }).index);
     const gaps = getSetting<ChainGap[]>(db, "chain_gaps") ?? [];

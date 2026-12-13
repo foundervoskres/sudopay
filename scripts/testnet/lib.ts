@@ -1,5 +1,4 @@
 /** Shared helpers for testnet scripts: one in-process SudoPay on data-testnet, real chains. */
-import fs from "node:fs";
 import path from "node:path";
 import { encodeFunctionData, keccak256, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -28,10 +27,11 @@ export function setup(): { db: DB; keyring: Keyring; merchant: Record<Net, strin
   const merchant = { usdt_trc20: keyring.derive("tron", 2, 0).address, usdt_bep20: keyring.derive("evm", 2, 0).address };
   setCollectAddress(db, "usdt_trc20", merchant.usdt_trc20);
   setCollectAddress(db, "usdt_bep20", merchant.usdt_bep20);
-  // SUDOPAY_TEST_ENERGY=catfee: rent TRON energy from CatFee Nile (keys in research/keys-catfee-nile.json).
+  // SUDOPAY_TEST_ENERGY=catfee: rent TRON energy from CatFee Nile (keys in CATFEE_KEY and CATFEE_SECRET).
   if (process.env.SUDOPAY_TEST_ENERGY === "catfee") {
-    const k = JSON.parse(fs.readFileSync(path.resolve("research/keys-catfee-nile.json"), "utf8")).catfee_nile;
-    saveEnergy(db, { enabled: true, provider: "catfee", apiKey: k.apiKey, apiSecret: k.apiSecret, maxTrx: "10" });
+    const { CATFEE_KEY, CATFEE_SECRET } = process.env;
+    if (!CATFEE_KEY || !CATFEE_SECRET) throw new Error("Set CATFEE_KEY and CATFEE_SECRET");
+    saveEnergy(db, { enabled: true, provider: "catfee", apiKey: CATFEE_KEY, apiSecret: CATFEE_SECRET, maxTrx: "10" });
   } else {
     saveEnergy(db, { enabled: false });
   }

@@ -1,4 +1,4 @@
-/* SudoPay admin, login and setup: «Спокойный банк» (VISUAL.md, «Админка: стиль»). White work area, a slightly
+/* SudoPay admin, login and setup. White work area, a slightly
    tinted menu, hairlines instead of shadows, one accent color for the main action and links. The admin has its
    own values for the checkout tokens from ../styles.css; every admin class starts with "a-".
    Restyle by changing the tokens below; components use only these variables. */

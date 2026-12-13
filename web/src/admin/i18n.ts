@@ -1,4 +1,4 @@
-// Admin, login and setup copy. Russian follows VISUAL.md and the canvas wireframes; English mirrors it.
+// Admin, login and setup copy, Russian and English.
 
 import type { InvoiceStatus, NetworkId } from "./api";
 

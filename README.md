@@ -5,6 +5,16 @@
 Self-hosted crypto payment gateway. **0% fee. No middleman. Your keys.**
 Accept USDT (TRON, BNB Chain), BTC and LTC on your own server.
 
+### Live demo: [pay an invoice](https://sudopay-demo.onrender.com/demo/pay) · [open the admin](https://sudopay-demo.onrender.com/login)
+
+No password, no sign-up, test coins only.
+
+| What your customer sees | What you see |
+|---|---|
+| [![Checkout: the amount, the QR code and the address](docs/screenshots/checkout.png)](docs/screenshots/checkout.png) | [![Admin: money received and payments that need a decision](docs/screenshots/admin.png)](docs/screenshots/admin.png) |
+
+The [demo](https://sudopay-demo.onrender.com/login) is the real SudoPay with a test shop: invoices in every state, dangerous actions off, data reset daily. Pay an invoice there with testnet coins (TRON Nile, BSC testnet) and watch it reach "Paid".
+
 ## WE NEVER TOUCH YOUR MONEY
 
 SudoPay is a program on your server, not a company that holds your balance. The authors have no access to your server, your payments or your wallet.
@@ -14,17 +24,6 @@ SudoPay is a program on your server, not a company that holds your balance. The 
 - **What if SudoPay shuts down?** Nothing changes for you. Your server keeps working: it has no license to check and no server of ours to call.
 - **What if my server is hacked?** The money already in your wallet is safe. At risk are the USDT not yet sent on, the gas, and new payments until you notice. [How to protect the server](#security).
 - **Why should I believe this?** You don't have to. The code is open: read it, try the demo with test coins, then pay yourself a couple of dollars and see them arrive in your wallet.
-
-![Checkout](docs/screenshots/checkout.png)
-
-![Admin](docs/screenshots/admin.png)
-
-**Try it now:**
-
-- [Checkout](https://sudopay-demo.onrender.com/demo/pay): a fresh test invoice. Pay it with testnet coins (TRON Nile, BSC testnet) and watch it reach "Paid".
-- [Admin](https://sudopay-demo.onrender.com/login): no password, a test shop with invoices in every state.
-
-It's the real SudoPay in demo mode: dangerous actions are off and the data resets daily. The free instance sleeps when idle, so the first open can take up to a minute.
 
 ## Why SudoPay
 
@@ -71,16 +70,7 @@ customer ──► one-time address on your server ──► your wallet        
 customer ──────────────────────────────────────► your wallet        BTC, LTC
 ```
 
-**USDT.** Every payment gets its own address. Right after the payment SudoPay moves the money to your wallet. The transfer costs gas, so keep a little TRX and BNB on the gas wallet (Wallet → Top up shows its address):
-
-| Network | One collection | |
-|---|---|---|
-| BNB Chain | less than $0.01 | 0.01 BNB lasts for months |
-| TRON | about 7.5 TRX, or about 3 TRX with rented energy | rental: your own CatFee or TronPool account |
-
-The first collection on TRON costs about 14 TRX: the network charges almost double when the receiving wallet holds no USDT. Keep at least 0.01 USDT in your wallet and it stays at 7.5. The admin shows how many collections the gas wallet still covers.
-
-You can make the customer pay for it: Settings → Payment rules adds the cost to the invoice as a network fee.
+**USDT.** Every payment gets its own address. Right after the payment SudoPay moves the money to your wallet. The transfer costs gas: less than $0.01 on BNB Chain, about 7.5 TRX on TRON. Keep a little BNB and TRX on the gas wallet, or let the customer pay for it. [More about gas](docs/GUIDE.md#gas).
 
 **BTC and LTC.** You give SudoPay the public key (xpub) of your wallet, such as Electrum or Sparrow. Payments land in it directly, and the server cannot spend them.
 
@@ -112,21 +102,9 @@ function verify(secret, rawBody, header) {
 
 Complete receivers: [Node](examples/webhook.mjs), [Python](examples/webhook.py), [PHP](examples/webhook.php). Everything else is in the [API reference](docs/API.md). Using an AI agent? Give it [agents.md](agents.md).
 
-## What to do if…
+## When something goes wrong
 
-| | |
-|---|---|
-| **The customer paid less** | Until the timer ends they see how much is left and can add it. After that the invoice waits for you: accept it as paid, or agree with the customer. |
-| **The customer paid late** | Transfers within 24 hours after the timer are counted as usual, marked "late". Later ones appear in the admin as "Payment without invoice": fulfil the order or refund, then press "Done with it". |
-| **The customer used another network or coin** | Such a transfer isn't seen. Each address works only for the coin and network written above it. |
-| **You need to refund** | Send the money from your wallet, then press "Record a refund" in the invoice and paste the transaction hash. |
-| **A payment is "in review"** | You turned on the AML check, and the sender's risk is above your threshold. Credit it, or refund it. The money isn't collected until you decide. |
-| **A collection is "under review"** | Press "Check again": the server finds the transfer on chain or sends it once more. The money never goes twice. |
-| **Gas ran out** | Customers can still pay, and the money waits on its addresses. Top up the gas wallet and collection goes on by itself. |
-| **You forgot the password** | `docker exec sudopay reset-password` on the server. |
-| **You need all the money out now** | "Withdraw everything to my wallet" in Settings → Backup, or `docker exec sudopay rescue` on the server. |
-| **The server died or you're moving** | Install SudoPay on the new server and pick "Restore from backup" on the first screen. |
-| **The server died and there is no backup** | Install again, finish the wizard and run `docker exec -it sudopay rescue words` with the server's recovery words. It collects the USDT left on the old addresses. |
+The customer paid less, late or to the wrong network, gas ran out, you forgot the password, the server died: [what to do in each case](docs/GUIDE.md#what-to-do-if).
 
 ## Security
 
@@ -143,6 +121,8 @@ Complete receivers: [Node](examples/webhook.mjs), [Python](examples/webhook.py),
 - **Telegram:** connect a bot in Settings → Telegram to hear about payments, decisions, low gas, silent networks, and to get a daily summary.
 
 ## What has been checked
+
+With real money: an invoice paid in each of the four coins on a live server. The BTC and LTC landed on the wallet's own addresses, the USDT was collected to it.
 
 On real test networks, not mocks: payments in full, in parts, late, twice and in two networks; collection to the merchant's wallet, a restart in the middle of it, a data source going down; permanent addresses topped up and collected repeatedly; recovery with only the recovery words. TRON Nile and BSC testnet for USDT, testnet4 for BTC. LTC has no public testnet source: it runs on the same code as BTC, checked by reading real payments from the main network. How to repeat it: [scripts/testnet](scripts/testnet/README.md).
 

@@ -33,7 +33,7 @@ const MAINNET: Record<TokenChain["network"], TokenChain> = {
     token: "0xa614f803b6fd780986a42c78ec9c7f77e6ded13c", // TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
     decimals: 6,
     endpoints: [
-      // Pacing and depths: research/LIMITS.md (measured 2026-12-11).
+      // Pacing and depths as measured on 2026-12-11.
       { name: "publicnode", url: "https://tron-rpc.publicnode.com/jsonrpc", minIntervalMs: 500, logDepthSec: 9 * 86_400 },
       { name: "trongrid", url: "https://api.trongrid.io/jsonrpc", minIntervalMs: 1_500 },
       { name: "sentio", url: "https://tron.rpc.sentio.xyz", minIntervalMs: 1_000 },

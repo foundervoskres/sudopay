@@ -29,7 +29,7 @@ const CHAINS: Record<Coin, Record<"mainnet" | "testnet", UtxoChain | null>> = {
       coin: "btc",
       testnet: false,
       sources: [
-        // Pacing: research/LIMITS.md. blockstream allows ~700 requests an hour per IP.
+        // blockstream allows ~700 requests an hour per IP.
         { name: "mempool.space", base: "https://mempool.space/api", minIntervalMs: 1_000 },
         { name: "blockstream", base: "https://blockstream.info/api", minIntervalMs: 6_000 },
         { name: "emzy", base: "https://mempool.emzy.de/api", minIntervalMs: 1_000 },
@@ -56,7 +56,7 @@ const CHAINS: Record<Coin, Record<"mainnet" | "testnet", UtxoChain | null>> = {
       ],
       explorerTx: "https://litecoinspace.org/tx/",
     },
-    testnet: null, // no public Esplora or Blockbook for Litecoin testnet (research/LIMITS.md)
+    testnet: null, // no public Esplora or Blockbook for Litecoin testnet
   },
 };
 

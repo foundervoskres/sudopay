@@ -270,7 +270,7 @@ export class TokenWatcher {
 
   // ---- storage ----------------------------------------------------------------
 
-  /** A period no source could read: shown in «Внимание» with the invoices to check by hand. */
+  /** A period no source could read: shown among the notices with the invoices to check by hand. */
   private recordGap(fromTime: number, toTime: number, now: number): void {
     const invoices = (this.db
       .prepare(

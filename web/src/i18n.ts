@@ -1,4 +1,4 @@
-// Checkout copy. Russian is the accepted text from VISUAL.md and the canvas; English mirrors it.
+// Checkout copy, Russian and English.
 
 export type Lang = "en" | "ru";
 

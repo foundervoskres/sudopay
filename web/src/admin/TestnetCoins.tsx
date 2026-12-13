@@ -5,7 +5,7 @@ import { Addr, Card, CopyButton, ExtLink, Modal, useI18n, useT } from "./ui";
 
 type Nets = Pick<Networks, "testnet" | "gas" | "tokens">;
 
-/** «Где взять тестовые монеты» in setup, shown only in testnet mode. */
+/** "Where to get test coins" in setup, shown only in testnet mode. */
 export function TestnetCoins({ nets }: { nets: Nets }) {
   const t = useT();
   if (!nets.testnet) return null;
