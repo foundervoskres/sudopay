@@ -69,11 +69,11 @@ export default function Root() {
   return <I18nContext.Provider value={i18n}>{page}</I18nContext.Provider>;
 }
 
-/** "/": the wizard on a fresh install, the admin otherwise. */
+/** "/": the wizard on a fresh install, the front page in the demo, the admin otherwise. */
 function Home() {
   useEffect(() => {
     api.setupNeeded().then(
-      (r) => navigate(r.needed ? "/setup" : "/admin", { replace: true }),
+      (r) => navigate(r.needed ? "/setup" : r.demo ? "/login" : "/admin", { replace: true }),
       () => navigate("/admin", { replace: true }),
     );
   }, []);

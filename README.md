@@ -5,15 +5,15 @@
 Self-hosted crypto payment gateway. **0% fee. No middleman. Your keys.**
 Accept USDT (TRON, BNB Chain), BTC and LTC on your own server.
 
-### Live demo: [pay an invoice](https://sudopay-demo.onrender.com/demo/pay) · [open the admin](https://sudopay-demo.onrender.com/login)
+### [Try the live demo →](https://sudopay-demo.onrender.com)
 
-No password, no sign-up, test coins only.
+Pay as the customer, look around as the owner. No password, no sign-up, test coins only.
 
 | What your customer sees | What you see |
 |---|---|
 | [![Checkout: the amount, the QR code and the address](docs/screenshots/checkout.png)](docs/screenshots/checkout.png) | [![Admin: money received and payments that need a decision](docs/screenshots/admin.png)](docs/screenshots/admin.png) |
 
-The [demo](https://sudopay-demo.onrender.com/login) is the same SudoPay you'd install, with a sample shop inside. Look around as the owner, or pay an invoice with testnet coins (TRON Nile, BSC testnet) and watch it reach "Paid".
+The [demo](https://sudopay-demo.onrender.com) is the same SudoPay you'd install, with a sample shop inside. Pay an invoice there with testnet coins (TRON Nile, BSC testnet) and watch it reach "Paid".
 
 ## WE NEVER TOUCH YOUR MONEY
 
