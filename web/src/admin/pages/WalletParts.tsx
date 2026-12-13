@@ -422,6 +422,14 @@ export function SweepJournal({ count, rules, reload }: { count: Wallet["sweeps"]
         {(rows) =>
           rows.length ? (
             <div className="a-table a-sweep-table" role="table">
+              <div className="a-tr a-th" role="row">
+                <span />
+                <span>{t.col.time}</span>
+                <span>{t.col.txOrAddress}</span>
+                <span className="r">{t.col.gas}</span>
+                <span className="r">{t.col.amount}</span>
+                <span className="r">{t.col.status}</span>
+              </div>
               {rows.map((x) => {
                 const prefix = s.networks?.explorer_tx[x.network];
                 const tx = x.transfer_tx ? txUrl(prefix, x.transfer_tx) : null;

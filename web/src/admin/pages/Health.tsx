@@ -112,6 +112,10 @@ function RatesCard({ rates }: { rates: Rate[] }) {
                   </span>
                 </summary>
                 <div className="a-kvs a-rate-list">
+                  <div className="a-kv a-th">
+                    <span>{t.col.exchange}</span>
+                    <span>{t.col.price}</span>
+                  </div>
                   {r.asked.map((name) => (
                     <div key={name} className="a-kv">
                       <span className="a-kv-k">{EXCHANGE[name] ?? name}</span>

@@ -39,7 +39,7 @@ export function ReusableInvoices() {
                     <span className="r">{t.col.amount}</span>
                     <span>{t.reusable.link}</span>
                     <span className="r">{t.reusable.paid}</span>
-                    <span />
+                    <span className="r">{t.col.on}</span>
                   </div>
                   {data.map((l) => (
                     <div key={l.id} className={`a-tr${l.active ? "" : " is-off"}`} role="row">
@@ -54,7 +54,7 @@ export function ReusableInvoices() {
                         <CopyButton text={l.url} className="a-btn xs" />
                       </span>
                       <span className="r a-num">{t.reusable.paidLine(l.paid_count, usd(l.paid_total))}</span>
-                      <span>
+                      <span className="r">
                         <Switch checked={l.active} onChange={(v) => void toggle(l, v)} label={`${t.reusable.on}: ${l.title}`} />
                       </span>
                     </div>

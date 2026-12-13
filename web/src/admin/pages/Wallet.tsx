@@ -8,6 +8,7 @@ import { useSession } from "../session";
 import { TestnetCoinsModal } from "../TestnetCoins";
 import { Async, Dot, FormError, Spinner, Switch, useAction, useLoad, useT } from "../ui";
 import { NetIcon } from "../../NetIcon";
+import { WalletGuide } from "./WalletGuide";
 import { ChangeAddressModal, CONFIRM_LEVELS, EnergyModal, gasCoin, GasModal, LevelModal, ModeModal, SweepJournal, XpubModal } from "./WalletParts";
 
 /** What each coin's card needs from the server. Balances come later: they are asked from the blockchain. */
@@ -93,6 +94,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
                 />
               ))}
             </div>
+            <WalletGuide costs={gas.data?.costs.filter((c) => c.network === "usdt_trc20") ?? []} />
             <SweepJournal count={wallet.sweeps} rules={rules.rules} reload={reload} />
 
             {opened?.what === "address" &&
@@ -184,7 +186,10 @@ function CoinCard({
     <section className={`a-card a-wcoin${main ? " is-main" : ""}${on ? "" : " is-off"}`}>
       <header className="a-wcoin-head">
         <NetIcon id={id} size={32} />
-        <CoinName id={id} />
+        <span className="a-wcoin-name">
+          <CoinName id={id} />
+          {on && <span className="a-sub">{w.inShort[id]}</span>}
+        </span>
         {busy && <Spinner />}
         <Switch label={w.accept(coinOf(id))} checked={on} disabled={disabled || !here} onChange={onSwitch} />
       </header>
@@ -195,7 +200,7 @@ function CoinCard({
           {key ? (
             <Confirmations id={id} rules={rules} onEdit={() => open({ what: "level", id })} />
           ) : (
-            <Gas gas={gas} loading={gasLoading} waiting={wallet.received.find((r) => r.network === id)?.on_way ?? null} onTopUp={() => open({ what: "gas", id })} />
+            <Gas gas={gas} margin={costs.some((c) => c.now && (c.when === "holds" || c.when === "empty"))} loading={gasLoading} waiting={wallet.received.find((r) => r.network === id)?.on_way ?? null} onTopUp={() => open({ what: "gas", id })} />
           )}
           <div className="a-wrows">
             <Row
@@ -219,6 +224,7 @@ function CoinCard({
                 </span>
               )}
             </Row>
+            {key && to && <p className="a-hint">{w.keyWhy}</p>}
             {main && <EnergyRow costs={costs} onEdit={(rent) => open({ what: "energy", rent })} />}
             {main && (
               <Row label={w.gasMonth}>
@@ -244,7 +250,7 @@ function CoinCard({
 }
 
 /** The figure of a USDT card: how many transfers the gas is enough for; amber when it is time to top up. */
-function Gas({ gas, loading, waiting, onTopUp }: { gas: GasBalance | undefined; loading: boolean; waiting: string | null; onTopUp: () => void }) {
+function Gas({ gas, margin, loading, waiting, onTopUp }: { gas: GasBalance | undefined; /** Burning TRX: the server sends 20% more than the transfer takes. */ margin: boolean; loading: boolean; waiting: string | null; onTopUp: () => void }) {
   const w = useT().wallet;
   const balance = gas?.balance ? `${gasAmount(gas.balance)} ${gas.coin}` : null;
   const empty = gas?.lasts === 0;
@@ -256,7 +262,7 @@ function Gas({ gas, loading, waiting, onTopUp }: { gas: GasBalance | undefined; 
         balance === null ? (
           !loading && <Dot tone="gray">{w.gasUnknown}</Dot>
         ) : (
-          <Dot tone={gas!.low ? "amber" : "green"}>{empty ? [w.gasNeed(`${gasAmount(gas!.first ?? gas!.per)} ${gas!.coin}`), waiting && w.gasWaiting(`${coin(waiting)} USDT`)].filter(Boolean).join(" ") : w.gasHas(balance)}</Dot>
+          <Dot tone={gas!.low ? "amber" : "green"}>{empty ? [w.gasNeed(`${gasAmount(gas!.first ?? gas!.per)} ${gas!.coin}`, margin), waiting && w.gasWaiting(`${coin(waiting)} USDT`)].filter(Boolean).join(" ") : w.gasHas(balance)}</Dot>
         )
       }
       warn={!!gas?.low}

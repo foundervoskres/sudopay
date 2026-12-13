@@ -713,7 +713,7 @@
 }
 .a-src {
   display: grid;
-  grid-template-columns: 60px minmax(0, 1.7fr) minmax(0, 0.9fr) minmax(0, 1.2fr) 116px;
+  grid-template-columns: 60px minmax(0, 1.7fr) minmax(116px, 0.9fr) minmax(0, 1.2fr) 116px;
   gap: 16px;
   align-items: center;
   padding: 11px 0;
@@ -1953,6 +1953,16 @@
   color: var(--mute);
   font-weight: 500;
 }
+/* the same headings for the sources and the exchange prices: they open under a row, so the line stays */
+.a-src.a-th,
+.a-rate-list > .a-kv.a-th {
+  min-height: 40px;
+  padding: 0;
+  align-items: center;
+  font-size: 12px;
+  color: var(--mute);
+  font-weight: 500;
+}
 .a-tr > span {
   min-width: 0;
   white-space: nowrap;
@@ -1979,7 +1989,7 @@
   grid-template-columns: 100px 96px minmax(120px, 1fr) 160px 200px 90px;
 }
 .a-link-table .a-tr {
-  grid-template-columns: minmax(140px, 1.3fr) 110px minmax(150px, 1.2fr) 130px 52px;
+  grid-template-columns: minmax(120px, 1.3fr) 110px minmax(150px, 1.2fr) 130px 60px;
 }
 .a-link-table .a-tr.is-off > :not(:last-child) {
   opacity: 0.55;
@@ -2491,6 +2501,10 @@
 .is-main .a-wfig {
   padding: 26px 0;
 }
+/* a long note wraps, the button stays on the right */
+.is-main .a-wfig > div {
+  flex: 1 1 260px;
+}
 .is-main .a-wfig-n {
   font-size: 34px;
   letter-spacing: -0.02em;
@@ -2582,6 +2596,126 @@
   color: var(--ink);
 }
 /* the transfers under the cards, on lines like every table */
+/* how each network works: three short stories side by side, one under another when narrow */
+.a-wguide {
+  gap: 0;
+  padding: 0 26px;
+}
+.a-wguide > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 0;
+  list-style: none;
+  cursor: pointer;
+}
+.a-wguide > summary::-webkit-details-marker {
+  display: none;
+}
+.a-wguide > summary > svg {
+  color: var(--sec);
+  transform: rotate(90deg);
+}
+.a-wguide[open] > summary > svg {
+  transform: rotate(-90deg);
+}
+.a-wguide-nets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 6px 0 26px;
+}
+.a-wguide-net {
+  padding: 0 24px;
+  border-left: 1px solid var(--line);
+}
+.a-wguide-net:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.a-wguide-net:last-child {
+  padding-right: 0;
+}
+.a-wguide-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--sec);
+}
+.a-wguide-net > h3 {
+  margin: 12px 0 14px;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.a-wguide-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.a-wguide-path li {
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: var(--inset);
+}
+.a-wguide-path li:last-child {
+  color: var(--grn);
+}
+.a-wguide-path li + li {
+  position: relative;
+  margin-left: 18px;
+}
+.a-wguide-path li + li::before {
+  content: "→";
+  position: absolute;
+  left: -15px;
+  color: var(--sec);
+}
+.a-wguide-point {
+  margin-top: 20px;
+}
+.a-wguide-point h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.a-wguide-point p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--sec);
+}
+@media (max-width: 1100px) {
+  .a-wcoins {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .a-wcoin.is-main {
+    grid-row: auto;
+  }
+}
+@media (max-width: 1240px) {
+  .a-wguide-nets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .a-wguide-net {
+    padding: 22px 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .a-wguide-net:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .a-wguide-net:last-child {
+    padding-bottom: 0;
+  }
+}
 .a-wlog {
   margin-top: 16px;
   scroll-margin-top: 20px;
@@ -2943,16 +3077,15 @@
   .a-addr-table .a-tr {
     grid-template-columns: minmax(80px, 1fr) 110px 200px 240px;
   }
+  .a-topup-table .a-tr {
+    grid-template-columns: 88px minmax(72px, 1fr) 164px 72px 126px 112px;
+  }
 }
 
 @media (max-width: 980px) {
   .a-money-cards,
-  .a-grid-invoice,
-  .a-wcoins {
+  .a-grid-invoice {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .a-wcoin.is-main {
-    grid-row: auto;
   }
 }
 @media (min-width: 861px) and (max-width: 980px) {
@@ -2966,10 +3099,22 @@
     display: none;
   }
   .a-sweep-table .a-tr {
-    grid-template-columns: 20px 90px minmax(110px, 1fr) 80px 110px 130px;
+    grid-template-columns: 20px 90px minmax(110px, 1fr) 110px 130px;
+  }
+  .a-sweep-table .a-tr > :nth-child(4) {
+    display: none;
   }
   .a-addr-table .a-tr {
     grid-template-columns: minmax(64px, 1fr) 112px minmax(130px, 200px) 240px;
+  }
+  .a-link-table .a-tr {
+    grid-template-columns: minmax(100px, 1fr) 98px 150px 120px 60px;
+  }
+  .a-topup-table .a-tr {
+    grid-template-columns: 88px minmax(72px, 1fr) 164px 72px 112px;
+  }
+  .a-topup-table .a-tr > :nth-child(5) {
+    display: none;
   }
   .a-inv-table .c-desc {
     display: none;
@@ -3077,9 +3222,15 @@
   .a-wcoin.is-main {
     padding: 18px;
   }
+  .a-wguide {
+    padding: 0 18px;
+  }
   .a-wfig,
   .is-main .a-wfig {
     padding: 16px 0;
+  }
+  .is-main .a-wfig > div {
+    flex: 0 1 auto;
   }
   .is-main .a-wfig-n {
     font-size: 26px;
@@ -3093,7 +3244,9 @@
   }
 
   /* tables become stacked rows */
-  .a-tr.a-th {
+  .a-tr.a-th,
+  .a-src.a-th,
+  .a-rate-list > .a-kv.a-th {
     display: none;
   }
   .a-tr {

@@ -88,6 +88,13 @@ function NetworkSources({ of, nets, pings, since, onChanged }: { of: SourcesOf; 
         </span>
       </summary>
       <div className="a-src-list">
+        <div className="a-src a-th">
+          <span>{t.col.place}</span>
+          <span>{t.col.source}</span>
+          <span>{t.col.status}</span>
+          <span>{t.col.requests(Math.min(24 * 60, Math.max(1, Math.floor((Date.now() - since) / 60_000))))}</span>
+          <span className="a-src-act">{t.col.on}</span>
+        </div>
         {draft.map((x, i) => (
           <div key={x.name} className={`a-src${x.on ? "" : " is-off"}`}>
             <span className="a-src-move">
