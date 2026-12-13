@@ -107,6 +107,14 @@ export function updateSweep(db: DB, id: string, patch: Partial<SweepRow>, now = 
   });
 }
 
+/**
+ * What went wrong in this attempt. The row's time stays: the wait for review counts from the first
+ * send, and retries must not restart it.
+ */
+export function noteSweepError(db: DB, id: string, error: string): void {
+  db.prepare("UPDATE sweeps SET error = ? WHERE id = ?").run(error, id);
+}
+
 /** Reasons that mean the transaction is in a final block and failed: nothing moved, a new one is safe. */
 const FAILED_ON_CHAIN = /failed|reverted/;
 

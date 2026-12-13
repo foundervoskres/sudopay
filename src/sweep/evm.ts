@@ -12,6 +12,7 @@ import {
   createSweep,
   getCollectAddress,
   noteBelowThreshold,
+  noteSweepError,
   openSweeps,
   sweepCandidates,
   updateSweep,
@@ -75,7 +76,7 @@ export class EvmSweeper {
       try {
         await this.advance(s, Date.now());
       } catch (err) {
-        updateSweep(this.db, s.id, { error: (err as Error).message });
+        noteSweepError(this.db, s.id, (err as Error).message);
         this.log(`usdt_bep20 sweep ${s.id}: ${(err as Error).message}`);
       }
     }
@@ -114,7 +115,7 @@ export class EvmSweeper {
       try {
         await this.advance(s, Date.now());
       } catch (err) {
-        updateSweep(this.db, s.id, { error: (err as Error).message });
+        noteSweepError(this.db, s.id, (err as Error).message);
         this.log(`usdt_bep20 sweep ${s.id}: ${(err as Error).message}`);
       }
     }
