@@ -13,7 +13,7 @@ No password, no sign-up, test coins only.
 |---|---|
 | [![Checkout: the amount, the QR code and the address](docs/screenshots/checkout.png)](docs/screenshots/checkout.png) | [![Admin: money received and payments that need a decision](docs/screenshots/admin.png)](docs/screenshots/admin.png) |
 
-The [demo](https://sudopay-demo.onrender.com/login) is the real SudoPay with a test shop: invoices in every state, dangerous actions off, data reset daily. Pay an invoice there with testnet coins (TRON Nile, BSC testnet) and watch it reach "Paid".
+The [demo](https://sudopay-demo.onrender.com/login) is the same SudoPay you'd install, with a sample shop inside. Look around as the owner, or pay an invoice with testnet coins (TRON Nile, BSC testnet) and watch it reach "Paid".
 
 ## WE NEVER TOUCH YOUR MONEY
 

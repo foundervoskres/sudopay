@@ -134,6 +134,8 @@ const ru = {
 
   support: (order: string) => `Поддержка магазина · заказ #${order}`,
   supportShort: "Поддержка магазина",
+  testnet: "Тестовый режим.",
+  testnetText: "Платите только тестовыми монетами: настоящие деньги здесь пропадут.",
   footer: "комиссия 0% · открытый код",
 
   linkPay: "Оплатить",
@@ -295,6 +297,8 @@ const en: Dict = {
 
   support: (order) => `Shop support · order #${order}`,
   supportShort: "Shop support",
+  testnet: "Test mode.",
+  testnetText: "Pay with testnet coins only: real money sent here will be lost.",
   footer: "0% fee · open source",
 
   linkPay: "Pay",

@@ -18,6 +18,8 @@ export interface Shop {
   /** null: by the customer's browser. */
   language: "en" | "ru" | null;
   support: string | null;
+  /** Test mode: only testnet coins count. */
+  testnet?: boolean;
 }
 
 export interface NetworkOffer {

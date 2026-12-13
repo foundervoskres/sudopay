@@ -3,7 +3,7 @@ import { getTheme, setTheme, type Theme } from "../theme";
 import { Segmented, useI18n } from "../ui";
 
 /** Login and setup: a centered column with language and theme in the corner. */
-export function AuthFrame({ children, top, wide }: { children: ReactNode; top?: ReactNode; wide?: boolean }) {
+export function AuthFrame({ children, top, size }: { children: ReactNode; top?: ReactNode; size?: "wide" | "demo" }) {
   const { t, lang, setLang } = useI18n();
   const [theme, setThemeState] = useState<Theme>(getTheme);
   return (
@@ -38,7 +38,7 @@ export function AuthFrame({ children, top, wide }: { children: ReactNode; top?: 
           />
         </div>
       </header>
-      <main className={`a-auth-main${wide ? " is-wide" : ""}`}>{children}</main>
+      <main className={`a-auth-main${size ? ` is-${size}` : ""}`}>{children}</main>
     </div>
   );
 }

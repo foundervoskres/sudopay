@@ -212,6 +212,17 @@ button {
   flex-direction: column;
 }
 
+.testnet-note {
+  padding: 10px 16px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--ambT);
+  background: color-mix(in srgb, var(--amb) 12%, var(--surf));
+}
+.testnet-note b {
+  font-weight: 600;
+}
+
 .head {
   flex: none;
   background: var(--surf);

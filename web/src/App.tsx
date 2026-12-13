@@ -16,7 +16,7 @@ import {
   usd,
   when,
 } from "./format";
-import { Foot, ShopLogo } from "./Frame";
+import { Foot, ShopLogo, TestnetNote } from "./Frame";
 import { writeClipboard } from "./clipboard";
 import { NetIcon } from "./NetIcon";
 import { netMeta, type NetMeta } from "./networks";
@@ -568,6 +568,7 @@ export function App({ sample }: { sample?: Invoice }) {
   return (
     <div className={`page mode-${m.mode}${dock ? " has-dock" : ""}`}>
       <div className="sheet">
+        <TestnetNote shop={inv.shop} t={t} />
         {header}
         <main className="body">
           {failures >= 2 && <p className="offline">{t.offline}</p>}

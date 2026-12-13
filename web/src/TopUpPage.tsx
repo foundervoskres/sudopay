@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, getDeposit, type DepositPage } from "./api";
 import { writeClipboard } from "./clipboard";
 import { addressChunks, dec, safeUrl, shortAddress, supportHref, usd, when } from "./format";
-import { Foot, ShopLogo } from "./Frame";
+import { Foot, ShopLogo, TestnetNote } from "./Frame";
 import { browserLang, dicts, type Lang } from "./i18n";
 import { CheckIcon, CopyIcon, WarnIcon } from "./icons";
 import { NetIcon } from "./NetIcon";
@@ -79,6 +79,7 @@ export function TopUpPage() {
   return (
     <div className="page">
       <div className="sheet">
+        <TestnetNote shop={d.shop} t={t} />
         <header className="head">
           <div className="head-top">
             <div className="shop">

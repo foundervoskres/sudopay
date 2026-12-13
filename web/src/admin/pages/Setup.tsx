@@ -85,7 +85,7 @@ export function Setup() {
 
   const idx = STEPS.indexOf(state.step);
   return (
-    <AuthFrame wide top={<span className="a-sec">· {t.setup.title}</span>}>
+    <AuthFrame size="wide" top={<span className="a-sec">· {t.setup.title}</span>}>
       {isHttp() && (
         <div className="a-banner a-banner-full">
           <p className="a-banner-text">

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, getLink, payLink, type PayLink } from "./api";
 import { dec, supportHref, usd } from "./format";
-import { Foot, ShopLogo } from "./Frame";
+import { Foot, ShopLogo, TestnetNote } from "./Frame";
 import { browserLang, dicts, type Lang } from "./i18n";
 
 const slugOf = () => decodeURIComponent(window.location.pathname.match(/\/l\/([^/?#]+)/)?.[1] ?? "");
@@ -91,6 +91,7 @@ export function LinkPage() {
   return (
     <div className="page">
       <div className="sheet">
+        <TestnetNote shop={link.shop} t={t} />
         <header className="head">
           <div className="head-top">
             <div className="shop">

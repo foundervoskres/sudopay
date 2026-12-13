@@ -13,6 +13,16 @@ export function ShopLogo({ shop }: { shop: Shop }) {
   );
 }
 
+/** Test mode: addresses look the same as real ones, so every page that shows one says it. */
+export function TestnetNote({ shop, t }: { shop: Shop; t: Dict }) {
+  if (!shop.testnet) return null;
+  return (
+    <p className="testnet-note">
+      <b>{t.testnet}</b> {t.testnetText}
+    </p>
+  );
+}
+
 export function Foot({ cls, t, l, setLang, support }: { cls: string; t: Dict; l: Lang; setLang: (l: Lang) => void; support: string | null }) {
   return (
     <footer className={`foot ${cls}`}>

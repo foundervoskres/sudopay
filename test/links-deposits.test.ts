@@ -57,6 +57,17 @@ const events = () =>
     data: JSON.parse(e.payload).data,
   }));
 
+it("tells the customer on every page that a shop in test mode takes testnet coins only", async () => {
+  const inv = (await v1("POST", "/invoices", { amount: "10.00" })).json();
+  await v1("POST", "/links", { title: "Tips", slug: "tips" });
+  const deposit = (await v1("POST", "/deposits", { customer_id: "7", network: "usdt_trc20" })).json();
+  const pages = [`/api/pay/${inv.id}`, "/api/link/tips", `/api/deposit/${deposit.id}`];
+  const flags = async () => Promise.all(pages.map(async (url) => (await app.inject({ url })).json().shop.testnet));
+  expect(await flags()).toEqual([false, false, false]);
+  setSetting(db, "testnet", true);
+  expect(await flags()).toEqual([true, true, true]);
+});
+
 describe("payment links", () => {
   it("makes a fresh invoice for each customer and counts what was paid", async () => {
     const link = (await v1("POST", "/links", { title: "Logo design", amount: "120.00", slug: "logo" })).json();

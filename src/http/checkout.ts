@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Keyring } from "../chain/keys.js";
+import { isTestnet } from "../chain/chains.js";
 import { explorerUrl } from "../chain/explorer.js";
 import type { DB } from "../db/index.js";
 import { formatCents } from "../money/decimal.js";
@@ -109,7 +110,7 @@ class RateLimit {
 function shopView(db: DB) {
   const shop = getSetting<ShopSettings>(db, "shop") ?? {};
   const language = shop.language === "en" || shop.language === "ru" ? shop.language : null; // null: by the browser
-  return { name: shop.name ?? "", color: shop.color ?? null, logo: shop.logo ?? null, language, support: shop.support ?? null };
+  return { name: shop.name ?? "", color: shop.color ?? null, logo: shop.logo ?? null, language, support: shop.support ?? null, testnet: isTestnet(db) };
 }
 
 function publicView(db: DB, id: string) {

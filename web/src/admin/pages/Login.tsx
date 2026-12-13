@@ -3,6 +3,7 @@ import { api, ApiError } from "../api";
 import { navigate, useLocation } from "../router";
 import { Cmd, Field, FormError, Spinner, useAction, useI18n } from "../ui";
 import { AuthFrame } from "./AuthFrame";
+import { Demo } from "./Demo";
 
 export function Login() {
   const { t } = useI18n();
@@ -17,7 +18,10 @@ export function Login() {
   const act = useAction();
 
   useEffect(() => {
-    document.title = `${t.login.title} — SudoPay`;
+    document.title = demo ? t.demo.tab : `${t.login.title} — SudoPay`;
+  }, [t, demo]);
+
+  useEffect(() => {
     api.setupNeeded().then(
       (r) => {
         if (r.needed) navigate("/setup", { replace: true });
@@ -25,47 +29,14 @@ export function Login() {
       },
       () => setDemo(false),
     );
-  }, [t]);
+  }, []);
 
   const next = loc.query.get("next");
   const target = next && next.startsWith("/admin") ? next : "/admin";
 
   if (demo === null) return <AuthFrame>{null}</AuthFrame>;
 
-  if (demo)
-    return (
-      <AuthFrame>
-        <div className="a-auth-card">
-          <div className="a-auth-head">
-            <span className="a-brand-logo" aria-hidden="true">
-              S
-            </span>
-            <div>
-              <h1 className="a-h1 a-h1-sm">{t.login.demoTitle}</h1>
-              <p className="a-sec">{t.login.demoSub}</p>
-            </div>
-          </div>
-          <div className="a-stack">
-            <FormError error={act.error} />
-            <button
-              type="button"
-              className="a-btn primary a-full"
-              disabled={act.busy}
-              autoFocus
-              onClick={async () => {
-                if (await act.run(() => api.demoLogin())) navigate(target, { replace: true });
-              }}
-            >
-              {act.busy && <Spinner />}
-              {t.login.demoEnter}
-            </button>
-            <a className="a-btn a-full" href="/demo/pay">
-              {t.login.demoPay}
-            </a>
-          </div>
-        </div>
-      </AuthFrame>
-    );
+  if (demo) return <Demo target={target} />;
 
   return (
     <AuthFrame>

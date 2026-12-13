@@ -40,6 +40,13 @@ export const IcCode = () => (
     <path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5" />
   </svg>
 );
+export const IcServer = () => (
+  <svg {...p}>
+    <rect x="3.5" y="4" width="17" height="7" rx="2" />
+    <rect x="3.5" y="13" width="17" height="7" rx="2" />
+    <path d="M7.5 7.5h.01M7.5 16.5h.01" />
+  </svg>
+);
 export const IcHealth = () => (
   <svg {...p}>
     <path d="M3 12h4l2.5-6 5 12 2.5-6h4" />
