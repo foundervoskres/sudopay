@@ -3,7 +3,17 @@
 > Root access to your own money.
 
 Self-hosted crypto payment gateway. **0% fee. No middleman. Your keys.**
-Accept USDT (TRON, BNB Chain), BTC and LTC on your own server. The keys to your wallet never touch it.
+Accept USDT (TRON, BNB Chain), BTC and LTC on your own server.
+
+## WE NEVER TOUCH YOUR MONEY
+
+SudoPay is a program on your server, not a company that holds your balance. The authors have no access to your server, your payments or your wallet.
+
+- **Where does the money go?** To your own wallet. BTC and LTC go there straight from the customer. USDT lands on a one-time address on your server, and the server sends it on to your wallet right after the payment.
+- **Will it ask for my seed phrase?** No, never. You paste your wallet's addresses, and for BTC and LTC a public key: it can receive money but can't spend it. If the setup wizard makes a new wallet for you, its phrase is made in your browser and is never sent to the server.
+- **What if SudoPay shuts down?** Nothing changes for you. Your server keeps working: it has no license to check and no server of ours to call.
+- **What if my server is hacked?** The money already in your wallet is safe. At risk are the USDT not yet sent on, the gas, and new payments until you notice. [How to protect the server](#security).
+- **Why should I believe this?** You don't have to. The code is open: read it, try the demo with test coins, then pay yourself a couple of dollars and see them arrive in your wallet.
 
 ![Checkout](docs/screenshots/checkout.png)
 
@@ -19,7 +29,6 @@ It's the real SudoPay in demo mode: dangerous actions are off and the data reset
 ## Why SudoPay
 
 - **0% fee.** You pay only the network's gas. There is no SudoPay account and no one in between.
-- **Your keys.** Money goes to your own wallet. You paste its addresses; its seed phrase is never asked for.
 - **One server, one command.** A single process and a single database file. No node to sync, no paid services needed.
 
 Four ways to get paid: an invoice over the API, an invoice made by hand in the admin, a reusable invoice anyone can pay, and a permanent address for each customer to top up a balance.
