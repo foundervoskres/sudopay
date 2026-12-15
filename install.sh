@@ -79,6 +79,8 @@ until docker exec sudopay node -e "fetch('http://127.0.0.1:8080/healthz').then(r
 done
 
 say "SudoPay is running: $URL"
-# The code is printed only until the owner is created.
-CODE=$(docker logs sudopay 2>&1 | grep -A1 'enter this install code' | tail -n 1 | awk '{print $NF}')
-[ -z "$CODE" ] || printf 'Open it and enter the install code: \033[1m%s\033[0m\n' "$CODE"
+# The code is needed only until the owner is created; the log may still hold a used one.
+if docker exec sudopay node -e "fetch('http://127.0.0.1:8080/api/setup').then(r=>r.json()).then(s=>process.exit(s.needed?0:1),()=>process.exit(1))"; then
+  CODE=$(docker logs sudopay 2>&1 | grep -A1 'enter this install code' | tail -n 1 | awk '{print $NF}')
+  [ -z "$CODE" ] || printf 'Open it and enter the install code: \033[1m%s\033[0m\n' "$CODE"
+fi
