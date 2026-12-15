@@ -2,23 +2,17 @@
    "owner" is set by public/boot.js before the first paint. */
 :root.owner {
   --sp-bg: #ffffff;
-  --sp-ink: #1b1d29;
-  --sp-track: #eaecf1;
-  --sp-acc: #3555e8;
+  --sp-ink: #12272b;
 }
 @media (prefers-color-scheme: dark) {
   :root.owner:not([data-theme="light"]) {
-    --sp-bg: #14151b;
-    --sp-ink: #eceef5;
-    --sp-track: #262832;
-    --sp-acc: #8ea2ff;
+    --sp-bg: #0f1b1e;
+    --sp-ink: #e9f2f1;
   }
 }
 :root.owner[data-theme="dark"] {
-  --sp-bg: #14151b;
-  --sp-ink: #eceef5;
-  --sp-track: #262832;
-  --sp-acc: #8ea2ff;
+  --sp-bg: #0f1b1e;
+  --sp-ink: #e9f2f1;
 }
 :root.owner,
 .owner body {
@@ -39,37 +33,82 @@
   align-items: center;
   animation: splash-in 0.3s 0.2s ease-out both;
 }
-.splash-logo {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  display: grid;
-  place-items: center;
-  background: var(--sp-ink);
-  color: var(--sp-bg);
-  font-size: 28px;
-  font-weight: 600;
+/* The four strokes of the mark are drawn one after another, the cell lights up, and it starts over. */
+.splash .mark-run {
+  animation: mark-run 2.4s linear infinite;
 }
-.splash-name {
-  margin: 14px 0 22px;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+.splash .mark-run path {
+  animation: mark-s0 2.4s ease-out infinite;
 }
-.splash-bar {
-  width: 120px;
-  height: 3px;
-  border-radius: 3px;
-  overflow: hidden;
-  background: var(--sp-track);
+.splash .mark-run .s1 {
+  animation-name: mark-s1;
 }
-.splash-bar > span {
-  display: block;
-  width: 40%;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--sp-acc);
-  animation: splash-run 1.3s ease-in-out infinite;
+.splash .mark-run .s2 {
+  animation-name: mark-s2;
+}
+.splash .mark-run .s3 {
+  animation-name: mark-s3;
+}
+.splash .mark-run .mark-cell {
+  animation-name: mark-c;
+}
+@keyframes mark-run {
+  0%,
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes mark-s0 {
+  0% {
+    clip-path: inset(0 0 100% 0);
+  }
+  14%,
+  100% {
+    clip-path: inset(0);
+  }
+}
+@keyframes mark-s1 {
+  0%,
+  12% {
+    clip-path: inset(0 100% 0 0);
+  }
+  26%,
+  100% {
+    clip-path: inset(0);
+  }
+}
+@keyframes mark-s2 {
+  0%,
+  24% {
+    clip-path: inset(0 0 100% 0);
+  }
+  38%,
+  100% {
+    clip-path: inset(0);
+  }
+}
+@keyframes mark-s3 {
+  0%,
+  36% {
+    clip-path: inset(0 100% 0 0);
+  }
+  50%,
+  100% {
+    clip-path: inset(0);
+  }
+}
+@keyframes mark-c {
+  0%,
+  50% {
+    opacity: 0;
+  }
+  58%,
+  100% {
+    opacity: 1;
+  }
 }
 @keyframes splash-in {
   from {
@@ -77,19 +116,10 @@
     transform: translateY(6px);
   }
 }
-@keyframes splash-run {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(250%);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .splash-in {
+  .splash-in,
+  .splash .mark-run,
+  .splash .mark-run path {
     animation: none;
-  }
-  .splash-bar > span {
-    animation-duration: 4s;
   }
 }

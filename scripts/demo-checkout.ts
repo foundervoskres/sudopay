@@ -59,7 +59,7 @@ function invoice(opts: { at?: number; ttlMin?: number; description?: string; url
     {
       amountCents: 14900,
       orderId: String(++orderNo),
-      description: opts.description ?? "Pro-тариф, 1 год",
+      description: opts.description ?? (args.lang === "en" ? "Pro plan, 1 year" : "Pro-тариф, 1 год"),
       expiresInSec: (opts.ttlMin ?? 30) * 60,
       ...(opts.urls === false ? {} : back),
     },

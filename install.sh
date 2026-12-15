@@ -11,7 +11,7 @@ DIR=/opt/sudopay
 REPO=https://github.com/foundervoskres/sudopay
 DOMAIN=
 
-say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
+say() { printf '\n\033[1m# %s\033[0m\n' "$1"; }
 die() { printf '\n%s\n' "$1" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do

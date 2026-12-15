@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { getTheme, setTheme, type Theme } from "../theme";
+import { Logo } from "../../Logo";
 import { Segmented, useI18n } from "../ui";
 
 /** Login and setup: a centered column with language and theme in the corner. */
@@ -10,7 +11,7 @@ export function AuthFrame({ children, top, size }: { children: ReactNode; top?: 
     <div className="a-auth">
       <header className="a-auth-top">
         <div className="a-auth-brand">
-          <span className="a-mono a-strong">sudopay</span>
+          <Logo size={18} />
           {top}
         </div>
         <div className="a-row a-gap-sm">

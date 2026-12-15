@@ -16,7 +16,8 @@ import {
   usd,
   when,
 } from "./format";
-import { Foot, ShopLogo, TestnetNote } from "./Frame";
+import { Foot, Loading, ShopLogo, TestnetNote } from "./Frame";
+import { setTabIcon } from "./mark";
 import { writeClipboard } from "./clipboard";
 import { NetIcon } from "./NetIcon";
 import { netMeta, type NetMeta } from "./networks";
@@ -27,6 +28,8 @@ type Mode = "net" | "pay" | "under" | "confirm" | "paid" | "expired" | "underFin
 type Tone = "ink" | "blue" | "amber" | "green" | "gray";
 
 const POLL_MS = 3000;
+/** The browser tab: how many strokes of the mark are drawn, so a customer who went to the wallet sees where the payment is. */
+const TAB_STROKES: Record<Mode, number> = { net: 1, pay: 2, under: 2, confirm: 3, review: 3, paid: 4, expired: 0, underFinal: 0, cancelled: 0, refunded: 0 };
 /** Used to draw the timer segment when the page can't know the invoice's full timer length. */
 const DEFAULT_TIMER_MS = 30 * 60_000;
 const RETURN_AFTER_S = 5;
@@ -75,6 +78,7 @@ export function App({ sample }: { sample?: Invoice }) {
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
+      timer = undefined;
       try {
         const next = await getInvoice(id);
         if (stop) return;
@@ -91,10 +95,20 @@ export function App({ sample }: { sample?: Invoice }) {
       }
       timer = setTimeout(tick, POLL_MS);
     };
+    // Browsers slow down timers of hidden tabs: ask at once when the customer comes back from the wallet.
+    const onVisible = () => {
+      if (document.hidden) return;
+      setNow(Date.now());
+      if (timer === undefined) return;
+      clearTimeout(timer);
+      void tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     void tick();
     return () => {
       stop = true;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [id, isSample]);
 
@@ -141,18 +155,20 @@ export function App({ sample }: { sample?: Invoice }) {
   const l: Lang = lang ?? inv?.shop.language ?? browserLang();
   const t = dicts[l];
 
-  useEffect(() => {
-    document.documentElement.lang = l;
-    const name = inv?.shop.name;
-    document.title = name ? `${name} — ${l === "ru" ? "оплата" : "payment"}` : l === "ru" ? "Оплата" : "Payment";
-  }, [l, inv?.shop.name]);
-
   // ---- derive the view ------------------------------------------------------
   const m = inv ? derive(inv, { now, chosen, picking, t, l }) : null;
 
-  // Paid: back to the shop after 5 s unless the customer chose to stay.
+  const tabTitle = notFound ? t.notFoundTitle : inv && m ? `${m.mode === "paid" && inv.late ? t.tab.paidLate : t.tab[m.mode]} — ${inv.shop.name}` : t.tab.loading;
+  const tabStrokes = m ? TAB_STROKES[m.mode] : 0;
+  useEffect(() => {
+    document.documentElement.lang = l;
+    document.title = tabTitle;
+  }, [l, tabTitle]);
+  useEffect(() => setTabIcon(tabStrokes), [tabStrokes]);
+
+  // Paid: back to the shop after 5 s of looking at the page, unless the customer chose to stay.
   const successUrl = safeUrl(inv?.success_url);
-  if (m?.mode === "paid" && paidSince.current === null) paidSince.current = now;
+  if (m?.mode === "paid" && paidSince.current === null && !document.hidden) paidSince.current = now;
   const returnIn = paidSince.current === null ? RETURN_AFTER_S : Math.max(0, RETURN_AFTER_S - Math.floor((now - paidSince.current) / 1000));
   const autoReturn = m?.mode === "paid" && !!successUrl && !stay;
   useEffect(() => {
@@ -180,7 +196,7 @@ export function App({ sample }: { sample?: Invoice }) {
       </div>
     );
   }
-  if (!inv || !m) return <div className="page" aria-busy="true" />;
+  if (!inv || !m) return <Loading offline={failures >= 2} t={t} />;
 
   const order = inv.order_id ?? inv.id;
   const support = supportHref(inv.shop.support, order);

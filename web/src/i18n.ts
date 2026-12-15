@@ -30,6 +30,22 @@ const ru = {
   subCancelled: "Счёт отменён",
   subRefunded: "Платёж возвращён",
 
+  /** Starts the title of the browser tab: short, the status first. */
+  tab: {
+    loading: "Оплата",
+    net: "Выберите сеть",
+    pay: "Ждём перевод",
+    under: "Ждём доплату",
+    confirm: "Ждём подтверждения",
+    review: "Платёж проверяется",
+    paid: "Оплачено",
+    paidLate: "Оплачено с опозданием",
+    expired: "Счёт истёк",
+    underFinal: "Пришло не всё",
+    cancelled: "Счёт отменён",
+    refunded: "Платёж возвращён",
+  },
+
   stepPick: "Выберите сеть",
   stepNet: "Сеть",
   stepTransfer: "Перевод",
@@ -50,7 +66,7 @@ const ru = {
   walletFee: "Кошелёк или биржа возьмёт свою комиссию",
   pickNet: (name: string) => `сеть ${name}`,
   rateLocked: "Курс BTC и LTC зафиксирован до конца таймера.",
-  direct: "Перевод идёт напрямую магазину — sudopay не хранит деньги.",
+  direct: "Перевод идёт напрямую магазину — SudoPay не хранит деньги.",
   pickFailed: "Не удалось выбрать сеть. Попробуйте ещё раз или выберите другую.",
   rateUnavailable: "Курс сейчас недоступен. Попробуйте через минуту или выберите другую сеть.",
 
@@ -136,7 +152,7 @@ const ru = {
   supportShort: "Поддержка магазина",
   testnet: "Тестовый режим.",
   testnetText: "Платите только тестовыми монетами: настоящие деньги здесь пропадут.",
-  footer: "комиссия 0% · открытый код",
+  poweredBy: "Работает на",
 
   linkPay: "Оплатить",
   linkAmount: "Сумма, $",
@@ -193,6 +209,21 @@ const en: Dict = {
   subCancelled: "Invoice cancelled",
   subRefunded: "Payment refunded",
 
+  tab: {
+    loading: "Payment",
+    net: "Choose a network",
+    pay: "Waiting for transfer",
+    under: "Waiting for the rest",
+    confirm: "Confirming",
+    review: "Payment being checked",
+    paid: "Paid",
+    paidLate: "Paid late",
+    expired: "Invoice expired",
+    underFinal: "Not paid in full",
+    cancelled: "Invoice cancelled",
+    refunded: "Payment refunded",
+  },
+
   stepPick: "Choose a network",
   stepNet: "Network",
   stepTransfer: "Transfer",
@@ -213,7 +244,7 @@ const en: Dict = {
   walletFee: "Your wallet or exchange charges its own fee",
   pickNet: (name) => `${name} network`,
   rateLocked: "The BTC and LTC rate is locked until the timer ends.",
-  direct: "The transfer goes straight to the shop — sudopay never holds the money.",
+  direct: "The transfer goes straight to the shop — SudoPay never holds the money.",
   pickFailed: "Couldn't choose this network. Try again or pick another one.",
   rateUnavailable: "The exchange rate is unavailable right now. Try in a minute or pick another network.",
 
@@ -299,7 +330,7 @@ const en: Dict = {
   supportShort: "Shop support",
   testnet: "Test mode.",
   testnetText: "Pay with testnet coins only: real money sent here will be lost.",
-  footer: "0% fee · open source",
+  poweredBy: "Powered by",
 
   linkPay: "Pay",
   linkAmount: "Amount, $",

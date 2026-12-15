@@ -2,6 +2,7 @@
 // The checkout (/pay, /l, /d) keeps its own look. The server's CSP allows no inline scripts, hence a file.
 if (!/^\/(pay|l|d)\//.test(location.pathname)) {
   document.documentElement.classList.add("owner");
+  document.title = "SudoPay";
   try {
     const theme = localStorage.getItem("sudopay:theme");
     if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, getDeposit, type DepositPage } from "./api";
 import { writeClipboard } from "./clipboard";
 import { addressChunks, dec, safeUrl, shortAddress, supportHref, usd, when } from "./format";
-import { Foot, ShopLogo, TestnetNote } from "./Frame";
+import { Foot, Loading, ShopLogo, TestnetNote } from "./Frame";
 import { browserLang, dicts, type Lang } from "./i18n";
 import { CheckIcon, CopyIcon, WarnIcon } from "./icons";
 import { NetIcon } from "./NetIcon";
@@ -54,8 +54,9 @@ export function TopUpPage() {
   const t = dicts[l];
   useEffect(() => {
     document.documentElement.lang = l;
-    if (d) document.title = `${t.topUpTitle} — ${d.shop.name}`;
-  }, [l, d, t]);
+    if (gone) document.title = t.topUpGoneTitle;
+    else if (d) document.title = `${t.topUpTitle} — ${d.shop.name}`;
+  }, [l, d, gone, t]);
 
   if (gone) {
     return (
@@ -71,7 +72,7 @@ export function TopUpPage() {
       </div>
     );
   }
-  if (!d) return <div className="page" aria-busy="true" />;
+  if (!d) return <Loading offline={failures >= 2} t={t} />;
 
   const meta = netMeta(d.network.id, d.network.title, d.network.asset);
   const support = supportHref(d.shop.support, shortAddress(d.address));

@@ -1,6 +1,7 @@
 import type { Shop } from "./api";
 import { isHexColor, isImageDataUrl } from "./format";
 import type { Dict, Lang } from "./i18n";
+import { GITHUB, Logo } from "./Logo";
 
 // Pieces every public page shares: the shop's logo and the footer with the language switch.
 
@@ -23,12 +24,25 @@ export function TestnetNote({ shop, t }: { shop: Shop; t: Dict }) {
   );
 }
 
+/** Before the first answer of the server: empty, and after two failures it says why. */
+export function Loading({ offline, t }: { offline: boolean; t: Dict }) {
+  return (
+    <div className="page" aria-busy={!offline}>
+      {offline && (
+        <p className="offline is-alone" role="status">
+          {t.offline}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function Foot({ cls, t, l, setLang, support }: { cls: string; t: Dict; l: Lang; setLang: (l: Lang) => void; support: string | null }) {
   return (
     <footer className={`foot ${cls}`}>
-      <span>
-        <span className="brand">sudopay</span> · {t.footer}
-      </span>
+      <a className="brand" href={GITHUB} target="_blank" rel="noopener noreferrer">
+        {t.poweredBy} <Logo size={14} />
+      </a>
       <span className="foot-links">
         {support && (
           <a href={support} target="_blank" rel="noopener noreferrer" className="desk">

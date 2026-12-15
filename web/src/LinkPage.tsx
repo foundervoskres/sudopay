@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, getLink, payLink, type PayLink } from "./api";
 import { dec, supportHref, usd } from "./format";
-import { Foot, ShopLogo, TestnetNote } from "./Frame";
+import { Foot, Loading, ShopLogo, TestnetNote } from "./Frame";
 import { browserLang, dicts, type Lang } from "./i18n";
 
 const slugOf = () => decodeURIComponent(window.location.pathname.match(/\/l\/([^/?#]+)/)?.[1] ?? "");
@@ -16,6 +16,7 @@ export function LinkPage() {
   const slug = useRef(slugOf()).current;
   const [link, setLink] = useState<PayLink | null>(null);
   const [gone, setGone] = useState(false);
+  const [failures, setFailures] = useState(0);
   const [lang, setLang] = useState<Lang | null>(null);
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<"min" | "other" | "many" | null>(null);
@@ -30,7 +31,10 @@ export function LinkPage() {
         (err) => {
           if (stop) return;
           if (err instanceof ApiError && err.status === 404) setGone(true);
-          else timer = setTimeout(load, 3000);
+          else {
+            setFailures((f) => f + 1);
+            timer = setTimeout(load, 3000);
+          }
         },
       );
     void load();
@@ -48,8 +52,9 @@ export function LinkPage() {
   const t = dicts[l];
   useEffect(() => {
     document.documentElement.lang = l;
-    if (link) document.title = `${link.title} — ${link.shop.name}`;
-  }, [l, link]);
+    if (gone) document.title = t.linkGoneTitle;
+    else if (link) document.title = `${link.title} — ${link.shop.name}`;
+  }, [l, link, gone, t]);
 
   if (gone) {
     return (
@@ -65,7 +70,7 @@ export function LinkPage() {
       </div>
     );
   }
-  if (!link) return <div className="page" aria-busy="true" />;
+  if (!link) return <Loading offline={failures >= 2} t={t} />;
 
   const submit = async () => {
     const typed = link.amount ? undefined : parseAmount(amount);

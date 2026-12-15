@@ -1,4 +1,5 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
+import { MarkLoader } from "./Logo";
 import "./splash.css";
 
 // The admin code, the session and the first data load one after another. Each says "still loading" with <Splash />,
@@ -32,11 +33,7 @@ export function SplashScreen() {
   return (
     <div className="splash" role="status" aria-label="SudoPay">
       <div className="splash-in">
-        <span className="splash-logo">S</span>
-        <span className="splash-name">SudoPay</span>
-        <span className="splash-bar">
-          <span />
-        </span>
+        <MarkLoader size={72} />
       </div>
     </div>
   );

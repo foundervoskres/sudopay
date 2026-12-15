@@ -909,8 +909,8 @@ const ru = {
 
   demo: {
     tab: "SudoPay — живое демо",
-    title: ["Ваши деньги.", "Ваши ключи.", "Ваш сервер."],
-    sub: ["SudoPay принимает USDT, BTC и LTC на ваш кошелёк, без посредника и комиссии.", "Посмотрите на него с обеих сторон."],
+    title: "Root-доступ к\u00a0своим деньгам",
+    sub: "SudoPay принимает USDT, BTC и LTC на ваш кошелёк, без посредника и комиссии. Посмотрите на него с обеих сторон.",
     payTitle: "Вы — покупатель",
     payText: "Выберите монету, отсканируйте QR и увидите, как счёт станет оплаченным. Нужны только тестовые монеты.",
     payGo: "Оплатить счёт",
@@ -931,7 +931,7 @@ const ru = {
 
   login: {
     title: "Вход",
-    sub: "sudopay · вход для владельца",
+    sub: "SudoPay · вход для владельца",
     username: "Логин",
     password: "Пароль",
     code: "Код 2FA",
@@ -1922,8 +1922,8 @@ const en: ADict = {
 
   demo: {
     tab: "SudoPay — live demo",
-    title: ["Your money.", "Your keys.", "Your server."],
-    sub: ["SudoPay takes USDT, BTC and LTC to your own wallet, with no middleman and no fee.", "See it from both sides."],
+    title: "Root access to your own money",
+    sub: "SudoPay takes USDT, BTC and LTC to your own wallet, with no middleman and no fee. See it from both sides.",
     payTitle: "You're the customer",
     payText: "Pick a coin, scan the QR and watch the invoice turn paid. Test coins are all you need.",
     payGo: "Pay an invoice",
@@ -1944,7 +1944,7 @@ const en: ADict = {
 
   login: {
     title: "Log in",
-    sub: "sudopay · owner login",
+    sub: "SudoPay · owner login",
     username: "Username",
     password: "Password",
     code: "2FA code",

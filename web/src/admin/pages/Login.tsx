@@ -42,9 +42,6 @@ export function Login() {
     <AuthFrame>
       <div className="a-auth-card">
         <div className="a-auth-head">
-          <span className="a-brand-logo" aria-hidden="true">
-            S
-          </span>
           <div>
             <h1 className="a-h1 a-h1-sm">{t.login.title}</h1>
             <p className="a-sec">{t.login.sub}</p>

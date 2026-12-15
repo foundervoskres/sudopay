@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { GITHUB, Logo, Mark } from "../Logo";
 import { Splash } from "../Splash";
 import { api, type Networks, type Overview } from "./api";
 import { getTheme, setTheme, type Theme } from "./theme";
@@ -16,7 +17,6 @@ import { TopupsPage } from "./pages/Topups";
 import { WalletPage } from "./pages/Wallet";
 import { SettingsPage } from "./settings/Settings";
 
-const GITHUB = "https://github.com/foundervoskres/sudopay";
 const REFRESH_MS = 30_000;
 /** Links in old Telegram messages and bookmarks. */
 const OLD_WALLET = ["/admin/settings/wallet", "/admin/settings/networks", "/admin/wallet/log"];
@@ -185,7 +185,7 @@ function Sidebar({ section }: { section: string }) {
     <aside className="a-side">
       <div className="a-brand">
         <span className="a-brand-logo" aria-hidden="true">
-          {name.charAt(0).toUpperCase()}
+          {s.shopName ? s.shopName.charAt(0).toUpperCase() : <Mark size={18} />}
         </span>
         <span className="a-brand-text">
           <span className="a-brand-name">{name}</span>
@@ -236,7 +236,8 @@ function SideFooter() {
         />
       </div>
       <div className="a-version">
-        <span className="a-mono">v{__APP_VERSION__}</span>
+        <Logo size={15} />
+        <span>{__APP_VERSION__}</span>
         <a href={GITHUB} target="_blank" rel="noopener noreferrer">
           GitHub ↗
         </a>

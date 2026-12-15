@@ -3,10 +3,9 @@ import { api } from "../api";
 import { IcCheck, IcCode, IcLock, IcServer } from "../icons";
 import { navigate } from "../router";
 import { FormError, Spinner, useAction, useI18n } from "../ui";
+import { GITHUB, Mark } from "../../Logo";
 import { NetIcon } from "../../NetIcon";
 import { AuthFrame } from "./AuthFrame";
-
-const GITHUB = "https://github.com/foundervoskres/sudopay";
 
 /** The front page of the public live demo, instead of the password form: pay as a customer or look around as the owner. */
 export function Demo({ target }: { target: string }) {
@@ -16,14 +15,11 @@ export function Demo({ target }: { target: string }) {
   return (
     <AuthFrame size="demo">
       <div className="a-demo-hero">
-        <h1>
-          {d.title.map((line) => (
-            <span key={line}>{line} </span>
-          ))}
-        </h1>
-        {d.sub.map((line) => (
-          <p key={line}>{line}</p>
-        ))}
+        <Mark size={128} />
+        <div>
+          <h1>{d.title}</h1>
+          <p>{d.sub}</p>
+        </div>
       </div>
 
       <div className="a-demo-doors">
