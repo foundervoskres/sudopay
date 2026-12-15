@@ -494,18 +494,6 @@ button {
 .full {
   width: 100%;
 }
-.inline-link {
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--body);
-  font-size: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.inline-link:hover {
-  color: var(--ink);
-}
 
 /* ---- progress line ------------------------------------------------------------------- */
 

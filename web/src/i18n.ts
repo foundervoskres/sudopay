@@ -129,8 +129,6 @@ const ru = {
   overpaid: (x: string) => `Пришло на ${x} больше — по возврату `,
   contactShop: "свяжитесь с магазином",
   backToShop: "Вернуться в магазин",
-  returningIn: (s: number) => `Вернём в магазин через ${s} с`,
-  stay: "Остаться на странице",
 
   expiredTitle: "Время на оплату вышло",
   expiredText: "Новые переводы на этот адрес не отправляйте. Чтобы оплатить, оформите заказ заново.",
@@ -307,8 +305,6 @@ const en: Dict = {
   overpaid: (x) => `${x} more arrived than needed — for a refund, `,
   contactShop: "contact the shop",
   backToShop: "Back to the shop",
-  returningIn: (s) => `Returning to the shop in ${s} s`,
-  stay: "Stay on this page",
 
   expiredTitle: "Time to pay is over",
   expiredText: "Don't send new transfers to this address. To pay, place the order again.",

@@ -152,7 +152,7 @@ add("new", invoice().id, "network picker");
   const inv = invoice();
   const a = address(inv.id, "usdt_trc20", NOW - 10 * MIN);
   pay(inv.id, "usdt_trc20", BigInt(a.amount_due), { at: NOW - 2 * MIN });
-  add("paid", inv.id, `status ${recompute(inv.id)}, returns to success_url in 5 s`);
+  add("paid", inv.id, `status ${recompute(inv.id)}, with a button back to the shop`);
 }
 
 // paid + overpaid by $2.10
@@ -172,7 +172,7 @@ add("new", invoice().id, "network picker");
   add("paid-late", inv.id, `status ${recompute(inv.id)}`);
 }
 
-// paid, no success_url (no return button, no countdown)
+// paid, no success_url (no button back to the shop)
 {
   const inv = invoice({ urls: false });
   const a = address(inv.id, "usdt_trc20", NOW - 10 * MIN);

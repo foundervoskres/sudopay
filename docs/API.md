@@ -27,7 +27,7 @@ curl https://pay.example.com/v1/invoices \
 | `metadata` | | any JSON object, returned as is |
 | `networks` | | limits the choice: `usdt_trc20`, `usdt_bep20`, `btc`, `ltc` |
 | `expires_in` | | seconds to pay, from 300 to 604800; default is the timer from the payment rules (30 minutes) |
-| `success_url`, `cancel_url` | | where the checkout sends the customer |
+| `success_url`, `cancel_url` | | where the "Back to the shop" button leads: the first after payment, the second from an expired or cancelled invoice. The customer presses it, there is no automatic redirect |
 
 Send the customer to `checkout_url` from the answer:
 

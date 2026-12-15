@@ -32,7 +32,6 @@ const POLL_MS = 3000;
 const TAB_STROKES: Record<Mode, number> = { net: 1, pay: 2, under: 2, confirm: 3, review: 3, paid: 4, expired: 0, underFinal: 0, cancelled: 0, refunded: 0 };
 /** Used to draw the timer segment when the page can't know the invoice's full timer length. */
 const DEFAULT_TIMER_MS = 30 * 60_000;
-const RETURN_AFTER_S = 5;
 
 const invoiceId = () => decodeURIComponent(window.location.pathname.match(/\/pay\/([^/?#]+)/)?.[1] ?? "");
 const storeKey = (id: string) => `sudopay:${id}:network`;
@@ -64,8 +63,6 @@ export function App({ sample }: { sample?: Invoice }) {
   const [pickError, setPickError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
-  const [stay, setStay] = useState(false);
-  const paidSince = useRef<number | null>(null);
   const firstRemaining = useRef<number | null>(null);
 
   // Poll every 3 s until the invoice can't change on its own any more.
@@ -166,14 +163,7 @@ export function App({ sample }: { sample?: Invoice }) {
   }, [l, tabTitle]);
   useEffect(() => setTabIcon(tabStrokes), [tabStrokes]);
 
-  // Paid: back to the shop after 5 s of looking at the page, unless the customer chose to stay.
   const successUrl = safeUrl(inv?.success_url);
-  if (m?.mode === "paid" && paidSince.current === null && !document.hidden) paidSince.current = now;
-  const returnIn = paidSince.current === null ? RETURN_AFTER_S : Math.max(0, RETURN_AFTER_S - Math.floor((now - paidSince.current) / 1000));
-  const autoReturn = m?.mode === "paid" && !!successUrl && !stay;
-  useEffect(() => {
-    if (autoReturn && returnIn === 0 && successUrl) window.location.assign(successUrl);
-  }, [autoReturn, returnIn, successUrl]);
 
   if (m && (m.mode === "pay" || m.mode === "under" || m.mode === "net") && firstRemaining.current === null) {
     firstRemaining.current = m.deadline - now;
@@ -439,14 +429,6 @@ export function App({ sample }: { sample?: Invoice }) {
             <a className="btn-primary btn-44 btn-link" href={backUrl}>
               {t.backToShop}
             </a>
-            {autoReturn && (
-              <span className="muted12">
-                {t.returningIn(returnIn)} ·{" "}
-                <button type="button" className="inline-link" onClick={() => setStay(true)}>
-                  {t.stay}
-                </button>
-              </span>
-            )}
           </div>
         )}
         <span className="support-line">{supportLink(t.support(order))}</span>
@@ -559,14 +541,6 @@ export function App({ sample }: { sample?: Invoice }) {
         <a className="btn-primary btn-48 btn-link full" href={backUrl}>
           {t.backToShop}
         </a>
-        {autoReturn && (
-          <span className="dock-note">
-            {t.returningIn(returnIn)} ·{" "}
-            <button type="button" className="inline-link" onClick={() => setStay(true)}>
-              {t.stay}
-            </button>
-          </span>
-        )}
       </div>
     );
   } else if ((m.mode === "expired" || m.mode === "cancelled") && backUrl) {
