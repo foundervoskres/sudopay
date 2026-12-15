@@ -1,6 +1,6 @@
-# SudoPay
+![SudoPay: root access to your own money](docs/brand/cover.png)
 
-> Root access to your own money.
+# SudoPay
 
 Self-hosted crypto payment gateway. **0% fee. No middleman. Your keys.**
 Accept USDT (TRON, BNB Chain), BTC and LTC on your own server.
