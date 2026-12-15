@@ -11,11 +11,8 @@ import { refreshRates } from "./rates/rates.js";
 import { deliverDue } from "./webhooks/outbox.js";
 import { Keyring, loadOrCreateMnemonic } from "./chain/keys.js";
 import { isTestnet, TOKEN_NETWORKS } from "./chain/chains.js";
-import { TokenWatcher } from "./chain/watcher.js";
 import { sourcesRev } from "./chain/sources.js";
-import { UtxoWatcher } from "./chain/utxo-watcher.js";
-import { utxoChain } from "./chain/utxo-sources.js";
-import { openCheckouts } from "./chain/open-checkouts.js";
+import { WATCHED_NETWORKS, watchNetwork } from "./chain/watch-network.js";
 import { EvmSweeper } from "./sweep/evm.js";
 import { TronSweeper } from "./sweep/tron.js";
 import { withSweepLock } from "./sweep/lock.js";
@@ -25,10 +22,8 @@ import { autoBackupTick } from "./notify/auto-backup.js";
 import { checkSources, dailySummary } from "./notify/reports.js";
 import { amlTick } from "./aml/didit.js";
 import type { Keyring as KeyringT } from "./chain/keys.js";
-import { getRules } from "./invoices/rules.js";
 import { recomputeInvoice } from "./invoices/service.js";
 import { settlePayments } from "./invoices/deposits.js";
-import { ownedAddresses } from "./chain/owned.js";
 import { checkGas } from "./sweep/gas.js";
 import type { DB } from "./db/index.js";
 
@@ -85,7 +80,12 @@ async function main() {
   const loops = [
     every(60_000, () => refreshRates(db, { log })),
     every(2_000, () => deliverDue(db)),
-    every(5_000, () => watchNetworks(db)),
+    ...WATCHED_NETWORKS.map((network) =>
+      every(5_000, async () => {
+        await watchNetwork(db, network, log);
+        settlePayments(db);
+      }),
+    ),
     every(60_000, async () => expireUnopened(db)),
     ...(cfg.demo
       ? []
@@ -117,40 +117,6 @@ async function main() {
   };
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("SIGINT", () => void shutdown("SIGINT"));
-}
-
-const watchers = new Map<string, { watcher: TokenWatcher | UtxoWatcher; lastTick: number; rev: number }>();
-const IDLE_POLL_MS = 30_000;
-
-/** Reads the networks every 5 s while someone is paying, every 30 s otherwise. */
-async function watchNetworks(db: DB): Promise<void> {
-  const mode = isTestnet(db) ? "testnet" : "mainnet";
-  const enabled = getRules(db).enabledNetworks;
-  const now = Date.now();
-  const open = (db.prepare("SELECT COUNT(*) AS n FROM invoices WHERE status IN ('pending', 'detected')").get() as {
-    n: number;
-  }).n + openCheckouts(now).length;
-  for (const network of [...TOKEN_NETWORKS, "btc", "ltc"] as const) {
-    // A network switched off still has addresses customers may pay to.
-    if (!enabled.includes(network) && !ownedAddresses(db, network, now).length) continue;
-    const key = `${network}:${mode}`;
-    const rev = sourcesRev(db, network, mode === "testnet");
-    let w = watchers.get(key);
-    if (!w || w.rev !== rev) {
-      if ((network === "btc" || network === "ltc") && !utxoChain(network, mode === "testnet")) continue;
-      const watcher = network === "btc" || network === "ltc" ? new UtxoWatcher(db, network, log) : new TokenWatcher(db, network, log);
-      w = { watcher, lastTick: 0, rev };
-      watchers.set(key, w);
-    }
-    if (!open && now - w.lastTick < IDLE_POLL_MS) continue;
-    try {
-      await w.watcher.tick(now);
-      w.lastTick = now;
-    } catch (err) {
-      log(`${network}: ${(err as Error).message}`);
-    }
-  }
-  settlePayments(db, now);
 }
 
 const sweepers = new Map<string, { sweeper: EvmSweeper | TronSweeper; rev: number }>();

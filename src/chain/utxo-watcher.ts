@@ -76,10 +76,23 @@ export class UtxoWatcher {
     const scripts = this.watchedScripts(now);
     const touched = new Set<string>();
     let blocks = 0;
+    let countTo = tip;
     while (cursor.block < tip && blocks++ < MAX_BLOCKS_PER_TICK) {
       const h: number = cursor.block + 1;
-      const hash = await this.pool.text(`/block-height/${h}`);
-      const block = parseBlock(await this.pool.bytes(`/block/${hash}/raw`));
+      let hash: string;
+      let raw: Uint8Array;
+      try {
+        hash = await this.pool.text(`/block-height/${h}`);
+        raw = await this.pool.bytes(`/block/${hash}/raw`);
+      } catch (err) {
+        if ((err as { status?: number }).status !== 404) throw err;
+        // Announced but not served yet, common right after a new block. The rest of the pass goes
+        // on, counting confirmations only up to what we have read; the block is read next time.
+        this.log(`${this.coin}: block ${h} is not available yet`);
+        countTo = cursor.block;
+        break;
+      }
+      const block = parseBlock(raw);
       if (block.prevHash !== cursor.hash) {
         cursor = await this.stepBack(cursor.block, now, touched);
         continue;
@@ -99,7 +112,7 @@ export class UtxoWatcher {
     }
     if (cursor.block >= tip) await this.markAlive(cursor.block, now);
 
-    await this.confirm(tip, cursor.block_time, touched, now);
+    await this.confirm(countTo, cursor.block_time, touched, now);
     await this.mempool(now, touched);
     await this.refreshFeeRate(now);
     for (const id of new Set([...touched, ...this.openInvoiceIds(now)])) {
@@ -209,8 +222,8 @@ export class UtxoWatcher {
 
   /** Fee for spending one input later, for the network fee shown to customers. */
   private async refreshFeeRate(now: number): Promise<void> {
-    const saved = getSetting<Partial<Record<Coin, { satPerVb: number; at: number }>>>(this.db, "utxo_fee_rates") ?? {};
-    if (saved[this.coin] && now - saved[this.coin]!.at < FEE_REFRESH_MS) return;
+    const rates = () => getSetting<Partial<Record<Coin, { satPerVb: number; at: number }>>>(this.db, "utxo_fee_rates") ?? {};
+    if (now - (rates()[this.coin]?.at ?? 0) < FEE_REFRESH_MS) return;
     try {
       // Esplora: /fee-estimates by target blocks; mempool forks without it: /v1/fees/recommended.
       let satPerVb: number | undefined;
@@ -222,8 +235,8 @@ export class UtxoWatcher {
         satPerVb = (await this.pool.json<{ hourFee?: number }>("/v1/fees/recommended")).hourFee;
       }
       if (!satPerVb) return;
-      saved[this.coin] = { satPerVb, at: now };
-      setSetting(this.db, "utxo_fee_rates", saved);
+      // Read again: the other coin may have saved its rate while we waited.
+      setSetting(this.db, "utxo_fee_rates", { ...rates(), [this.coin]: { satPerVb, at: now } });
     } catch (err) {
       this.log(`${this.coin}: fee estimate failed: ${(err as Error).message}`);
     }
