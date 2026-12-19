@@ -28,6 +28,8 @@ export interface AmlSettings {
 const ENDPOINT = "https://verification.didit.me/v3/wallet-screening/";
 const CACHE_MS = 24 * 3_600_000;
 const GIVE_UP_AFTER_MS = 60 * 60_000;
+/** Payment id -> when its check first failed. After a restart the hour starts again. */
+const failingSince = new Map<string, number>();
 const BLOCKCHAIN: Partial<Record<NetworkId, string>> = { usdt_trc20: "TRX", usdt_bep20: "BNB", btc: "BTC", ltc: "LTC" };
 
 export function getAml(db: DB): AmlSettings | null {
@@ -61,10 +63,10 @@ export async function amlTick(db: DB, opts: { fetchImpl?: typeof fetch; now?: nu
   const now = opts.now ?? Date.now();
   const waiting = db
     .prepare(
-      `SELECT id, invoice_id, network, amount, from_address, created_at FROM payments
+      `SELECT id, invoice_id, network, amount, from_address FROM payments
        WHERE aml IS NULL AND status != 'dropped' AND (from_address IS NOT NULL OR status = 'confirmed')`,
     )
-    .all() as { id: string; invoice_id: string | null; network: NetworkId; amount: string; from_address: string | null; created_at: number }[];
+    .all() as { id: string; invoice_id: string | null; network: NetworkId; amount: string; from_address: string | null }[];
 
   for (const p of waiting) {
     let verdict: "clear" | "hit" | "error" | null = null;
@@ -74,9 +76,12 @@ export async function amlTick(db: DB, opts: { fetchImpl?: typeof fetch; now?: nu
       verdict = s.sanctions_hit || s.risk_score >= aml.threshold ? "hit" : "clear";
     } catch (err) {
       opts.log?.(`aml: ${p.from_address}: ${(err as Error).message}`);
-      if (now - p.created_at > GIVE_UP_AFTER_MS) verdict = "error";
+      const since = failingSince.get(p.id) ?? now;
+      failingSince.set(p.id, since);
+      if (now - since > GIVE_UP_AFTER_MS) verdict = "error";
     }
     if (!verdict) continue;
+    failingSince.delete(p.id);
     db.prepare("UPDATE payments SET aml = ? WHERE id = ?").run(verdict, p.id);
     if (verdict !== "clear") {
       notify(db, held, { payment: p, from: p.from_address, risk: verdict === "hit", invoiceId: p.invoice_id });

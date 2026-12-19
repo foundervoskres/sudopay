@@ -58,6 +58,18 @@ describe("AML via Didit", () => {
     expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(1);
   });
 
+  it("gives Didit an hour from its first failure, however old the payment is", async () => {
+    saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
+    const id = paidInvoice("TSlow");
+    const down = (async () => new Response(null, { status: 503 })) as unknown as typeof fetch;
+    const start = T0 + 3 * 3_600_000; // a Bitcoin payment waits for its confirmations first
+    await amlTick(db, { fetchImpl: down, now: start });
+    await amlTick(db, { fetchImpl: down, now: start + 59 * 60_000 });
+    expect(getInvoiceRow(db, id)!.status).toBe("detected");
+    await amlTick(db, { fetchImpl: down, now: start + 61 * 60_000 });
+    expect(getInvoiceRow(db, id)!.status).toBe("review");
+  });
+
   it("checks a sender once a day (cache)", async () => {
     saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
     let calls = 0;
