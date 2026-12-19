@@ -1,3 +1,4 @@
+import { keccak256, parseTransaction, type Hex } from "viem";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Keyring } from "../src/chain/keys.js";
 import type { RpcPool } from "../src/chain/rpc.js";
@@ -89,4 +90,139 @@ it("the 30 minutes count from the first send, not from the wait for gas before i
   refusal = "transaction underpriced";
   await run(29);
   expect(row().status).toBe("transfer");
+});
+
+/**
+ * A small BSC: balances, nonces and a block every time `mine` is called. `lag` is an old balance a
+ * node may still answer with, `price` the gas price it names and the lowest one it takes.
+ */
+function chain() {
+  const c = {
+    price: 1_000_000_000n,
+    down: false,
+    lag: null as bigint | null,
+    bnb: new Map<string, bigint>(),
+    usdt: new Map<string, bigint>(),
+    nonces: new Map<string, number>(),
+    pool: new Map<string, { hash: string; from: string; nonce: number; to: string; value: bigint; fee: bigint; token: boolean }>(),
+    receipts: new Map<string, unknown>(),
+    sent: 0,
+    mine() {
+      for (const [key, t] of [...c.pool].sort((a, b) => a[1].nonce - b[1].nonce)) {
+        if ((c.nonces.get(t.from) ?? 0) !== t.nonce) continue;
+        c.nonces.set(t.from, t.nonce + 1);
+        c.bnb.set(t.from, (c.bnb.get(t.from) ?? 0n) - t.value - t.fee);
+        if (t.token) c.usdt.set(t.from, 0n);
+        else c.bnb.set(t.to, (c.bnb.get(t.to) ?? 0n) + t.value);
+        c.receipts.set(t.hash, { status: "0x1", gasUsed: "0x5208", effectiveGasPrice: "0x1" });
+        c.pool.delete(key);
+      }
+    },
+    answer(method: string, params: unknown[], from: string): unknown {
+      if (c.down) throw new Error("network error");
+      const hex = (n: bigint | number) => `0x${n.toString(16)}`;
+      const who = String(params[0]).toLowerCase();
+      if (method === "eth_gasPrice") return hex(c.price);
+      if (method === "eth_estimateGas") return hex(50_000);
+      if (method === "eth_getBalance") return hex(c.lag ?? c.bnb.get(who) ?? 0n);
+      if (method === "eth_call") return hex(c.usdt.get(`0x${(params[0] as { data: string }).data.slice(-40)}`) ?? 0n);
+      if (method === "eth_getTransactionReceipt") return c.receipts.get(who) ?? null;
+      if (method === "eth_getTransactionCount") {
+        const waiting = [...c.pool.values()].filter((t) => t.from === who).length;
+        return hex((c.nonces.get(who) ?? 0) + (params[1] === "pending" ? waiting : 0));
+      }
+      if (method !== "eth_sendRawTransaction") throw new Error(method);
+      const raw = params[0] as Hex;
+      const tx = { ...parseTransaction(raw), nonce: parseTransaction(raw).nonce ?? 0 };
+      const gasPrice = tx.gasPrice!;
+      const value = tx.value ?? 0n;
+      c.sent++;
+      if (tx.nonce < (c.nonces.get(from) ?? 0)) throw new Error("nonce too low");
+      if (gasPrice < c.price) throw new Error("transaction underpriced");
+      if ((c.bnb.get(from) ?? 0n) < value + tx.gas! * gasPrice) throw new Error("insufficient funds for gas * price + value");
+      const key = `${from}:${tx.nonce}`;
+      if (c.pool.has(key) && c.pool.get(key)!.hash !== keccak256(raw)) throw new Error("replacement transaction underpriced");
+      c.pool.set(key, { hash: keccak256(raw), from, nonce: tx.nonce, to: tx.to!.toLowerCase(), value, fee: 21_000n * gasPrice, token: !!tx.data });
+      return "0x";
+    },
+  };
+  return c;
+}
+
+/** Collections of 1 USDT each from `count` fresh addresses, on the small BSC. */
+function onChain(count: number, from = 1) {
+  const c = chain();
+  const keyring = new Keyring("test test test test test test test test test test test junk");
+  const wallet = keyring.gas("evm").address;
+  const ids = Array.from({ length: count }, (_, i) => {
+    const { address } = keyring.receiving("evm", from + i);
+    c.usdt.set(address.toLowerCase(), 10n ** 18n);
+    return createSweep(db, { network: "usdt_bep20", address, derivation_index: from + i, amount: String(10n ** 18n), destination: "0x000000000000000000000000000000000000dEaD", status: "gas" }).id;
+  });
+  db.prepare("DELETE FROM sweeps WHERE id = ?").run(sweep.id);
+  // Who signed is not in the bytes sent here, so the sender is told apart by what is sent: BNB or USDT.
+  const senderOf = (raw: Hex) => {
+    const row = db.prepare("SELECT address, transfer_raw FROM sweeps WHERE transfer_raw = ?").get(raw) as { address: string } | undefined;
+    return (row?.address ?? wallet).toLowerCase();
+  };
+  const ask = (method: string, params: unknown[]) => c.answer(method, params, method === "eth_sendRawTransaction" ? senderOf(params[0] as Hex) : "");
+  const two = {
+    endpoints: [{ name: "a" }, { name: "b" }],
+    call: async (method: string, params: unknown[]) => ({ result: ask(method, params), source: "a" }),
+    callSource: async (_name: string, method: string, params: unknown[]) => ask(method, params),
+  } as unknown as RpcPool;
+  sweeper = new EvmSweeper(db, keyring, () => {}, two);
+  const all = () => ids.map((id) => db.prepare("SELECT * FROM sweeps WHERE id = ?").get(id) as SweepRow);
+  return { c, wallet: wallet.toLowerCase(), all };
+}
+/** The loop again, with a block after every pass. */
+async function runMining(c: { mine(): void }, minutes: number): Promise<void> {
+  for (let i = 0; i < minutes * 2; i++) {
+    await run(0.5);
+    c.mine();
+  }
+}
+
+it("two top-ups signed with one nonce while the gas wallet was empty are both collected after it is filled", async () => {
+  const { c, wallet, all } = onChain(2);
+  await runMining(c, 5);
+  expect(all().map((s) => s.status)).toEqual(["gas", "gas"]);
+  c.bnb.set(wallet, 10n ** 18n);
+  await runMining(c, 20);
+  expect(all().map((s) => [s.status, s.error])).toEqual([["done", null], ["done", null]]);
+});
+
+it("the gas price rose after signing: the top-up is signed again with the same nonce", async () => {
+  const { c, wallet, all } = onChain(1);
+  await runMining(c, 1);
+  c.bnb.set(wallet, 10n ** 18n);
+  c.price *= 3n;
+  await runMining(c, 15);
+  expect(all()[0]).toMatchObject({ status: "done", error: null });
+  expect(c.nonces.get(wallet)).toBe(1);
+});
+
+it("an old balance from a node does not become a transfer too cheap to be mined", async () => {
+  const { c, wallet, all } = onChain(1);
+  c.bnb.set(wallet, 10n ** 18n);
+  await run(0.5);
+  c.mine();
+  c.lag = 10_000_000_000_000n; // a fifth of what has just arrived
+  await run(1);
+  expect(all()[0]).toMatchObject({ status: "transfer", transfer_raw: null });
+  c.lag = null;
+  await runMining(c, 1);
+  expect(all()[0]).toMatchObject({ status: "done", error: null });
+});
+
+it("after an hour without a connection the transaction is sent once more before anyone is asked", async () => {
+  const { c, wallet, all } = onChain(1);
+  c.bnb.set(wallet, 10n ** 18n);
+  await run(0.5);
+  c.pool.clear(); // the network forgot it
+  c.down = true;
+  await run(60);
+  c.down = false;
+  await runMining(c, 3);
+  expect(all()[0]).toMatchObject({ status: "done", error: null });
 });

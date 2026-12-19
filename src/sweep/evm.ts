@@ -1,4 +1,4 @@
-import { encodeFunctionData, keccak256, type Hex } from "viem";
+import { encodeFunctionData, keccak256, parseTransaction, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import type { DB } from "../db/index.js";
 import { fromUnits, unitsToCents } from "../money/decimal.js";
@@ -25,7 +25,9 @@ import {
  *   1. the gas wallet tops the receiving address up with exactly the BNB the transfer needs;
  *   2. the receiving address sends all its USDT to the merchant's address.
  * Each transaction is signed, stored, and only then broadcast. A retry re-broadcasts the
- * stored bytes; nothing is re-signed. An unclear outcome goes to `review`, not to a blind retry.
+ * stored bytes. They are signed again only when they can't be mined any more: the network refuses
+ * them (same nonce, so only one of the two can pass) or another transaction took their nonce.
+ * An unclear outcome goes to `review`, not to a blind retry.
  */
 
 const ERC20_ABI = [
@@ -45,6 +47,10 @@ const GAS_TOPUP_LIMIT = 21_000n;
 const TRANSFER_GAS_FALLBACK = 100_000n;
 const REBROADCAST_AFTER_MS = 3 * 60_000;
 const REVIEW_AFTER_MS = 30 * 60_000;
+/** Resends further apart than this mean the connection was gone in between. */
+const RESEND_GAP_MS = 10 * 60_000;
+/** The network won't take these bytes as they are, now or later. */
+const REFUSED = /underpriced|insufficient funds|gas price|fee too low/i;
 
 interface Receipt {
   status: string;
@@ -56,6 +62,8 @@ export class EvmSweeper {
   private readonly chain;
   readonly pool: RpcPool;
   private readonly chainId: number;
+  /** Per sweep: when the current run of resends began and the last one of it. */
+  private readonly resends = new Map<string, { since: number; last: number }>();
 
   constructor(
     private readonly db: DB,
@@ -149,8 +157,8 @@ export class EvmSweeper {
         s = { ...s, gas_raw: prepared.raw, gas_tx: prepared.hash, updated_at: now };
         await this.broadcast(prepared.raw);
       }
-      const r = await this.receipt(s.gas_tx!);
-      if (!r) return this.waitOrRebroadcast(s, s.gas_raw!, now);
+      const r = (await this.receipt(s.gas_tx!)) ?? (await this.unmined(s, now));
+      if (!r) return;
       if (Number(r.status) !== 1) return this.toReview(s, "gas top-up reverted", now);
       updateSweep(this.db, s.id, { status: "transfer", error: null }, now);
       return this.advance({ ...s, status: "transfer", updated_at: now }, now);
@@ -159,15 +167,17 @@ export class EvmSweeper {
     if (s.status === "transfer") {
       if (!s.transfer_raw) {
         const prepared = await this.prepareTransfer(s);
+        if (!prepared) return this.shortOfGas(s, now);
         updateSweep(this.db, s.id, { transfer_raw: prepared.raw, transfer_tx: prepared.hash, error: null }, now);
         s = { ...s, transfer_raw: prepared.raw, transfer_tx: prepared.hash, updated_at: now };
         await this.broadcast(prepared.raw);
       }
-      const r = await this.receipt(s.transfer_tx!);
-      if (!r) return this.waitOrRebroadcast(s, s.transfer_raw!, now);
+      const r = (await this.receipt(s.transfer_tx!)) ?? (await this.unmined(s, now));
+      if (!r) return;
       if (Number(r.status) !== 1) return this.toReview(s, "USDT transfer reverted", now);
       const spent = await this.gasSpent(s, r);
       updateSweep(this.db, s.id, { status: "done", gas_spent: spent, finished_at: now, error: null }, now);
+      this.resends.delete(s.id);
       this.log(`usdt_bep20: swept ${fromUnits(BigInt(s.amount), this.chain.decimals)} USDT from ${s.address}, gas ${spent} BNB`);
     }
   }
@@ -175,7 +185,7 @@ export class EvmSweeper {
   // ---- building ---------------------------------------------------------------
 
   /** Signs the BNB top-up, or returns null when the address already has enough gas. */
-  private async prepareGas(s: SweepRow): Promise<{ raw: Hex; hash: Hex } | null> {
+  private async prepareGas(s: SweepRow, sameNonce?: number): Promise<{ raw: Hex; hash: Hex } | null> {
     const gasPrice = BigInt(await this.rpc<string>("eth_gasPrice", []));
     const limit = await this.transferGasLimit(s);
     const need = limit * gasPrice;
@@ -183,7 +193,7 @@ export class EvmSweeper {
     if (have >= need) return null;
     const gas = this.keyring.gas("evm");
     const account = privateKeyToAccount(toHex(gas.privateKey));
-    const nonce = Number(await this.rpc<string>("eth_getTransactionCount", [gas.address, "pending"]));
+    const nonce = sameNonce ?? Number(await this.rpc<string>("eth_getTransactionCount", [gas.address, "pending"]));
     const raw = await account.signTransaction({
       chainId: this.chainId,
       type: "legacy",
@@ -196,7 +206,8 @@ export class EvmSweeper {
     return { raw, hash: keccak256(raw) };
   }
 
-  private async prepareTransfer(s: SweepRow): Promise<{ raw: Hex; hash: Hex }> {
+  /** Signs the USDT transfer, or returns null when the address holds too little gas for today's price. */
+  private async prepareTransfer(s: SweepRow, sameNonce?: number): Promise<{ raw: Hex; hash: Hex } | null> {
     const key = this.keyring.receiving("evm", s.derivation_index);
     if (key.address !== s.address) throw new Error(`key ${s.derivation_index} does not match ${s.address}`);
     const account = privateKeyToAccount(toHex(key.privateKey));
@@ -205,8 +216,9 @@ export class EvmSweeper {
     // Fit the price to the gas the address actually holds (gas price may have moved since the top-up).
     const have = BigInt(await this.rpc<string>("eth_getBalance", [s.address, "latest"]));
     const price = have / limit < gasPrice ? have / limit : gasPrice;
-    if (price === 0n) throw new Error("receiving address has no gas");
-    const nonce = Number(await this.rpc<string>("eth_getTransactionCount", [s.address, "pending"]));
+    // Far below it the transfer would never be mined: an old balance, or the price jumped.
+    if (price * 10n < gasPrice * 9n) return null;
+    const nonce = sameNonce ?? Number(await this.rpc<string>("eth_getTransactionCount", [s.address, "pending"]));
     const raw = await account.signTransaction({
       chainId: this.chainId,
       type: "legacy",
@@ -250,13 +262,88 @@ export class EvmSweeper {
     return this.rpc<Receipt | null>("eth_getTransactionReceipt", [hash]);
   }
 
-  private async waitOrRebroadcast(s: SweepRow, raw: string, now: number): Promise<void> {
+  /**
+   * No receipt yet. Waits, sends the same bytes again, and signs new ones when these can't be mined
+   * any more. Returns the receipt if another source has it.
+   */
+  private async unmined(s: SweepRow, now: number): Promise<Receipt | null> {
     const age = now - s.updated_at;
-    if (age > REVIEW_AFTER_MS) return this.toReview(s, "transaction not mined for 30 minutes", now);
-    if (age > REBROADCAST_AFTER_MS) await this.broadcast(raw as Hex);
+    if (age <= REBROADCAST_AFTER_MS) return null;
+    const isGas = s.status === "gas";
+    const raw = (isGas ? s.gas_raw : s.transfer_raw) as Hex;
+    const nonce = parseTransaction(raw).nonce ?? 0;
+    const sender = isGas ? this.keyring.gas("evm").address : s.address;
+    const used = Number(await this.rpc<string>("eth_getTransactionCount", [sender, "latest"]));
+
+    if (used > nonce) {
+      const found = await this.receiptAnywhere((isGas ? s.gas_tx : s.transfer_tx)!);
+      if (found) return found;
+      // Another transaction took the nonce, these bytes are dead. The USDT still here: sign anew.
+      if (isGas || (await this.tokenBalance(s.address)) >= BigInt(s.amount)) {
+        updateSweep(this.db, s.id, isGas ? { gas_raw: null, gas_tx: null } : { transfer_raw: null, transfer_tx: null }, now);
+        this.log(`usdt_bep20 sweep ${s.id}: nonce ${nonce} went to another transaction, signing again`);
+      } else if (age > REVIEW_AFTER_MS) this.toReview(s, "transaction not mined for 30 minutes", now);
+      return null;
+    }
+
+    // Half an hour of silence counts only while we keep sending: after an outage, send first.
+    const run = this.resends.get(s.id);
+    const going = run && now - run.last <= RESEND_GAP_MS ? run : { since: now, last: now };
+    if (age > REVIEW_AFTER_MS && now - going.since > REBROADCAST_AFTER_MS) {
+      this.toReview(s, "transaction not mined for 30 minutes", now);
+      return null;
+    }
+    this.resends.set(s.id, { since: going.since, last: now });
+    try {
+      await this.broadcast(raw);
+    } catch (err) {
+      const why = (err as Error).message;
+      // "replacement ...": another one with this nonce is already waiting to be mined.
+      if (!REFUSED.test(why) || /replacement/i.test(why)) throw err;
+      await this.signAgain(s, nonce, now);
+    }
+    return null;
+  }
+
+  /** New bytes with the same nonce at today's price. The time stays: the wait for review goes on. */
+  private async signAgain(s: SweepRow, nonce: number, now: number): Promise<void> {
+    if (s.status === "gas") {
+      const next = await this.prepareGas(s, nonce);
+      if (!next) return updateSweep(this.db, s.id, { status: "transfer", error: null }, now);
+      updateSweep(this.db, s.id, { gas_raw: next.raw, gas_tx: next.hash, error: null }, s.updated_at);
+      return this.broadcast(next.raw);
+    }
+    const next = await this.prepareTransfer(s, nonce);
+    if (!next) return this.shortOfGas(s, now);
+    updateSweep(this.db, s.id, { transfer_raw: next.raw, transfer_tx: next.hash, error: null }, s.updated_at);
+    return this.broadcast(next.raw);
+  }
+
+  /** The node may have answered with an old balance: try again, and after a while top up the difference. */
+  private shortOfGas(s: SweepRow, now: number): void {
+    if (now - s.updated_at <= REBROADCAST_AFTER_MS) throw new Error("receiving address has too little gas");
+    const clean = { gas_raw: null, gas_tx: null, transfer_raw: null, transfer_tx: null };
+    updateSweep(this.db, s.id, { ...clean, status: "gas", error: null }, now);
+  }
+
+  /** The receipt from any source; null only when two of them (or the only one) don't have it. */
+  private async receiptAnywhere(hash: string): Promise<Receipt | null> {
+    let without = 0;
+    for (const e of this.pool.endpoints) {
+      try {
+        const r = await this.pool.callSource<Receipt | null>(e.name, "eth_getTransactionReceipt", [hash]);
+        if (r) return r;
+        without++;
+      } catch {
+        // try the next one
+      }
+    }
+    if (without < Math.min(2, this.pool.endpoints.length)) throw new Error("second source unavailable");
+    return null;
   }
 
   private toReview(s: SweepRow, reason: string, now: number): void {
+    this.resends.delete(s.id);
     updateSweep(this.db, s.id, { status: "review", error: reason }, now);
     this.log(`usdt_bep20 sweep ${s.id} needs review: ${reason}`);
     notify(this.db, sweepReview, { network: "usdt_bep20", address: s.address, reason });
