@@ -39,6 +39,7 @@ const RENT_MODE_TRX_SUN = 1_000_000n;
 const RENT_WAIT_MS = 3 * 60_000;
 const REBROADCAST_AFTER_MS = 2 * 60_000;
 const EXPIRY_GRACE_MS = 2 * 60_000;
+const REVIEW_AFTER_MS = 30 * 60_000;
 
 interface Endpoint {
   name: string;
@@ -334,6 +335,8 @@ export class TronSweeper {
   /**
    * success / failed: in a solidified block. expired: past its expiration and in no block, so it
    * can never be included and may be rebuilt. pending: anything else (re-broadcast meanwhile).
+   * An empty answer may only mean a node that lags: it is never a failure, and for `expired` two
+   * sources have to give it.
    */
   private async txState(txid: string, s: SweepRow, now: number): Promise<"success" | "failed" | "expired" | "pending"> {
     const info = await this.wallet<{ blockNumber?: number; receipt?: { result?: string } }>(
@@ -342,19 +345,40 @@ export class TronSweeper {
     );
     if (info.blockNumber) {
       const tx = await this.wallet<{ ret?: { contractRet?: string }[] }>("/walletsolidity/gettransactionbyid", { value: txid });
-      const ok = tx.ret?.[0]?.contractRet === "SUCCESS" && (!info.receipt?.result || info.receipt.result === "SUCCESS");
+      const ret = tx.ret?.[0]?.contractRet;
+      if (!ret) return "pending";
+      const ok = ret === "SUCCESS" && (!info.receipt?.result || info.receipt.result === "SUCCESS");
       return ok ? "success" : "failed";
     }
     if (s.expires_at && now > s.expires_at + EXPIRY_GRACE_MS) {
-      const seen = await this.wallet<{ blockNumber?: number }>("/wallet/gettransactioninfobyid", { value: txid });
-      if (!seen.blockNumber) return "expired";
-      return "pending"; // in a block, not solid yet
+      if (await this.inSomeBlock(txid)) return "pending"; // not solid yet
+      // No such transaction, yet the USDT is gone: a person has to look, a new transfer can't help.
+      if (s.status === "transfer" && (await this.tokenBalance(s.address)) < BigInt(s.amount)) {
+        if (now > s.expires_at + REVIEW_AFTER_MS) this.toReview(s, "transaction not mined for 30 minutes", now);
+        return "pending";
+      }
+      return "expired";
     }
     if (now - s.updated_at > REBROADCAST_AFTER_MS) {
       const raw = s.status === "gas" ? s.gas_raw : s.transfer_raw;
       if (raw) await this.broadcast(raw).catch(() => undefined);
     }
     return "pending";
+  }
+
+  /** False only when two sources (or the only one) don't have the transaction. */
+  private async inSomeBlock(txid: string): Promise<boolean> {
+    let without = 0;
+    for (const ep of this.endpoints) {
+      try {
+        if ((await this.ask<{ blockNumber?: number }>(ep, "/wallet/gettransactioninfobyid", { value: txid })).blockNumber) return true;
+        without++;
+      } catch {
+        // try the next one
+      }
+    }
+    if (without < Math.min(2, this.endpoints.length)) throw new Error("second source unavailable");
+    return false;
   }
 
   private toReview(s: SweepRow, reason: string, now: number): void {
@@ -401,24 +425,32 @@ export class TronSweeper {
     const errors: string[] = [];
     for (const ep of this.endpoints) {
       try {
-        const res = await fetch(`${ep.base}${path}`, {
-          method: "POST",
-          headers: { "content-type": "application/json", "user-agent": "SudoPay", ...ep.headers },
-          redirect: ep.headers ? "manual" : "follow",
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(20_000),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const out = (await res.json()) as T;
-        countRequest(ep.statsKey);
-        return out;
+        return await this.ask<T>(ep, path, body);
       } catch (err) {
-        countRequest(ep.statsKey, /^HTTP (\d+)/.exec((err as Error).message)?.[1] ?? "network");
         errors.push(`${ep.name}: ${(err as Error).message}`);
       }
     }
     throw new Error(`${path} failed on every source: ${errors.join("; ")}`);
   }
+
+  private async ask<T>(ep: Endpoint, path: string, body: unknown): Promise<T> {
+    try {
+      const res = await fetch(`${ep.base}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "user-agent": "SudoPay", ...ep.headers },
+        redirect: ep.headers ? "manual" : "follow",
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const out = (await res.json()) as T & { Error?: string };
+      // TRON nodes report some failures as HTTP 200 with this field.
+      if (out.Error) throw new Error(out.Error);
+      countRequest(ep.statsKey);
+      return out;
+    } catch (err) {
+      countRequest(ep.statsKey, /^HTTP (\d+)/.exec((err as Error).message)?.[1] ?? "network");
+      throw err;
+    }
+  }
 }
-
-
