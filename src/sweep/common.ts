@@ -1,5 +1,6 @@
 import type { DB } from "../db/index.js";
 import { getSetting, setSetting } from "../db/settings.js";
+import { isTestnet } from "../chain/chains.js";
 import { randomToken } from "../auth/tokens.js";
 import type { NetworkId } from "../money/networks.js";
 
@@ -57,18 +58,25 @@ export function sweepCandidates(db: DB, network: NetworkId): { address: string; 
            SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address
              AND p.status = 'confirmed' AND p.handled_at IS NULL AND (p.aml IS NULL OR p.aml IN ('hit', 'error'))))
          AND EXISTS (
-           SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address AND p.status = 'confirmed'
+           SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address AND p.status = 'confirmed' AND p.testnet = ?
              AND p.created_at > COALESCE((SELECT MAX(s.created_at) FROM sweeps s WHERE s.network = a.network AND s.address = a.address), 0))
          AND NOT EXISTS (
            SELECT 1 FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.status IN ('gas', 'transfer'))`,
     )
-    .all(network) as { address: string; derivation_index: number }[];
+    .all(network, Number(isTestnet(db))) as { address: string; derivation_index: number }[];
 }
+
+/**
+ * Test coins and real ones share the addresses, so a collection left open before the mode was switched
+ * must wait for its own mode: in the other one there is nothing on the address. Takes the mode, 0 or 1.
+ */
+export const SAME_MODE_SQL = `NOT EXISTS (SELECT 1 FROM payments p WHERE p.network = sweeps.network AND p.address = sweeps.address
+  GROUP BY p.address HAVING SUM(p.testnet = ?) = 0)`;
 
 export function openSweeps(db: DB, network: NetworkId): SweepRow[] {
   return db
-    .prepare("SELECT * FROM sweeps WHERE network = ? AND status IN ('gas', 'transfer') ORDER BY created_at")
-    .all(network) as SweepRow[];
+    .prepare(`SELECT * FROM sweeps WHERE network = ? AND status IN ('gas', 'transfer') AND ${SAME_MODE_SQL} ORDER BY created_at`)
+    .all(network, Number(isTestnet(db))) as SweepRow[];
 }
 
 export function createSweep(
