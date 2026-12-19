@@ -3,6 +3,7 @@ import { Link } from "../router";
 import { api, downloadBackup, type Backup } from "../api";
 import { ago, dt, fileSize } from "../fmt";
 import { IcFile, IcLock } from "../icons";
+import { OwnServer } from "../hosting";
 import { useSession } from "../session";
 import { Async, Badge, Card, Cmd, Field, FormError, Modal, ReauthModal, Spinner, Switch, useAction, useI18n, useLoad, useT } from "../ui";
 import { WordCheck, WordGrid } from "../words";
@@ -21,7 +22,9 @@ export function BackupSettings() {
             <DailyCard b={b} reload={reload} />
             <LockCard />
             <WordsCard confirmed={b.key_confirmed} reload={reload} />
-            <LostCard />
+            <OwnServer>
+              <LostCard />
+            </OwnServer>
             <WithdrawCard />
             <AutoNote auto={b.auto} />
           </>
@@ -187,22 +190,38 @@ function LockCard() {
 function WordsCard({ confirmed, reload }: { confirmed: boolean; reload: () => void }) {
   const t = useT();
   const s = useSession();
-  const [asking, setAsking] = useState(false);
-  const [shown, setShown] = useState<{ words: string[]; confirm_positions: number[] } | null>(null);
   return (
     <Card title={t.backup.wordsTitle} id="words" aside={confirmed ? <Badge tone="green">{t.backup.written}</Badge> : <Badge tone="amber">{t.backup.notWritten}</Badge>}>
       <p className="a-text a-sec">{t.backup.wordsText}</p>
       <div className="a-row">
-        <button type="button" className="a-btn" onClick={() => setAsking(true)}>
-          {t.backup.showWords}
-        </button>
+        <ShowWords
+          twoFa={s.twoFa}
+          onConfirmed={() => {
+            reload();
+            s.refresh();
+          }}
+        />
       </div>
+    </Card>
+  );
+}
+
+/** The button, "confirm it's you", the twelve words and the check that they are written down. */
+export function ShowWords({ twoFa, onConfirmed, className = "a-btn" }: { twoFa: boolean; onConfirmed: () => void; className?: string }) {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  const [shown, setShown] = useState<{ words: string[]; confirm_positions: number[] } | null>(null);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setAsking(true)}>
+        {t.backup.showWords}
+      </button>
       <ReauthModal
         open={asking}
         onClose={() => setAsking(false)}
         title={t.backup.showWords}
         confirmLabel={t.backup.show}
-        twoFa={s.twoFa}
+        twoFa={twoFa}
         onConfirm={async (r) => {
           const res = await api.showBackupKey(r);
           setAsking(false);
@@ -215,12 +234,11 @@ function WordsCard({ confirmed, reload }: { confirmed: boolean; reload: () => vo
           onClose={() => setShown(null)}
           onConfirmed={() => {
             setShown(null);
-            reload();
-            s.refresh();
+            onConfirmed();
           }}
         />
       )}
-    </Card>
+    </>
   );
 }
 
@@ -295,10 +313,12 @@ function WithdrawCard() {
         </button>
         {started && <span className="a-grn">{t.wallet.withdrawStarted}</span>}
       </div>
-      <p className="a-hint">{t.wallet.rescueHint}</p>
-      <Cmd cmd="docker exec sudopay rescue" />
-      <p className="a-hint">{t.wallet.exportHint}</p>
-      <Cmd cmd={`docker exec sudopay rescue export-key ${t.wallet.addressPlaceholder}`} />
+      <OwnServer>
+        <p className="a-hint">{t.wallet.rescueHint}</p>
+        <Cmd cmd="docker exec sudopay rescue" />
+        <p className="a-hint">{t.wallet.exportHint}</p>
+        <Cmd cmd={`docker exec sudopay rescue export-key ${t.wallet.addressPlaceholder}`} />
+      </OwnServer>
       <p className="a-hint">{t.wallet.btcRescue}</p>
       <ReauthModal
         open={asking}

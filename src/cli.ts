@@ -14,6 +14,8 @@ import { getCollectAddress, setCollectAddress } from "./sweep/common.js";
 import { setSetting } from "./db/settings.js";
 import { tryLock, unlock } from "./sweep/lock.js";
 import type { DB } from "./db/index.js";
+import { applyHosting } from "./hosted.js";
+import { backupNow } from "./db/backup.js";
 import { getXpub, getXpubText, xpubFamily } from "./chain/merchant-xpub.js";
 import { EsploraPool, utxoChain, utxoSources } from "./chain/utxo-sources.js";
 import { deriveAddress } from "./chain/xpub.js";
@@ -21,6 +23,8 @@ import { deriveAddress } from "./chain/xpub.js";
 /**
  * Server-side maintenance commands, run inside the container:
  *   docker exec sudopay reset-password
+ *   docker exec sudopay node dist/cli.js backup     a consistent copy of the database in /data/backups now
+ *   docker exec sudopay node dist/cli.js hosted ... called by whoever hosts this shop, see hosted.ts
  *   docker exec sudopay rescue                      collect all USDT now; list BTC/LTC addresses with coins
  *   docker exec sudopay rescue export-key <address> print one receiving address's private key
  *   docker exec -it sudopay rescue words            the old server is gone: collect its USDT with its written-down words
@@ -47,6 +51,12 @@ async function main() {
       console.log("Change it in the admin after logging in.");
       return;
     }
+    case "hosted":
+      console.log(JSON.stringify(applyHosting(db, JSON.parse(args[0] ?? "{}"))));
+      return;
+    case "backup":
+      console.log(backupNow(db, cfg.backupDir));
+      return;
     case "rescue": {
       if (args[0] === "words") return rescueWords(db, Number(args[1] ?? 2000));
       const keyring = new Keyring(loadOrCreateMnemonic(cfg.dataDir));
@@ -54,7 +64,7 @@ async function main() {
       return rescue(db, keyring);
     }
     default:
-      console.log("Usage: sudopay-cli reset-password | rescue | rescue words [how many addresses] | rescue export-key <address>");
+      console.log("Usage: sudopay-cli reset-password | backup | rescue | rescue words [how many addresses] | rescue export-key <address>");
       process.exitCode = 1;
   }
 }

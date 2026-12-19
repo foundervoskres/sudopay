@@ -53,6 +53,8 @@ export interface AppContext {
   now?: () => number;
   /** Public live demo (SUDOPAY_DEMO=1): open login, dangerous actions off, a fresh invoice at /demo/pay. */
   demo?: boolean;
+  /** Hosted for the owner: no server commands in the admin, links to the hosting instead. */
+  cloudUrl?: string | null;
 }
 
 /** In the demo only these admin changes are allowed; everything else that writes is refused. */
@@ -107,7 +109,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   }
 
   // ---- first-run setup ------------------------------------------------------
-  app.get("/api/setup", async () => ({ needed: !getOwner(ctx.db), ...(ctx.demo ? { demo: true } : {}) }));
+  app.get("/api/setup", async () => ({ needed: !getOwner(ctx.db), ...(ctx.demo ? { demo: true } : {}), ...(ctx.cloudUrl ? { cloud_url: ctx.cloudUrl } : {}) }));
 
   // ---- live demo ----------------------------------------------------------------
   if (ctx.demo) {

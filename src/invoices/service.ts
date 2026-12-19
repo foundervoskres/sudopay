@@ -2,6 +2,7 @@ import type { DB } from "../db/index.js";
 import { randomToken } from "../auth/tokens.js";
 import { formatCents, fromUnits } from "../money/decimal.js";
 import { NETWORKS, type NetworkId } from "../money/networks.js";
+import { getSetting } from "../db/settings.js";
 import { enqueueEvent } from "../webhooks/outbox.js";
 import { notify } from "../notify/telegram.js";
 import { paid, underpaid } from "../notify/messages.js";
@@ -78,7 +79,13 @@ export class InvoiceError extends Error {
   }
 }
 
+/** Set by the hosting (see hosted.ts): nothing new is handed out, what is already out keeps working. */
+export function assertNotPaused(db: DB): void {
+  if (getSetting<boolean>(db, "paused")) throw new InvoiceError("paused", "This shop is paused and does not take new payments");
+}
+
 export function createInvoice(db: DB, input: CreateInvoiceInput, now = Date.now()): InvoiceRow {
+  assertNotPaused(db);
   const rules = getRules(db);
   const networks = input.networks?.length ? [...new Set(input.networks)] : rules.enabledNetworks.filter((n) => networkAvailable(db, n));
   const disabled = networks.filter((n) => !rules.enabledNetworks.includes(n));

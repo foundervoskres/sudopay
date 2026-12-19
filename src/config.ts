@@ -10,6 +10,10 @@ export interface Config {
   publicUrl: string;
   /** Public live demo: fresh demo data on every start, open login, dangerous actions off. */
   demo: boolean;
+  /** The install code, when whoever starts the server has to know it beforehand. Default: a random one, printed in the log. */
+  setupCode: string | null;
+  /** Set when someone hosts this shop for the owner: where they reset the password and pay for the hosting. */
+  cloudUrl: string | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -26,5 +30,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     backupDir: path.join(dataDir, "backups"),
     publicUrl: (env.SUDOPAY_PUBLIC_URL ?? env.RENDER_EXTERNAL_URL ?? `http://localhost:${port}`).replace(/\/+$/, ""),
     demo: env.SUDOPAY_DEMO === "1",
+    setupCode: env.SUDOPAY_SETUP_CODE?.trim() || null,
+    cloudUrl: env.SUDOPAY_CLOUD_URL?.replace(/\/+$/, "") || null,
   };
 }

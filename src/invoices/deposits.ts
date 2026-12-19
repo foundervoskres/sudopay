@@ -13,7 +13,7 @@ import { familyOf, nextIndex } from "./addresses.js";
 import { customerFeeCents } from "./network-fee.js";
 import { networkAvailable } from "../chain/available.js";
 import { getRules } from "./rules.js";
-import { InvoiceError } from "./service.js";
+import { assertNotPaused, InvoiceError } from "./service.js";
 
 /**
  * Deposits: one permanent address per customer and network, for services with a balance.
@@ -42,6 +42,7 @@ export function depositAddress(db: DB, keyring: Keyring, customerId: string, net
       .prepare("SELECT id, customer_id, network, address, created_at FROM deposit_addresses WHERE customer_id = ? AND network = ? AND family = ?")
       .get(customerId, network, family) as DepositAddress | undefined;
     if (existing) return existing;
+    assertNotPaused(db);
 
     const index = nextIndex(db, family);
     const address = keys ? keyring.receiving(keys, index).address : deriveAddress(getXpub(db, coin!)!, index);

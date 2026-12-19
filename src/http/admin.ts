@@ -111,6 +111,9 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     return {
       testnet: isTestnet(db),
       ...(ctx.demo ? { demo: true } : {}),
+      paused: getSetting<boolean>(db, "paused") ?? false,
+      /** The hosting has to be paid by this time; null when there is nothing to remind of. */
+      pay_before: getSetting<number>(db, "pay_before") ?? null,
       checklist,
       backup_daily: !!getAutoBackup(db),
       two_fa_skipped: getSetting<boolean>(db, "two_fa_skipped") ?? false,

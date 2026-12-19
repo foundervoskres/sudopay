@@ -6,13 +6,15 @@ import { Addr, Badge, Callout, Cmd, CopyButton, Ends, ExtLink, Field, FormError,
 import { Splash } from "../../Splash";
 import { AuthFrame } from "./AuthFrame";
 import { TwoFaSetup } from "../settings/Access";
+import { ShowWords } from "../settings/Backup";
 import { WordCheck, WordGrid } from "../words";
 import { CoinName } from "./Wallet";
 import { gasCoin, needsType } from "./WalletParts";
 import { NetIcon } from "../../NetIcon";
 import { ModeSwitch, NetLabel } from "../NetworkMode";
 import { TestnetCoins } from "../TestnetCoins";
-import { IcCheck, IcCode, IcGas, IcInvoices } from "../icons";
+import { IcCheck, IcCode, IcGas, IcInvoices, IcWallet } from "../icons";
+import { OwnServer, useCloud } from "../hosting";
 
 type Step = "code" | "owner" | "wallet" | "done";
 const STEPS: Step[] = ["code", "owner", "wallet", "done"];
@@ -42,13 +44,16 @@ const save = (s: Saved | null) => {
   }
 };
 
+/** A link with the install code in it (/setup#code=...) skips the first step. After the # it never reaches a server log. */
+const codeFromLink = () => new URLSearchParams(window.location.hash.slice(1)).get("code") ?? "";
+
 const isHttp = () => window.location.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 
 export function Setup() {
   const t = useT();
   const [state, setState] = useState<Saved | null>(null);
   const [restore, setRestore] = useState(false);
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(codeFromLink);
   const [codeError, setCodeError] = useState<string | null>(null);
   /** Kept in memory only, for the wallet step's confirmation. */
   const password = useRef("");
@@ -63,7 +68,7 @@ export function Setup() {
       const needed = await api.setupNeeded().then((r) => r.needed, () => true);
       if (needed) {
         save(null);
-        setState({ step: "code", ownerCreated: false, username: "", twoFa: false, selected: [] });
+        setState({ step: codeFromLink() ? "owner" : "code", ownerCreated: false, username: "", twoFa: false, selected: [] });
         return;
       }
       const me = await api.me().catch(() => null);
@@ -142,6 +147,7 @@ export function Setup() {
         ) : (
           <DoneStep
             selected={state.selected}
+            twoFa={state.twoFa}
             onBack={() => go({ step: "wallet" })}
             onFinish={() => {
               save(null);
@@ -208,6 +214,7 @@ function Nav({
 
 function CodeStep({ code, setCode, error, onNext, onRestore }: { code: string; setCode: (c: string) => void; error: string | null; onNext: () => void; onRestore: () => void }) {
   const t = useT();
+  const cloud = useCloud();
   return (
     <form
       className="a-stack-lg"
@@ -216,14 +223,16 @@ function CodeStep({ code, setCode, error, onNext, onRestore }: { code: string; s
         if (code.trim()) onNext();
       }}
     >
-      <StepHead title={t.setup.codeTitle} text={t.setup.codeText} />
+      <StepHead title={t.setup.codeTitle} text={cloud ? t.cloud.codeText : t.setup.codeText} />
       <Field label={t.setup.code} error={error}>
         <input className="a-input a-mono a-code-input" value={code} onChange={(e) => setCode(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
       </Field>
-      <div className="a-stack-sm">
-        <span className="a-hint">{t.setup.codeWhere}</span>
-        <Cmd cmd="docker logs sudopay 2>&1 | grep -A1 'install code'" />
-      </div>
+      <OwnServer>
+        <div className="a-stack-sm">
+          <span className="a-hint">{t.setup.codeWhere}</span>
+          <Cmd cmd="docker logs sudopay 2>&1 | grep -A1 'install code'" />
+        </div>
+      </OwnServer>
       <p className="a-text">
         {t.setup.moving}{" "}
         <button type="button" className="a-link-btn" onClick={onRestore}>
@@ -266,6 +275,7 @@ function OwnerStep({
   const reauth: Reauth = password ? { password } : r;
   const act = useAction();
   const twoFaAct = useAction();
+  const cloud = useCloud();
 
   if (!state.ownerCreated) {
     const short = pw.length > 0 && pw.length < 10;
@@ -289,7 +299,7 @@ function OwnerStep({
           if (ok) onCreated(username.trim(), pw);
         }}
       >
-        <StepHead title={t.setup.ownerTitle} text={t.setup.ownerText} />
+        <StepHead title={t.setup.ownerTitle} text={cloud ? t.cloud.ownerText : t.setup.ownerText} />
         <p className="a-text">
           {t.setup.moving}{" "}
           <button type="button" className="a-link-btn" onClick={onRestore}>
@@ -371,6 +381,7 @@ const isKeyCoin = (n: NetworkId): n is "btc" | "ltc" => n === "btc" || n === "lt
 function WalletStep({ state, password, onNext, onBack }: { state: Saved; password: string; onNext: (selected: NetworkId[]) => void; onBack: () => void }) {
   const t = useT();
   const twoFa = state.twoFa;
+  const cloud = useCloud();
   const [nets, setNets] = useState<Networks | null>(null);
   const [selected, setSelected] = useState<NetworkId[]>(state.selected);
   const [creating, setCreating] = useState(false);
@@ -384,7 +395,7 @@ function WalletStep({ state, password, onNext, onBack }: { state: Saved; passwor
   useEffect(() => {
     api.networks().then((n) => {
       setNets(n);
-      if (!state.selected.length) setSelected(n.enabled.filter((id) => TOKEN_NETS.includes(id)));
+      if (!state.selected.length) setSelected(n.enabled);
     }, act.setError);
     // Back from the last step: what was saved is still in the fields.
     api.wallet().then((w) => setV({ usdt_trc20: w.collect.usdt_trc20 ?? "", usdt_bep20: w.collect.usdt_bep20 ?? "", btc: w.xpubs.btc?.xpub ?? "", ltc: w.xpubs.ltc?.xpub ?? "" }), () => undefined);
@@ -398,6 +409,16 @@ function WalletStep({ state, password, onNext, onBack }: { state: Saved; passwor
   const toggle = (id: NetworkId, on: boolean) => setSelected(on ? NETWORK_ORDER.filter((n) => n === id || selected.includes(n)) : selected.filter((n) => n !== id));
   const valid = (n: NetworkId) => (n === "usdt_trc20" ? isTron(v[n]) : n === "usdt_bep20" ? isEvm(v[n]) : v[n].trim().length >= 20);
   const reauth: Reauth = !twoFa && password ? { password } : r;
+
+  // Whoever comes to the hosting rarely has an xpub at hand: there the button comes before the fields.
+  const create = (
+    <div className="a-row a-between a-wrap">
+      <span className="a-sec">{t.setup.noWallet}</span>
+      <button type="button" className="a-link-btn a-strong" onClick={() => setCreating(true)}>
+        {t.setup.createHere}
+      </button>
+    </div>
+  );
 
   if (first) return <FirstAddresses first={first} onNext={() => onNext(sel)} />;
   if (creating) return <CreateWallet sel={sel} testnet={nets.testnet} twoFa={twoFa} password={password} onNext={() => onNext(sel)} onBack={() => setCreating(false)} />;
@@ -428,6 +449,7 @@ function WalletStep({ state, password, onNext, onBack }: { state: Saved; passwor
         />
         {nets.testnet && <p className="a-hint">{t.nets.testNote}</p>}
       </div>
+      {!!sel.length && cloud && create}
       <section className="a-wblock a-scoins">
         {NETWORK_ORDER.map((n) => {
           const on = here(n) && selected.includes(n);
@@ -466,12 +488,7 @@ function WalletStep({ state, password, onNext, onBack }: { state: Saved; passwor
       <StepReauth twoFa={twoFa} password={password} value={r} onChange={setR} />
       <FormError error={act.error} />
       {sel.length ? (
-        <div className="a-row a-between a-wrap">
-          <span className="a-sec">{t.setup.noWallet}</span>
-          <button type="button" className="a-link-btn a-strong" onClick={() => setCreating(true)}>
-            {t.setup.createHere}
-          </button>
-        </div>
+        !cloud && create
       ) : (
         <p className="a-hint a-amb">{t.setup.pickOne}</p>
       )}
@@ -668,13 +685,17 @@ function CreateWallet({ sel, testnet, twoFa, password, onNext, onBack }: { sel: 
 // ---- 3. done --------------------------------------------------------------------------------
 
 /** Three things to do next, none of them required. */
-function DoneStep({ selected, onBack, onFinish }: { selected: NetworkId[]; onBack: () => void; onFinish: () => void }) {
+function DoneStep({ selected, twoFa, onBack, onFinish }: { selected: NetworkId[]; twoFa: boolean; onBack: () => void; onFinish: () => void }) {
   const { t } = useI18n();
   const [nets, setNets] = useState<Networks | null>(null);
   const [gasOpen, setGasOpen] = useState(false);
   const [key, setKey] = useState<string | null>(null);
   const [checkout, setCheckout] = useState<string | null>(null);
+  const [written, setWritten] = useState(false);
+  const cloud = useCloud();
   const tokens = TOKEN_NETS.filter((n) => selected.includes(n));
+  /** The hosting keeps the BNB wallet filled. */
+  const gas = tokens.filter((n) => !(cloud && n === "usdt_bep20"));
   const see = useAction();
   const keyAct = useAction();
   useEffect(() => {
@@ -724,9 +745,17 @@ function DoneStep({ selected, onBack, onFinish }: { selected: NetworkId[]; onBac
         </NextThing>
         {tokens.length > 0 && (
           <NextThing
+            icon={<IcWallet />}
+            title={t.setup.wordsTitle}
+            text={t.setup.wordsText}
+            action={written ? <Badge tone="green">{t.backup.written}</Badge> : <ShowWords twoFa={twoFa} onConfirmed={() => setWritten(true)} className="a-btn sm" />}
+          />
+        )}
+        {gas.length > 0 && cloud !== undefined && (
+          <NextThing
             icon={<IcGas />}
             title={t.setup.gasTitle}
-            text={t.setup.gasText(tokens.map(gasCoin).join(t.setup.and))}
+            text={t.setup.gasText(gas.map(gasCoin).join(t.setup.and))}
             action={
               <button type="button" className="a-btn sm" aria-expanded={gasOpen} disabled={!nets} onClick={() => setGasOpen(!gasOpen)}>
                 {gasOpen ? t.setup.hide : t.setup.showAddresses}
@@ -734,8 +763,8 @@ function DoneStep({ selected, onBack, onFinish }: { selected: NetworkId[]; onBac
             }
           >
             {gasOpen && nets && (
-              <div className={tokens.length > 1 ? "a-gas-grid" : undefined}>
-                {tokens.map((n) => {
+              <div className={gas.length > 1 ? "a-gas-grid" : undefined}>
+                {gas.map((n) => {
                   const address = n === "usdt_trc20" ? nets.gas.tron : nets.gas.evm;
                   return (
                     <div key={n} className="a-inset a-gas">

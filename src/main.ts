@@ -4,6 +4,7 @@ import { scheduleBackups } from "./db/backup.js";
 import { applyPendingRestore, skipAddressIndexes } from "./db/archive.js";
 import fs from "node:fs";
 import { createOwner, getOwner } from "./auth/owner.js";
+import { hostedDefaults, releaseFromHosting } from "./hosted.js";
 import { seedDemo } from "./demo.js";
 import { randomToken } from "./auth/tokens.js";
 import { buildApp } from "./http/app.js";
@@ -43,6 +44,9 @@ async function main() {
     log("restored from backup (previous files kept in the backups folder)");
   }
 
+  if (cfg.cloudUrl) hostedDefaults(db);
+  else releaseFromHosting(db);
+
   const keyring = new Keyring(loadOrCreateMnemonic(cfg.dataDir));
   if (cfg.demo) {
     await createOwner(db, "demo", randomToken(24));
@@ -51,7 +55,10 @@ async function main() {
   }
 
   let setupCode: string | undefined;
-  if (!getOwner(db)) {
+  if (!getOwner(db) && cfg.setupCode) {
+    setupCode = cfg.setupCode;
+    log("First start: the install code is the one from SUDOPAY_SETUP_CODE");
+  } else if (!getOwner(db)) {
     setupCode = randomToken(9);
     log("=".repeat(60));
     log(`First start. Open ${cfg.publicUrl} and enter this install code:`);
@@ -71,6 +78,7 @@ async function main() {
     trustProxy: process.env.SUDOPAY_TRUST_PROXY === "1",
     restart: () => void shutdown("restore"),
     demo: cfg.demo,
+    cloudUrl: cfg.cloudUrl,
   });
   await app.listen({ port: cfg.port, host: cfg.host });
   log(`SudoPay listening on ${cfg.host}:${cfg.port}`);

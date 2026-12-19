@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { navigate, useLocation } from "../router";
-import { Cmd, Field, FormError, Spinner, useAction, useI18n } from "../ui";
+import { Field, FormError, Spinner, useAction, useI18n } from "../ui";
+import { ForgotPassword } from "../hosting";
 import { AuthFrame } from "./AuthFrame";
 import { Demo } from "./Demo";
 
@@ -97,8 +98,7 @@ export function Login() {
         </button>
         {forgot && (
           <div className="a-stack-sm">
-            <p className="a-hint">{t.login.forgotText}</p>
-            <Cmd cmd="docker exec sudopay reset-password" />
+            <ForgotPassword text={t.login.forgotText} />
           </div>
         )}
       </div>

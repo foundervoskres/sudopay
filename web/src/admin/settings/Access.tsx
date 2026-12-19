@@ -2,7 +2,8 @@ import { useState } from "react";
 import { api } from "../api";
 import { navigate } from "../router";
 import { useSession } from "../session";
-import { Badge, Card, Cmd, Field, FormError, Modal, QrCode, ReauthModal, Spinner, useAction, useT } from "../ui";
+import { ForgotPassword } from "../hosting";
+import { Badge, Card, Field, FormError, Modal, QrCode, ReauthModal, Spinner, useAction, useT } from "../ui";
 
 export function AccessSettings() {
   const t = useT();
@@ -53,8 +54,7 @@ function PasswordCard() {
           </button>
         </div>
       </form>
-      <p className="a-hint">{t.access.forgot}</p>
-      <Cmd cmd="docker exec sudopay reset-password" />
+      <ForgotPassword text={t.access.forgot} />
     </Card>
   );
 }

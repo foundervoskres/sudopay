@@ -142,6 +142,10 @@ export interface Overview {
   testnet: boolean;
   /** The public live demo: 2FA can't be turned on there. */
   demo?: boolean;
+  /** Hosted and not paid for: no new payments. */
+  paused: boolean;
+  /** Hosted: pay by this time (ms); null when there is nothing to remind of. */
+  pay_before: number | null;
   checklist: Checklist;
   /** The backup goes to Telegram every day. */
   backup_daily: boolean;
@@ -379,7 +383,7 @@ const getPage = <T,>(url: string, q: Record<string, string | number | undefined>
 };
 
 export const api = {
-  setupNeeded: () => get<{ needed: boolean; demo?: boolean }>("/api/setup"),
+  setupNeeded: () => get<{ needed: boolean; demo?: boolean; cloud_url?: string }>("/api/setup"),
   demoLogin: () => post<{ ok: true }>("/api/demo/login"),
   setup: (b: { code: string; username: string; password: string }) => post<{ ok: true }>("/api/setup", b),
   restore: (b: { code: string; password: string; file: string }) => post<{ ok: true; restarting: boolean }>("/api/setup/restore", b),

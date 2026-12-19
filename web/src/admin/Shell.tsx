@@ -6,7 +6,9 @@ import { getTheme, setTheme, type Theme } from "./theme";
 import { Link, match, navigate, type Loc } from "./router";
 import { SessionContext, useSession } from "./session";
 import { SkipTwoFa } from "./SkipTwoFa";
-import { Modal, Segmented, useI18n, useT } from "./ui";
+import { ExtLink, Modal, Segmented, useI18n, useT } from "./ui";
+import { dt } from "./fmt";
+import { useCloud } from "./hosting";
 import { IcAuto, IcBack, IcHealth, IcInvoices, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSun, IcTopups, IcWallet, IcWarn } from "./icons";
 import { CreateInvoiceModal } from "./pages/CreateInvoice";
 import { OverviewPage } from "./pages/Overview";
@@ -303,11 +305,28 @@ function TabBar({ section }: { section: string }) {
 }
 
 function Banners() {
-  const t = useT();
+  const { t, lang } = useI18n();
+  const cloud = useCloud();
   const s = useSession();
   if (!s.overview) return null;
   const http = window.location.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
   const items: ReactNode[] = [];
+  const { paused, pay_before } = s.overview;
+  if (paused || pay_before)
+    items.push(
+      <Banner
+        key="hosting"
+        title={paused ? t.cloud.pausedTitle : t.cloud.payTitle(dt(pay_before!, lang))}
+        text={paused ? t.cloud.pausedText : t.cloud.payText}
+        action={
+          cloud && (
+            <ExtLink href={`${cloud}/pay/${window.location.hostname.split(".")[0]}`} className="a-btn sm">
+              {t.cloud.pay}
+            </ExtLink>
+          )
+        }
+      />,
+    );
   if (http)
     items.push(
       <Banner key="http" title={t.banner.httpTitle} text={t.banner.httpText} action={<Link to="/admin#domain" className="a-btn sm">{t.banner.httpAction}</Link>} />,
