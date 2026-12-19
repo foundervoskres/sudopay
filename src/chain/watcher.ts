@@ -20,9 +20,13 @@ import { openCheckouts } from "./open-checkouts.js";
  * - Blocks after the finalized head are scanned too, to show "transfer seen" quickly; those
  *   payments stay `detected` until a finalized scan confirms them, or are dropped if it doesn't.
  * - Before a payment is confirmed, the transaction is rechecked in a second source by hash.
+ * - An empty answer may come from a node that lags behind the one that named the finalized block.
+ *   So every pass reads the last minutes again, and a seen payment is dropped only by its receipt.
  */
 
 export const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+const REREAD_SEC = 5 * 60;
 
 interface Log {
   address: string;
@@ -55,6 +59,18 @@ export interface Transfer {
   amount: bigint;
   block: number;
   time: number;
+}
+
+/** A payment already in the database. */
+interface SeenPayment {
+  id: string;
+  invoice_id: string | null;
+  address: string;
+  from_address: string | null;
+  tx_hash: string;
+  output_index: number;
+  amount: string;
+  seen_at: number;
 }
 
 export interface TickResult {
@@ -98,6 +114,7 @@ export class TokenWatcher {
     let scannedTo = cursor.block;
 
     const headTime = Number(head.timestamp) * 1000;
+    let reread = Math.ceil(REREAD_SEC / this.chain.blockTimeSec); // once a pass, not for every range
     while (scannedTo < finalized) {
       // Only sources that still keep logs this old. If none does (the server was off longer
       // than they keep history), skip ahead and tell the merchant which invoices to check.
@@ -113,25 +130,22 @@ export class TokenWatcher {
         scannedTo = jump;
         continue;
       }
-      const from = scannedTo + 1;
+      const from = Math.max(1, scannedTo + 1 - reread);
+      reread = 0;
       const to = Math.min(finalized, from + this.chain.logRange - 1);
       const transfers = watched.size ? await this.transfers(from, to, watched, keeps) : [];
-      for (const t of transfers) await this.recheck(t);
+      for (const t of transfers) if (!this.isConfirmed(t)) await this.recheck(t);
+      const { found, gone } = await this.missing(transfers, to);
       const toTime = to === finalized ? Number(head.timestamp) * 1000 : await this.blockTime(to);
       const touched = this.db.transaction(() => {
         const ids = new Set<string>();
-        for (const t of transfers) {
+        for (const t of [...transfers, ...found]) {
+          if (this.isConfirmed(t)) continue;
           const id = this.upsertPayment(t, "confirmed", now);
           if (id) ids.add(id);
           confirmed++;
         }
         // A `detected` payment the finalized chain does not contain was replaced or dropped.
-        const gone = this.db
-          .prepare(
-            `SELECT id, invoice_id FROM payments
-             WHERE network = ? AND status = 'detected' AND block_height IS NOT NULL AND block_height <= ?`,
-          )
-          .all(this.chain.network, to) as { id: string; invoice_id: string | null }[];
         for (const g of gone) {
           this.db.prepare("UPDATE payments SET status = 'dropped' WHERE id = ?").run(g.id);
           if (g.invoice_id) ids.add(g.invoice_id);
@@ -241,8 +255,63 @@ export class TokenWatcher {
         // try the next one
       }
     }
-    const ok =
-      receipt &&
+    if (!receipt || !this.carries(receipt, t)) throw new Error(`${this.chain.network}: transfer ${t.txHash}:${t.logIndex} not confirmed by a second source`);
+  }
+
+  /** Payments seen before that the finalized logs up to `to` should contain and don't. */
+  private async missing(transfers: Transfer[], to: number): Promise<{ found: Transfer[]; gone: SeenPayment[] }> {
+    const here = new Set(transfers.map((t) => this.paymentId(t)));
+    const rows = this.db
+      .prepare(
+        `SELECT id, invoice_id, address, from_address, tx_hash, output_index, amount, seen_at FROM payments
+         WHERE network = ? AND status = 'detected' AND block_height IS NOT NULL AND block_height <= ?`,
+      )
+      .all(this.chain.network, to) as SeenPayment[];
+    const found: Transfer[] = [];
+    const gone: SeenPayment[] = [];
+    for (const p of rows) {
+      if (here.has(p.id)) continue;
+      const t = await this.lookUp(p, to);
+      if (t === "gone") gone.push(p);
+      else if (t) found.push(t); // otherwise unclear: asked again on the next pass
+    }
+    return { found, gone };
+  }
+
+  /** The transfer by its receipt. "gone": two sources don't know it, or it failed. null: can't tell yet. */
+  private async lookUp(p: SeenPayment, finalized: number): Promise<Transfer | "gone" | null> {
+    const [first, ...others] = this.pool.endpoints;
+    let without = 0;
+    for (const ep of [...others, first!]) {
+      let r: Receipt | null;
+      try {
+        r = await this.pool.callSource<Receipt | null>(ep.name, "eth_getTransactionReceipt", [this.rpcHash(p.tx_hash)]);
+      } catch {
+        continue;
+      }
+      if (!r) {
+        without++;
+        continue;
+      }
+      const t: Transfer = {
+        txHash: p.tx_hash,
+        logIndex: p.output_index,
+        from: p.from_address ?? "",
+        to: p.address,
+        amount: BigInt(p.amount),
+        block: Number(r.blockNumber),
+        time: p.seen_at,
+      };
+      if (!this.carries(r, t)) return "gone";
+      // Known to the first source only: the second one has to see it too.
+      return t.block > finalized || (ep === first && others.length) ? null : t;
+    }
+    return without >= Math.min(2, this.pool.endpoints.length) ? "gone" : null;
+  }
+
+  /** The transaction succeeded and holds this very transfer. */
+  private carries(receipt: Receipt, t: Transfer): boolean {
+    return (
       Number(receipt.status) === 1 &&
       receipt.logs.some(
         (l) =>
@@ -250,8 +319,8 @@ export class TokenWatcher {
           Number(l.logIndex) === t.logIndex &&
           l.topics[0]?.toLowerCase() === TRANSFER_TOPIC &&
           BigInt(l.data) === t.amount,
-      );
-    if (!ok) throw new Error(`${this.chain.network}: transfer ${t.txHash}:${t.logIndex} not confirmed by a second source`);
+      )
+    );
   }
 
   private async block(tag: string): Promise<Block> {
@@ -309,22 +378,34 @@ export class TokenWatcher {
 
   /** An unpaid invoice, or a customer looking at their top-up page. */
   private someonePaying(now: number): boolean {
-    return this.openInvoiceIds(now).size > 0 || openCheckouts(now).some((id) => id.startsWith("dep_"));
+    return this.openInvoiceIds(now, true).size > 0 || openCheckouts(now).some((id) => id.startsWith("dep_"));
   }
 
-  private openInvoiceIds(now: number): Set<string> {
+  /**
+   * Invoices to judge on every pass. An expired one is done soon after its late window; an open one
+   * stays until it is closed, however long the server was off. `payable`: can still be paid.
+   */
+  private openInvoiceIds(now: number, payable = false): Set<string> {
     const rows = this.db
       .prepare(
         `SELECT DISTINCT i.id FROM invoices i JOIN invoice_addresses a ON a.invoice_id = i.id
-         WHERE a.network = ? AND i.status IN ('pending', 'detected', 'expired') AND i.late_until > ?`,
+         WHERE a.network = ? AND (i.status IN ('pending', 'detected', 'expired') AND i.late_until > ? OR i.status IN ('pending', 'detected') AND NOT ?)`,
       )
-      .all(this.chain.network, now - 3_600_000) as { id: string }[];
+      .all(this.chain.network, now - 3_600_000, Number(payable)) as { id: string }[];
     return new Set(rows.map((r) => r.id));
+  }
+
+  private paymentId(t: Transfer): string {
+    return `${this.chain.network}:${t.txHash}:${t.logIndex}`;
+  }
+
+  private isConfirmed(t: Transfer): boolean {
+    return this.db.prepare("SELECT status FROM payments WHERE id = ?").pluck().get(this.paymentId(t)) === "confirmed";
   }
 
   /** Inserts or upgrades a payment. Returns the invoice it belongs to, if any. */
   private upsertPayment(t: Transfer, status: "detected" | "confirmed", now: number): string | null {
-    const id = `${this.chain.network}:${t.txHash}:${t.logIndex}`;
+    const id = this.paymentId(t);
     const owner = ownerOf(this.db, this.chain.network, t.to);
     const usdCents = unitsToCents(t.amount, "1", this.chain.decimals);
     const existing = this.db.prepare("SELECT status FROM payments WHERE id = ?").get(id) as { status: string } | undefined;

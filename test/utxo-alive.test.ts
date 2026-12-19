@@ -65,3 +65,17 @@ it("a first source stuck on an old block is reported", async () => {
   tips = { "mempool.space": 100, "blockstream.info": 103, "mempool.emzy.de": 103 };
   expect(await silentAfter(20)).toBe(true);
 });
+
+it("an invoice left open by a long outage is closed when the server comes back", async () => {
+  tips = { "mempool.space": 100, "blockstream.info": 100, "mempool.emzy.de": 100 };
+  db.prepare(
+    `INSERT INTO invoices (id, status, amount_cents, networks, created_at, expires_at, late_until, updated_at)
+     VALUES ('inv_1', 'pending', 1000, '["btc"]', ?, ?, ?, ?)`,
+  ).run(T0 - 72 * 60 * MIN, T0 - 71 * 60 * MIN, T0 - 48 * 60 * MIN, T0 - 72 * 60 * MIN);
+  db.prepare(
+    `INSERT INTO invoice_addresses (invoice_id, network, address, derivation_index, rate, network_fee_cents, total_cents, amount_due, created_at)
+     VALUES ('inv_1', 'btc', 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu', 0, '60000', 0, 1000, '16667', ?)`,
+  ).run(T0 - 72 * 60 * MIN);
+  await silentAfter(1);
+  expect(db.prepare("SELECT status FROM invoices WHERE id = 'inv_1'").pluck().get()).toBe("expired");
+});

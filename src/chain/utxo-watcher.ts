@@ -321,11 +321,12 @@ export class UtxoWatcher {
     return map;
   }
 
+  /** An open invoice stays here until it is closed, however long the server was off. */
   private openInvoiceIds(now: number): string[] {
     return (this.db
       .prepare(
         `SELECT DISTINCT i.id FROM invoices i JOIN invoice_addresses a ON a.invoice_id = i.id
-         WHERE a.network = ? AND i.status IN ('pending', 'detected', 'expired') AND i.late_until > ?`,
+         WHERE a.network = ? AND (i.status IN ('pending', 'detected') OR i.status = 'expired' AND i.late_until > ?)`,
       )
       .all(this.coin, now - 3_600_000) as { id: string }[]).map((r) => r.id);
   }
