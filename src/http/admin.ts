@@ -89,8 +89,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     };
     const attention = [
       ...(db
-        .prepare("SELECT id, network, address, error FROM sweeps WHERE status = 'review' ORDER BY updated_at DESC")
-        .all() as { id: string; network: string; address: string; error: string }[]).map((s) => ({
+        .prepare("SELECT id, network, address, error, COALESCE(transfer_tx, gas_tx) AS tx_hash FROM sweeps WHERE status = 'review' ORDER BY updated_at DESC")
+        .all() as { id: string; network: string; address: string; error: string; tx_hash: string | null }[]).map((s) => ({
         kind: "sweep_review",
         ...s,
       })),

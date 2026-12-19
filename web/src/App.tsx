@@ -385,6 +385,7 @@ export function App({ sample }: { sample?: Invoice }) {
             </span>
           )}
         </div>
+        {m.mode === "under" && rows(t.rowReceived)}
         <Details inv={inv} m={m} t={t} l={l} />
       </>
     );

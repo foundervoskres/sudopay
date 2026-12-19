@@ -63,7 +63,7 @@ export interface Checklist {
 }
 
 export type Attention =
-  | { kind: "sweep_review"; id: string; network: NetworkId; address: string; error: string | null }
+  | { kind: "sweep_review"; id: string; network: NetworkId; address: string; error: string | null; tx_hash: string | null }
   | { kind: "invoice_review" | "invoice_underpaid"; id: string }
   | { kind: "payment_without_invoice"; id: string; network: NetworkId; address: string; amount: string; tx_hash: string; invoice_id: string }
   | { kind: "deposit_review"; id: string; network: NetworkId; address: string; amount: string; tx_hash: string; customer_id: string }

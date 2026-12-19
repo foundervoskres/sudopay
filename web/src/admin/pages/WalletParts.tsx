@@ -432,15 +432,18 @@ export function SweepJournal({ count, rules, reload }: { count: Wallet["sweeps"]
               </div>
               {rows.map((x) => {
                 const prefix = s.networks?.explorer_tx[x.network];
-                const tx = x.transfer_tx ? txUrl(prefix, x.transfer_tx) : null;
+                const hash = x.transfer_tx ?? x.gas_tx; // the gas goes first
+                const tx = hash && txUrl(prefix, hash);
+                const gasTx = x.gas_tx && txUrl(prefix, x.gas_tx);
+                const gas = x.gas_spent ? `${gasAmount(x.gas_spent)} ${gasCoin(x.network)}` : "";
                 return (
                   <div key={x.id} className="a-tr" role="row" title={x.error ?? `${coinOf(x.network)} · ${x.address}`}>
                     <span>
                       <NetIcon id={x.network} size={20} />
                     </span>
                     <span className="a-time a-sec">{dt(x.created_at, lang)}</span>
-                    <span className="a-mono">{tx ? <ExtLink href={tx}>{shortHash(x.transfer_tx!)}</ExtLink> : <span className="a-sec">{shortAddr(x.address)}</span>}</span>
-                    <span className="r a-sec">{x.gas_spent ? `${gasAmount(x.gas_spent)} ${gasCoin(x.network)}` : ""}</span>
+                    <span className="a-mono">{tx ? <ExtLink href={tx}>{shortHash(hash!)}</ExtLink> : <span className="a-sec">{shortAddr(x.address)}</span>}</span>
+                    <span className="r a-sec">{gas && gasTx ? <ExtLink href={gasTx}>{gas}</ExtLink> : gas}</span>
                     <span className="r a-num">{coin(x.amount)} USDT</span>
                     <span className="r">
                       {x.status === "review" ? (

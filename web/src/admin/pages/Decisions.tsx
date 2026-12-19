@@ -124,8 +124,10 @@ export function AttentionDecision({ item, onDone }: { item: Attention; onDone: (
   }
   if (item.kind === "sweep_review") {
     const addr = addressUrl(ex[item.network], item.address);
+    const tx = item.tx_hash ? txUrl(ex[item.network], item.tx_hash) : null;
     return (
       <Notice network={item.network} title={t.dec.sweepTitle(chainOf(item.network))} text={t.dec.sweepWhat(shortAddr(item.address), item.error)}>
+        {tx && <ExtLink href={tx} className="a-link">{t.dec.openTx}</ExtLink>}
         {addr && <ExtLink href={addr} className="a-link">{t.dec.openAddress}</ExtLink>}
         <ActButton run={() => api.recheckSweep(item.id)} onDone={onDone}>
           {t.dec.recheckShort}
