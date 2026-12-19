@@ -64,7 +64,7 @@ describe("admin", () => {
   });
 
   it("turns 2FA on; then login and dangerous actions need the code", async () => {
-    const setup = (await call("POST", "/2fa/setup")).json();
+    const setup = (await call("POST", "/2fa/setup", { password: PASSWORD })).json();
     expect(setup.otpauth_url).toContain("otpauth://totp/");
     expect((await call("POST", "/2fa/enable", { code: "000000" })).statusCode).toBe(400);
     expect((await call("POST", "/2fa/enable", { code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(200);
@@ -93,12 +93,34 @@ describe("admin", () => {
     expect(await language()).toBeNull();
   });
 
+  it("an open session alone can't set up its own 2FA", async () => {
+    expect((await call("POST", "/2fa/setup")).statusCode).toBe(403);
+    const denied = await call("POST", "/2fa/setup", { password: "wrong one!!" });
+    expect(denied.json().error.code).toBe("reauth_failed");
+    expect(denied.json().secret).toBeUndefined();
+    expect((await call("POST", "/2fa/enable", { code: "000000" })).json().error.code).toBe("setup_first");
+  });
+
+  it("stops guessing of the 2FA code", async () => {
+    const setup = (await call("POST", "/2fa/setup", { password: PASSWORD })).json();
+    await call("POST", "/2fa/enable", { code: totpCode(setup.secret, Date.now()) });
+    for (let i = 0; i < 10; i++) expect((await call("POST", "/2fa/disable", { code: "abc" })).statusCode).toBe(403);
+    expect((await call("POST", "/2fa/disable", { code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(429);
+  });
+
+  it("changes the password with 2FA on", async () => {
+    const setup = (await call("POST", "/2fa/setup", { password: PASSWORD })).json();
+    await call("POST", "/2fa/enable", { code: totpCode(setup.secret, Date.now()) });
+    expect((await call("POST", "/password", { current: "wrong one!!", password: "another long password" })).statusCode).toBe(403);
+    expect((await call("POST", "/password", { current: PASSWORD, password: "another long password" })).statusCode).toBe(200);
+  });
+
   it("stops asking for 2FA when the owner goes without it, and asks again after it was on", async () => {
     const skipped = async () => (await call("GET", "/overview")).json().two_fa_skipped;
     expect(await skipped()).toBe(false);
     expect((await call("POST", "/2fa/skip")).statusCode).toBe(200);
     expect(await skipped()).toBe(true);
-    const setup = (await call("POST", "/2fa/setup")).json();
+    const setup = (await call("POST", "/2fa/setup", { password: PASSWORD })).json();
     await call("POST", "/2fa/enable", { code: totpCode(setup.secret, Date.now()) });
     expect(await skipped()).toBe(false);
   });

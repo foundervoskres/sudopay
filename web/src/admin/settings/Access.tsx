@@ -63,32 +63,32 @@ function TwoFaCard() {
   const t = useT();
   const s = useSession();
   const [setup, setSetup] = useState<{ secret: string; otpauth_url: string } | null>(null);
-  const [disabling, setDisabling] = useState(false);
-  const act = useAction();
+  const [asking, setAsking] = useState<"enable" | "disable" | null>(null);
   return (
     <Card title={t.access.twoFaTitle} id="twofa" aside={s.twoFa ? <Badge tone="green">{t.access.on}</Badge> : <Badge tone="amber">{t.access.off}</Badge>}>
       <p className="a-text a-sec">{s.twoFa ? t.access.twoFaOnText : t.access.twoFaOffText}</p>
-      <FormError error={act.error} />
       <div className="a-row">
         {s.twoFa ? (
-          <button type="button" className="a-btn" onClick={() => setDisabling(true)}>
+          <button type="button" className="a-btn" onClick={() => setAsking("disable")}>
             {t.access.disable}
           </button>
         ) : (
-          <button
-            type="button"
-            className="a-btn primary"
-            disabled={act.busy}
-            onClick={async () => {
-              const r = await act.run(() => api.twoFaSetup());
-              if (r) setSetup(r);
-            }}
-          >
-            {act.busy && <Spinner />}
+          <button type="button" className="a-btn primary" onClick={() => setAsking("enable")}>
             {t.access.enable}
           </button>
         )}
       </div>
+      <ReauthModal
+        open={asking === "enable"}
+        onClose={() => setAsking(null)}
+        title={t.access.enable}
+        confirmLabel={t.next}
+        twoFa={false}
+        onConfirm={async (r) => {
+          setSetup(await api.twoFaSetup(r));
+          setAsking(null);
+        }}
+      />
       {setup && (
         <Modal open onClose={() => setSetup(null)} title={t.access.enable}>
           <TwoFaSetup
@@ -101,15 +101,15 @@ function TwoFaCard() {
         </Modal>
       )}
       <ReauthModal
-        open={disabling}
-        onClose={() => setDisabling(false)}
+        open={asking === "disable"}
+        onClose={() => setAsking(null)}
         title={t.access.disable}
         text={t.access.disableText}
         confirmLabel={t.access.disable}
         twoFa
         onConfirm={async (r) => {
           await api.twoFaDisable(r);
-          setDisabling(false);
+          setAsking(null);
           s.refresh();
         }}
       />

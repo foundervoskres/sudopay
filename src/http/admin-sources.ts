@@ -1,6 +1,5 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { checkReauth, getOwner } from "../auth/owner.js";
 import { builtinChain, isTestnet, sendsTron, toEndpoint, type TokenChain } from "../chain/chains.js";
 import type { Endpoint } from "../chain/rpc.js";
 import { checkSource, keyHeader, pingSources, type Ping } from "../chain/source-check.js";
@@ -10,6 +9,7 @@ import { toEsploraSource, utxoChain, type EsploraSource } from "../chain/utxo-so
 import type { DB } from "../db/index.js";
 import { NETWORK_IDS, type NetworkId } from "../money/networks.js";
 import { ApiError } from "./errors.js";
+import { reauthGuard } from "./reauth.js";
 
 /** Admin API for the blockchain sources of each network. Changes need the password or the 2FA code. */
 
@@ -22,10 +22,7 @@ const isToken = (n: NetworkId): n is TokenChain["network"] => n === "usdt_trc20"
 const urlOf = (s: Source) => ("url" in s ? s.url : s.base);
 
 export function registerSources(app: FastifyInstance, db: DB): void {
-  const reauth = async (body: unknown) => {
-    const b = z.object({ password: z.string().max(256).optional(), code: z.string().max(10).optional() }).parse(body ?? {});
-    if (!(await checkReauth(db, b))) throw new ApiError(403, "reauth_failed", getOwner(db)?.totpSecret ? "Wrong 2FA code" : "Wrong password");
-  };
+  const { reauth } = reauthGuard(db);
   const builtin = (n: NetworkId): Source[] => (isToken(n) ? builtinChain(n, isTestnet(db)).endpoints : (utxoChain(n, isTestnet(db))?.sources ?? []));
   const list = (n: NetworkId) => listSources<Source>(db, n, isTestnet(db), builtin(n), isToken(n) ? toEndpoint : toEsploraSource);
   const readable = () => NETWORK_IDS.filter((n) => builtin(n).length);

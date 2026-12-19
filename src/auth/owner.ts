@@ -46,7 +46,12 @@ export async function checkReauth(db: DB, input: { password?: string; code?: str
   const owner = getOwner(db);
   if (!owner) return false;
   if (owner.totpSecret) return !!input.code && verifyTotp(owner.totpSecret, input.code);
-  return !!input.password && (await verify(owner.passwordHash, input.password));
+  return !!input.password && (await verifyPassword(db, input.password));
+}
+
+export async function verifyPassword(db: DB, password: string): Promise<boolean> {
+  const owner = getOwner(db);
+  return !!owner && (await verify(owner.passwordHash, password));
 }
 
 export function setTotpSecret(db: DB, secret: string | null, now = Date.now()): void {

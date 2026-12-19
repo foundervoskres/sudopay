@@ -124,6 +124,7 @@ export function Setup() {
           <OwnerStep
             state={state}
             code={code}
+            password={password.current}
             onBadCode={(msg) => {
               setCodeError(msg);
               go({ step: "code" });
@@ -239,6 +240,7 @@ function CodeStep({ code, setCode, error, onNext, onRestore }: { code: string; s
 function OwnerStep({
   state,
   code,
+  password,
   onBadCode,
   onCreated,
   onTwoFa,
@@ -247,6 +249,7 @@ function OwnerStep({
 }: {
   state: Saved;
   code: string;
+  password: string;
   onBadCode: (msg: string) => void;
   onCreated: (username: string, password: string) => void;
   onTwoFa: () => void;
@@ -259,6 +262,8 @@ function OwnerStep({
   const [pw2, setPw2] = useState("");
   const [setup, setSetup] = useState<{ secret: string; otpauth_url: string } | null>(null);
   const [skipped, setSkipped] = useState(false);
+  const [r, setR] = useState<Reauth>({});
+  const reauth: Reauth = password ? { password } : r;
   const act = useAction();
   const twoFaAct = useAction();
 
@@ -327,15 +332,16 @@ function OwnerStep({
         ) : (
           <>
             <p className="a-sec">{t.setup.twoFaText}</p>
+            <StepReauth twoFa={false} password={password} value={r} onChange={setR} />
             <FormError error={twoFaAct.error} />
             <div className="a-row a-wrap">
               <button
                 type="button"
                 className="a-btn primary"
-                disabled={twoFaAct.busy}
+                disabled={twoFaAct.busy || !reauthFilled(reauth, false)}
                 onClick={async () => {
-                  const r = await twoFaAct.run(() => api.twoFaSetup());
-                  if (r) setSetup(r);
+                  const s = await twoFaAct.run(() => api.twoFaSetup(reauth));
+                  if (s) setSetup(s);
                 }}
               >
                 {twoFaAct.busy && <Spinner />}
@@ -457,7 +463,7 @@ function WalletStep({ state, password, onNext, onBack }: { state: Saved; passwor
           );
         })}
       </section>
-      <WalletReauth twoFa={twoFa} password={password} value={r} onChange={setR} />
+      <StepReauth twoFa={twoFa} password={password} value={r} onChange={setR} />
       <FormError error={act.error} />
       {sel.length ? (
         <div className="a-row a-between a-wrap">
@@ -501,7 +507,7 @@ async function saveWallet(sel: NetworkId[], v: Values, r: Reauth): Promise<{ err
   return { errors, first };
 }
 
-function WalletReauth({ twoFa, password, value, onChange }: { twoFa: boolean; password: string; value: Reauth; onChange: (r: Reauth) => void }) {
+function StepReauth({ twoFa, password, value, onChange }: { twoFa: boolean; password: string; value: Reauth; onChange: (r: Reauth) => void }) {
   if (!twoFa && password) return null;
   return <ReauthField twoFa={twoFa} value={value} onChange={onChange} />;
 }
@@ -653,7 +659,7 @@ function CreateWallet({ sel, testnet, twoFa, password, onNext, onBack }: { sel: 
           </div>
         ))}
       </section>
-      <WalletReauth twoFa={twoFa} password={password} value={r} onChange={setR} />
+      <StepReauth twoFa={twoFa} password={password} value={r} onChange={setR} />
       <Nav onBack={onBack} next={() => undefined} nextLabel={t.setup.saveAddresses} disabled={!reauthFilled(reauth, twoFa)} busy={busy} />
     </form>
   );

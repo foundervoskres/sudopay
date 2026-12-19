@@ -437,7 +437,7 @@ export const api = {
   withdrawAll: (b: Reauth) => post<{ started: true }>("/api/admin/wallet/withdraw-all", b),
 
   changePassword: (b: { current: string; password: string }) => post<{ ok: true; logged_out: boolean }>("/api/admin/password", b),
-  twoFaSetup: () => post<{ secret: string; otpauth_url: string }>("/api/admin/2fa/setup"),
+  twoFaSetup: (b: Reauth) => post<{ secret: string; otpauth_url: string }>("/api/admin/2fa/setup", b),
   twoFaEnable: (code: string) => post<{ enabled: true }>("/api/admin/2fa/enable", { code }),
   twoFaSkip: () => post<{ ok: true }>("/api/admin/2fa/skip", {}),
   twoFaDisable: (b: Reauth) => post<{ enabled: false }>("/api/admin/2fa/disable", b),

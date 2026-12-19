@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getAddress, isAddress } from "viem";
 import type { DB } from "../db/index.js";
 import { getSetting, setSetting } from "../db/settings.js";
-import { checkReauth, getOwner, setPassword, setTotpSecret, validatePassword } from "../auth/owner.js";
+import { getOwner, setPassword, setTotpSecret, validatePassword } from "../auth/owner.js";
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "../auth/totp.js";
 import { isTronAddress, seedPath, tronAddressFromEvmBytes, type Keyring } from "../chain/keys.js";
 import { isTestnet, tokenChain, TOKEN_NETWORKS } from "../chain/chains.js";
@@ -28,6 +28,7 @@ import { collectAddressChanged, walletKeyChanged } from "../notify/messages.js";
 import { explorerPrefix } from "../chain/explorer.js";
 import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
+import { Reauth, reauthGuard } from "./reauth.js";
 import { saveAml, type AmlSettings } from "../aml/didit.js";
 import { packBackup } from "../db/archive.js";
 import { DAILY_KEEP, listBackups, packedSize } from "../db/backup.js";
@@ -39,7 +40,7 @@ import type { ChainGap } from "../chain/watcher.js";
 
 /**
  * Admin API (owner session required; registered under /api/admin). Dangerous actions
- * (collection address, backup key, withdraw all, 2FA off) need the 2FA code, or the password
+ * (collection address, backup key, withdraw all, 2FA on and off) need the 2FA code, or the password
  * when 2FA is off.
  */
 
@@ -54,7 +55,6 @@ interface AdminCtx {
   withdrawAll?: () => Promise<void>;
 }
 
-const Reauth = z.object({ password: z.string().max(256).optional(), code: z.string().max(10).optional() });
 const Network = z.enum(NETWORK_IDS as [NetworkId, ...NetworkId[]]);
 /** Long lists go page by page: `before` is the id the previous page ended with (its `next`). */
 const PageQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), before: z.string().optional() });
@@ -63,12 +63,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   const { db } = ctx;
   const now = () => (ctx.now ?? Date.now)();
 
-  const reauth = async (body: unknown) => {
-    if (!(await checkReauth(db, Reauth.parse(body ?? {})))) {
-      const twoFa = !!getOwner(db)?.totpSecret;
-      throw new ApiError(403, "reauth_failed", twoFa ? "Wrong 2FA code" : "Wrong password");
-    }
-  };
+  const { reauth, password: confirmPassword } = reauthGuard(db);
 
   // ---- overview -----------------------------------------------------------------
 
@@ -495,7 +490,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
 
   app.post("/password", async (req) => {
     const b = z.object({ current: z.string().max(256), password: z.string().max(256) }).parse(req.body);
-    await reauth({ password: b.current, code: undefined });
+    await confirmPassword(b.current);
     const weak = validatePassword(b.password);
     if (weak) throw new ApiError(400, "weak_password", weak);
     await setPassword(db, b.password);
@@ -504,9 +499,11 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   });
 
   let pendingTotp: string | null = null;
-  app.post("/2fa/setup", async () => {
+  app.post("/2fa/setup", async (req) => {
     const owner = getOwner(db)!;
     if (owner.totpSecret) throw new ApiError(409, "already_enabled", "2FA is already on");
+    // From then on the code replaces the password, so a stolen session must not be able to set its own.
+    await reauth(req.body);
     pendingTotp = generateTotpSecret();
     return { secret: pendingTotp, otpauth_url: otpauthUrl(pendingTotp, owner.username) };
   });
