@@ -69,6 +69,12 @@ describe("invoice lifecycle", () => {
     expect(r.status).toBe("expired");
   });
 
+  it("a payment made in the late window counts even when the network was read only after it", () => {
+    const after = { ...base, status: "expired" as const, observedUntil: base.lateUntil + 60 * MIN };
+    expect(evaluate({ ...after, payments: [pay(10000, 40 * MIN)] })).toMatchObject({ status: "paid", late: true });
+    expect(evaluate({ ...after, payments: [pay(4000, 40 * MIN)] }).status).toBe("underpaid");
+  });
+
   it("judges deadlines by chain time, not the wall clock", () => {
     // The server was down; chain shows the payment at minute 10, watchers have only reached minute 12.
     const r = evaluate({ ...base, payments: [pay(10000, 10 * MIN, "detected")], observedUntil: 12 * MIN });

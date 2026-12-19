@@ -71,7 +71,8 @@ export function evaluate(inv: EvalInput): EvalResult {
   const base = { receivedCents: confirmedCents, late, paidAt: null as number | null };
 
   if (FINAL_STATUSES.has(inv.status)) return { ...base, status: inv.status };
-  if (inv.status === "expired" && inv.observedUntil >= inv.lateUntil) return { ...base, status: "expired" };
+  // Closed for good, unless a payment made in time turned up only now (the network wasn't read then).
+  if (inv.status === "expired" && inv.observedUntil >= inv.lateUntil && !counted.length) return { ...base, status: "expired" };
 
   if (inv.totalCents === null) {
     return { ...base, status: inv.observedUntil >= inv.expiresAt ? "expired" : "new" };
