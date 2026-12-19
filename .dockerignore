@@ -8,3 +8,4 @@ test
 scripts
 data-testnet
 web/dist
+**/.env

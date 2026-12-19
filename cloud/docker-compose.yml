@@ -1,0 +1,30 @@
+# One Linux server: Caddy takes 80/443, the cloud starts a container per shop.
+# Both use the host's network and listen on 127.0.0.1 only (Caddy's sites aside), so shops can't reach them.
+services:
+  caddy:
+    image: caddy:2
+    network_mode: host
+    restart: unless-stopped
+    command: ["caddy", "run", "--resume"] # after a reboot the shops are back before the cloud is
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+  cloud:
+    image: sudopay-cloud
+    build:
+      context: ..
+      dockerfile: cloud/Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    depends_on: [caddy]
+    env_file: .env
+    environment:
+      CLOUD_DATA_DIR: /data
+    volumes:
+      - cloud-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+volumes:
+  caddy-data:
+  caddy-config:
+  cloud-data:
+    name: cloud-data
