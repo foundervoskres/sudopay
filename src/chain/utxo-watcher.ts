@@ -32,6 +32,8 @@ const INPUT_VBYTES = 68;
 const FEE_REFRESH_MS = 30 * 60_000;
 /** Blocks may be an hour apart, so without a new one the sources are confirmed alive this often. */
 const ALIVE_MARK_MS = 5 * 60_000;
+/** A late payment is valued at today's rate; an older one than this is not today's. */
+const RATE_MAX_AGE_MS = 3 * 3_600_000;
 export const DEFAULT_CONFIRMATIONS: Record<Coin, number> = { btc: 2, ltc: 6 };
 
 interface EsploraTx {
@@ -253,8 +255,8 @@ export class UtxoWatcher {
     if (!existing) {
       // In time: the rate fixed when the customer picked the network. Late, or a deposit: today's rate.
       const inTime = addr?.rate && t.time <= addr.expires_at!;
-      const rate = inTime ? addr.rate : (getRate(this.db, this.coin === "btc" ? "BTC" : "LTC", Infinity, now) ?? addr?.rate);
-      // Never value money at zero: stop here, the block is read again once a rate is in.
+      const rate = inTime ? addr.rate : getRate(this.db, this.coin === "btc" ? "BTC" : "LTC", RATE_MAX_AGE_MS, now);
+      // Never value money at zero or at an old rate: stop here, the block is read again once a rate is in.
       if (!rate) throw new Error(`${this.coin}: no exchange rate yet`);
       this.db
         .prepare(

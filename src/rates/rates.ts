@@ -2,6 +2,7 @@ import type { DB } from "../db/index.js";
 import { median } from "../money/decimal.js";
 import { NETWORKS, type RateAsset } from "../money/networks.js";
 import { getRules } from "../invoices/rules.js";
+import { ownedAddresses } from "../chain/owned.js";
 
 /**
  * USD rates = median of the exchanges that answered, at least two of them.
@@ -78,9 +79,14 @@ async function fetchPrice(src: Source, asset: RateAsset, fetchImpl: typeof fetch
   }
 }
 
-/** Assets the enabled networks need: the coin itself (BTC, LTC) and the sweep gas (TRX, BNB). */
-export function neededAssets(db: DB): RateAsset[] {
-  const assets = getRules(db).enabledNetworks.flatMap((id) => [NETWORKS[id].rateAsset, NETWORKS[id].gasAsset]);
+/**
+ * Assets the enabled networks need: the coin itself (BTC, LTC) and the sweep gas (TRX, BNB).
+ * A coin switched off counts while its addresses are watched: payments to them need a rate.
+ */
+export function neededAssets(db: DB, now = Date.now()): RateAsset[] {
+  const enabled = getRules(db).enabledNetworks;
+  const watched = (["btc", "ltc"] as const).filter((id) => !enabled.includes(id) && ownedAddresses(db, id, now).length);
+  const assets = [...enabled, ...watched].flatMap((id) => [NETWORKS[id].rateAsset, NETWORKS[id].gasAsset]);
   return [...new Set(assets.filter((a): a is RateAsset => a !== null))];
 }
 
@@ -92,7 +98,7 @@ export async function refreshRates(
   const fetchImpl = opts.fetchImpl ?? fetch;
   const now = opts.now ?? Date.now();
   await Promise.all(
-    neededAssets(db).map(async (asset) => {
+    neededAssets(db, now).map(async (asset) => {
       const srcs = SOURCES.filter((s) => s.supports.includes(asset));
       const prices = await Promise.all(srcs.map((s) => fetchPrice(s, asset, fetchImpl)));
       const answered: Record<string, string> = {};
