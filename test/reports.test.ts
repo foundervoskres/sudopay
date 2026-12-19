@@ -3,7 +3,8 @@ import { migrate, openDb, type DB } from "../src/db/index.js";
 import { setSetting } from "../src/db/settings.js";
 import { createInvoice } from "../src/invoices/service.js";
 import { saveRules } from "../src/invoices/rules.js";
-import { checkSources, dailySummary } from "../src/notify/reports.js";
+import { checkSources, checkStuck, dailySummary, stuck } from "../src/notify/reports.js";
+import { createSweep, updateSweep } from "../src/sweep/common.js";
 import { telegramTick } from "../src/notify/telegram.js";
 
 const MIN = 60_000;
@@ -49,6 +50,26 @@ it("doesn't blame the sources for the time the server was off", async () => {
   read(T0);
   checkSources(db, T0 + 600 * MIN, T0 + 601 * MIN);
   expect(await sent()).toEqual([]);
+});
+
+it("tells once a day that USDT has not reached the wallet for half an hour", async () => {
+  const s = createSweep(db, { network: "usdt_trc20", address: "TA", derivation_index: 0, destination: "TB", amount: "49000000", status: "gas" }, T0);
+  checkStuck(db, T0 + 29 * MIN);
+  expect(await sent()).toEqual([]);
+  checkStuck(db, T0 + 30 * MIN);
+  checkStuck(db, T0 + 40 * MIN);
+  expect(await sent()).toEqual([expect.stringContaining("49.00 USDT · TRON has not reached your wallet")]);
+  checkStuck(db, T0 + 25 * 60 * MIN);
+  expect(await sent()).toHaveLength(1);
+  // Left from trying it on test coins: not money.
+  db.prepare("INSERT INTO deposit_addresses (id, customer_id, network, family, address, derivation_index, created_at) VALUES ('d', 'u', 'usdt_trc20', 'tron', 'TA', 0, 1)").run();
+  const pay = db.prepare("INSERT INTO payments (id, deposit_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, created_at, testnet) VALUES (?, 'd', 'usdt_trc20', 'TA', ?, 0, '1', 4900, 'confirmed', 1, 1, 1, ?)");
+  pay.run("p1", "t1", 1);
+  expect(stuck(db, T0 + 50 * 60 * MIN)).toEqual([]);
+  pay.run("p2", "t2", 0);
+  expect(stuck(db, T0 + 50 * 60 * MIN)).toEqual([{ network: "usdt_trc20", payments: 1, amount: "49000000" }]);
+  updateSweep(db, s.id, { status: "done" });
+  expect(stuck(db, T0 + 50 * 60 * MIN)).toEqual([]);
 });
 
 it("sends one summary a day, after 07:00 UTC, and none for a quiet day", async () => {

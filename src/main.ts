@@ -19,7 +19,7 @@ import { withSweepLock } from "./sweep/lock.js";
 import { getCollectAddress } from "./sweep/common.js";
 import { telegramTick } from "./notify/telegram.js";
 import { autoBackupTick } from "./notify/auto-backup.js";
-import { checkSources, dailySummary } from "./notify/reports.js";
+import { checkSources, checkStuck, dailySummary } from "./notify/reports.js";
 import { amlTick } from "./aml/didit.js";
 import type { Keyring as KeyringT } from "./chain/keys.js";
 import { recomputeInvoice } from "./invoices/service.js";
@@ -100,6 +100,7 @@ async function main() {
           every(10 * 60_000, () => checkGas(db, keyring)),
           every(60_000, async () => {
             checkSources(db, startedAt);
+            checkStuck(db);
             dailySummary(db);
           }),
         ]),

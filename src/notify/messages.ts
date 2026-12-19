@@ -128,6 +128,19 @@ export function sweepReview(l: Lang, d: { network: NetworkId; address: string; r
   };
 }
 
+export function stuckTransfers(l: Lang, d: { network: NetworkId; payments: number; amount: string }): Message {
+  const t = pick(l);
+  return {
+    dot: "red",
+    title: t(`${coins(d)} has not reached your wallet`, `${coins(d)} не дошли до вашего кошелька`),
+    lines: [
+      t(`Payments waiting for more than 30 minutes: ${d.payments}`, `Платежей, которые ждут больше 30 минут: ${d.payments}`),
+      t("The usual reason is an empty gas wallet.", "Обычная причина: на газовом кошельке пусто."),
+    ],
+    buttons: [{ text: t("Open wallet", "Открыть кошелёк"), to: "/admin/wallet" }],
+  };
+}
+
 export function chainGap(l: Lang, d: { network: NetworkId; hours: number; invoices: number }): Message {
   const t = pick(l);
   const chain = chainOf(d.network);

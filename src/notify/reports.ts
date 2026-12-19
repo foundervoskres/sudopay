@@ -5,10 +5,11 @@ import { getSetting, setSetting } from "../db/settings.js";
 import { getRules } from "../invoices/rules.js";
 import { ORPHAN_SQL } from "../invoices/deposits.js";
 import type { NetworkId } from "../money/networks.js";
-import { sourcesBack, sourcesSilent, summary } from "./messages.js";
+import { sourcesBack, sourcesSilent, stuckTransfers, summary } from "./messages.js";
 import { notify } from "./telegram.js";
+import { SAME_MODE_SQL } from "../sweep/common.js";
 
-/** Two Telegram messages that no single event causes: sources went silent, and the day's summary. */
+/** Telegram messages that no single event causes: sources went silent, USDT got stuck, the day's summary. */
 
 const SILENT_MS = 15 * 60_000;
 /** The summary goes out at 07:00 UTC: morning in Europe and Russia. */
@@ -37,6 +38,36 @@ export function checkSources(db: DB, startedAt: number, now = Date.now()): void 
     }
   }
   if (silent.join() !== was.join()) setSetting(db, "silent_networks", silent);
+}
+
+const STUCK_MS = 30 * 60_000;
+
+export interface Stuck {
+  network: NetworkId;
+  payments: number;
+  /** In the coin's smallest units. */
+  amount: string;
+}
+
+/** USDT still on its way to the owner's wallet half an hour after its collection began, or waiting for a person. */
+export function stuck(db: DB, now = Date.now()): Stuck[] {
+  const rows = db
+    .prepare(`SELECT network, amount FROM sweeps WHERE (status = 'review' OR (status IN ('gas', 'transfer') AND created_at <= ?)) AND ${SAME_MODE_SQL}`)
+    .all(now - STUCK_MS, Number(isTestnet(db))) as { network: NetworkId; amount: string }[];
+  return [...new Set(rows.map((r) => r.network))].map((network) => {
+    const own = rows.filter((r) => r.network === network);
+    return { network, payments: own.length, amount: own.reduce((sum, r) => sum + BigInt(r.amount), 0n).toString() };
+  });
+}
+
+/** One message a day per network for as long as something is stuck. */
+export function checkStuck(db: DB, now = Date.now()): void {
+  for (const s of stuck(db, now)) {
+    const key = `stuck_notified_${s.network}`;
+    if (now - (getSetting<number>(db, key) ?? 0) < DAY_MS) continue;
+    setSetting(db, key, now);
+    notify(db, stuckTransfers, s);
+  }
 }
 
 /** Once a day: what came in over the last 24 hours and what waits for a decision. Quiet days send nothing. */
