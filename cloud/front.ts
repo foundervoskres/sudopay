@@ -38,7 +38,7 @@ const CURRENT = new Html(' aria-current="true"');
 
 /** Under every page of the cloud. */
 export const foot = (lang: Lang): Html =>
-  html`<footer><a href="${GITHUB}">GitHub</a><a href="${GITHUB}/blob/main/docs/API.md">API</a><span>${pages[lang].madeBy} <a href="https://moway.dev/${lang}/">MOWAY</a></span></footer>`;
+  html`<footer><a href="${GITHUB}">GitHub</a><a href="${GITHUB}/blob/main/docs/API.md">API</a><a href="mailto:hello@sudopay.app">hello@sudopay.app</a><span>${pages[lang].madeBy} <a href="https://moway.dev/${lang}/">MOWAY</a></span></footer>`;
 
 export const head = (lang: Lang): Html =>
   html`<header><a class="logo" href="/?lang=${lang}">${MARK}sudopay</a><nav>${(["en", "ru"] as const).map((l) => html`<a href="/?lang=${l}" lang="${l}"${l === lang ? CURRENT : ""}>${l.toUpperCase()}</a>`)}</nav></header>`;
