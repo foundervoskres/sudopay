@@ -11,8 +11,8 @@ export interface CloudConfig {
   caddyAdmin: string;
   maxShops: number;
   mail: { key: string; from: string } | null;
-  /** Where trouble is reported. */
-  adminEmail: string | null;
+  /** Where we hear about trouble and the week: a bot and the chat it writes to. */
+  telegram: { token: string; chat: string } | null;
   /** Our own SudoPay that takes the monthly payments. */
   cashier: { url: string; key: string; secret: string } | null;
   /** The wallet that fills the shops' BNB gas wallets. */
@@ -35,8 +35,8 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
     caddyAdmin: env.CLOUD_CADDY_ADMIN ?? "http://127.0.0.1:2019",
     maxShops: Number(env.CLOUD_MAX_SHOPS ?? 100),
     mail: env.CLOUD_MAIL_KEY ? { key: env.CLOUD_MAIL_KEY, from: need("CLOUD_MAIL_FROM") } : null,
-    adminEmail: env.CLOUD_ADMIN_EMAIL || null,
-    cashier: env.CASHIER_URL ? { url: env.CASHIER_URL.replace(/\/+$/, ""), key: need("CASHIER_KEY"), secret: need("CASHIER_SECRET") } : null,
+    telegram: env.CLOUD_TELEGRAM_TOKEN ? { token: env.CLOUD_TELEGRAM_TOKEN, chat: need("CLOUD_TELEGRAM_CHAT") } : null,
+    cashier: env.CASHIER_KEY ? { url: need("CASHIER_URL").replace(/\/+$/, ""), key: env.CASHIER_KEY, secret: need("CASHIER_SECRET") } : null,
     gas: env.CLOUD_GAS_KEY ? { key: env.CLOUD_GAS_KEY as `0x${string}`, rpc: env.CLOUD_BSC_RPC || "https://bsc-dataseed.bnbchain.org" } : null,
     backup: !!env.RESTIC_REPOSITORY,
   };

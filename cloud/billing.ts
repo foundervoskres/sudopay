@@ -12,11 +12,13 @@ export const PLANS = {
 } as const;
 export type Plan = keyof typeof PLANS;
 
+export const pauseAt = (paidUntil: number): number => paidUntil + GRACE_DAYS * DAY;
+
 /** What the shop has to know now. Before the first real payment nothing is counted. */
 export function orderFor(shop: Pick<Shop, "paid_until">, now: number): { paused: boolean; pay_before: number | null } {
   if (!shop.paid_until) return { paused: false, pay_before: null };
-  const pauseAt = shop.paid_until + GRACE_DAYS * DAY;
-  return { paused: now >= pauseAt, pay_before: now >= shop.paid_until - REMIND_DAYS * DAY ? pauseAt : null };
+  const pause = pauseAt(shop.paid_until);
+  return { paused: now >= pause, pay_before: now >= shop.paid_until - REMIND_DAYS * DAY ? pause : null };
 }
 
 /** Paid in time or in the grace days: the next period follows the last one. Paid after a pause: it starts now. */
@@ -24,6 +26,9 @@ export function extend(shop: Pick<Shop, "paid_until">, days: number, now: number
   const from = shop.paid_until && !orderFor(shop, now).paused ? shop.paid_until : now;
   return from + days * DAY;
 }
+
+/** Paid at least once, so not a shop made for the free month only. */
+export const everPaid = (db: CloudDB, shopId: number): boolean => db.prepare("SELECT 1 FROM orders WHERE shop_id = ? AND paid_at IS NOT NULL").get(shopId) !== undefined;
 
 /** An invoice in our own SudoPay. Returns the page to send the customer to. */
 export async function createOrder(db: CloudDB, cfg: CloudConfig, shop: Shop, plan: Plan, backTo: string, now = Date.now()): Promise<string> {

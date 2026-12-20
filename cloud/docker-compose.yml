@@ -1,5 +1,6 @@
 # One Linux server: Caddy takes 80/443, the cloud starts a container per shop.
 # Both use the host's network and listen on 127.0.0.1 only (Caddy's sites aside), so shops can't reach them.
+# Beside them: the live demo (demo.<domain>) and our own SudoPay that takes the $29 (pay.<domain>).
 services:
   caddy:
     image: caddy:2
@@ -20,10 +21,34 @@ services:
     env_file: .env
     environment:
       CLOUD_DATA_DIR: /data
+      CLOUD_URL: https://${CLOUD_DOMAIN}
+      CASHIER_URL: https://pay.${CLOUD_DOMAIN}
     volumes:
       - cloud-data:/data
       - /var/run/docker.sock:/var/run/docker.sock
+  demo:
+    image: ${CLOUD_IMAGE}
+    restart: unless-stopped # it exits once a day to start afresh
+    ports: ["127.0.0.1:3001:8080"]
+    tmpfs: ["/data:uid=1000,gid=1000"]
+    mem_limit: 256m
+    environment:
+      SUDOPAY_DEMO: "1"
+      SUDOPAY_PUBLIC_URL: https://demo.${CLOUD_DOMAIN}
+      SUDOPAY_TRUST_PROXY: "1"
+  cashier:
+    image: ${CLOUD_IMAGE}
+    container_name: shop-pay
+    restart: unless-stopped
+    ports: ["127.0.0.1:3002:8080"]
+    volumes: ["shop-pay:/data"]
+    mem_limit: 512m
+    environment:
+      SUDOPAY_PUBLIC_URL: https://pay.${CLOUD_DOMAIN}
+      SUDOPAY_TRUST_PROXY: "1"
 volumes:
+  shop-pay:
+    name: shop-pay
   caddy-data:
   caddy-config:
   cloud-data:

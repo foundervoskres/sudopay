@@ -14,6 +14,10 @@ async function docker(args: string[], timeout = 60_000): Promise<string> {
   return stdout.trim();
 }
 
+/** Run by docker-compose.yml, not by the cloud. The cashier is named like a shop, so it is backed up and restored like one. */
+const DEMO = { name: "demo", port: 3001 };
+const CASHIER = { name: "pay", port: 3002 };
+
 /** The container, its volume and nothing else belong to one shop. */
 const box = (shop: Pick<Shop, "name">) => `shop-${shop.name}`;
 const portOf = (shop: Pick<Shop, "id">) => 20_000 + shop.id;
@@ -23,15 +27,35 @@ export function shopUrl(cfg: CloudConfig, name: string): string {
   return `${u.protocol}//${name}.${u.host}`;
 }
 
+function restic(mounts: string[], ...args: string[]): Promise<string> {
+  const env = Object.keys(process.env).filter((k) => /^(RESTIC|AWS|B2)_/.test(k)).flatMap((k) => ["-e", k]);
+  return docker(["run", "--rm", "--hostname", "cloud", ...env, ...mounts, "restic/restic:0.18.1", ...args], 3_600_000);
+}
+
+/** Asks for a minute. */
+async function answers(url: string): Promise<boolean> {
+  for (const until = Date.now() + 60_000; Date.now() < until; ) {
+    if (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false)) return true;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+
 /** Everything that touches Docker and Caddy, so tests can stand in for it. */
 export interface Host {
   prepare(): Promise<void>;
   /** Starts the shop if it isn't running, or runs an image other than the configured one. */
   ensure(shop: Shop): Promise<void>;
   tell(shop: Shop, now: number): Promise<HostedStatus>;
-  resetPassword(shop: Shop): Promise<string>;
+  resetPassword(shop: Shop): Promise<{ username: string; password: string }>;
+  /** The container and everything in it. Only for a shop nobody has set up. */
+  remove(shop: Shop): Promise<void>;
   route(): Promise<void>;
+  /** Waits until a new shop opens over HTTPS: its certificate takes about ten seconds. */
+  opened(shop: Shop): Promise<void>;
   backup(): Promise<void>;
+  /** The last copy off the server and how much all of them take. */
+  backupInfo(): Promise<{ at: number; bytes: number }>;
 }
 
 export function dockerHost(db: CloudDB, cfg: CloudConfig): Host {
@@ -67,12 +91,7 @@ export function dockerHost(db: CloudDB, cfg: CloudConfig): Host {
           cfg.image,
         ]);
       }
-      for (let i = 0; i < 120; i++) {
-        const ok = await fetch(`http://127.0.0.1:${portOf(shop)}/healthz`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false);
-        if (ok) return;
-        await new Promise((r) => setTimeout(r, 500));
-      }
-      throw new Error(`${box(shop)} did not start in a minute`);
+      if (!(await answers(`http://127.0.0.1:${portOf(shop)}`))) throw new Error(`${box(shop)} did not start in a minute`);
     },
 
     async tell(shop, now) {
@@ -82,14 +101,20 @@ export function dockerHost(db: CloudDB, cfg: CloudConfig): Host {
 
     async resetPassword(shop) {
       const out = await docker(["exec", box(shop), "reset-password"]);
+      const username = /^Password for "(.*)" was reset/m.exec(out)?.[1];
       const password = /^New password: (\S+)$/m.exec(out)?.[1];
-      if (!password) throw new Error(`reset-password in ${box(shop)} gave no password`);
-      return password;
+      if (!username || !password) throw new Error(`reset-password in ${box(shop)} gave no password`);
+      return { username, password };
+    },
+
+    async remove(shop) {
+      await docker(["rm", "-f", box(shop)]);
+      await docker(["volume", "rm", box(shop)]);
     },
 
     /** One site per shop. Caddy gets a certificate for each by itself. */
     async route() {
-      const sites = [[cfg.url, cfg.port], ...allShops(db).map((s) => [shopUrl(cfg, s.name), portOf(s)])];
+      const sites = [[cfg.url, cfg.port], ...[DEMO, CASHIER].map((s) => [shopUrl(cfg, s.name), s.port]), ...allShops(db).map((s) => [shopUrl(cfg, s.name), portOf(s)])];
       const res = await fetch(`${cfg.caddyAdmin}/load`, {
         method: "POST",
         headers: { "content-type": "text/caddyfile", origin: cfg.caddyAdmin }, // Caddy checks it, and fetch leaves it out
@@ -99,23 +124,35 @@ export function dockerHost(db: CloudDB, cfg: CloudConfig): Host {
       if (!res.ok) throw new Error(`Caddy refused the sites: ${(await res.text()).slice(0, 300)}`);
     },
 
+    async opened(shop) {
+      const url = shopUrl(cfg, shop.name);
+      if (url.startsWith("https:") && !(await answers(url))) throw new Error(`${url} did not open in a minute: no certificate?`);
+    },
+
     /**
      * Off the server, encrypted by restic. Each shop first writes a consistent copy of its database
      * to /data/backups; the live file is left out, it can't be copied safely. restore.sh reads it back.
      */
     async backup() {
       const failed: string[] = [];
-      for (const s of allShops(db)) {
+      const shops = [CASHIER, ...allShops(db)];
+      for (const s of shops) {
         await docker(["exec", box(s), "node", "dist/cli.js", "backup"]).catch((err: Error) => failed.push(`${s.name}: ${err.message}`));
       }
       await db.backup(`${cfg.dataDir}/backup.db`);
-      const env = Object.keys(process.env).filter((k) => /^(RESTIC|AWS|B2)_/.test(k)).flatMap((k) => ["-e", k]);
-      const restic = (mounts: string[], ...args: string[]) => docker(["run", "--rm", "--hostname", "cloud", ...env, ...mounts, "restic/restic:0.18.1", ...args], 3_600_000);
       await restic([], "cat", "config").catch(() => restic([], "init"));
-      const mounts = [`${cfg.dataMount}:/backup/cloud:ro`, ...allShops(db).map((s) => `${box(s)}:/backup/shops/${s.name}:ro`)].flatMap((m) => ["-v", m]);
+      const mounts = [`${cfg.dataMount}:/backup/cloud:ro`, ...shops.map((s) => `${box(s)}:/backup/shops/${s.name}:ro`)].flatMap((m) => ["-v", m]);
       await restic(mounts, "backup", "/backup", "--exclude", "sudopay.db*", "--exclude", "cloud.db*");
-      await restic([], "forget", "--keep-last", "8", "--keep-daily", "7", "--keep-weekly", "4", "--prune");
+      await restic([], "forget", "--keep-last", "24", "--keep-daily", "7", "--keep-weekly", "4", "--prune");
       if (failed.length) throw new Error(`sent, but with an old copy of: ${failed.join("; ")}`);
+    },
+
+    // Without locks, so a backup that runs at the same moment is no problem.
+    async backupInfo() {
+      const last = JSON.parse(await restic([], "snapshots", "--no-lock", "--latest", "1", "--json")) as { time: string }[];
+      if (!last.length) throw new Error("no copies yet");
+      const { total_size } = JSON.parse(await restic([], "stats", "--no-lock", "--mode", "raw-data", "--json")) as { total_size: number };
+      return { at: Math.max(...last.map((s) => Date.parse(s.time))), bytes: total_size };
     },
   };
 }

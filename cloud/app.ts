@@ -1,11 +1,14 @@
+import fs from "node:fs";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { LoginLimiter } from "../src/auth/owner.js";
 import { sha256, randomToken } from "../src/auth/tokens.js";
+import { langFromHeader } from "../src/lang.js";
 import { SIGNATURE_HEADER, verifySignature } from "../src/webhooks/outbox.js";
-import { createOrder, orderPaid, PLANS, type Plan } from "./billing.js";
+import { createOrder, everPaid, orderPaid, pauseAt, PLANS, type Plan } from "./billing.js";
 import { allShops, shopByEmail, shopById, shopByName, type Shop } from "./db.js";
 import { shopUrl } from "./docker.js";
+import { foot, front, head } from "./front.js";
 import { html, page, type Html } from "./html.js";
 import { letters, pages, type Lang, type PageError } from "./texts.js";
 import { alertAdmin, checkShop, type Deps } from "./watch.js";
@@ -13,7 +16,15 @@ import { alertAdmin, checkShop, type Deps } from "./watch.js";
 const HOUR = 3_600_000;
 const Email = z.string().trim().toLowerCase().max(200).pipe(z.email());
 const Name = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/);
-/** Ours, or looks like ours. */
+/** Files the pages show; nothing else is served. */
+const FILES: Record<string, [file: string, type: string]> = {
+  "/favicon.svg": ["web/public/favicon.svg", "image/svg+xml"],
+  "/social.png": ["docs/brand/social.png", "image/png"],
+  ...Object.fromEntries(
+    ["latin-400", "latin-600", "cyrillic-400", "cyrillic-600"].map((f) => [`/inter-${f}.woff2`, [`node_modules/@fontsource/inter/files/inter-${f}-normal.woff2`, "font/woff2"]]),
+  ),
+};
+/** Ours, or looks like ours. `demo` and `pay` really are: see docker.ts. */
 const RESERVED = new Set(["www", "api", "app", "admin", "pay", "mail", "cloud", "demo", "docs", "help", "support", "status", "sudopay", "login", "reset", "billing", "cashier"]);
 
 interface Link {
@@ -33,22 +44,33 @@ export function buildCloud(d: Deps): FastifyInstance {
   const { db, cfg, host } = d;
   const app = Fastify({ trustProxy: "127.0.0.1", bodyLimit: 1024 * 1024 });
   const limiter = new LoginLimiter();
+  const letterLimiter = new LoginLimiter(3);
 
   app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(String(body)))));
   // The webhook's signature covers the exact bytes.
   app.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => done(null, body));
 
-  const langOf = (req: FastifyRequest): Lang => (/^ru\b/i.test(req.headers["accept-language"] ?? "") ? "ru" : "en");
-  const show = (req: FastifyRequest, reply: FastifyReply, title: string, body: Html, status = 200) =>
+  /** Chosen by the link or the switch (remembered for a year), else the browser's. */
+  const chosen = (req: FastifyRequest): Lang | null => {
+    const { lang } = (req.query ?? {}) as { lang?: unknown };
+    return lang === "ru" || lang === "en" ? lang : null;
+  };
+  const langOf = (req: FastifyRequest): Lang =>
+    chosen(req) ?? (/(?:^|;\s*)lang=(ru|en)\b/.exec(req.headers.cookie ?? "")?.[1] as Lang | undefined) ?? langFromHeader(req.headers["accept-language"]);
+  app.addHook("onRequest", async (req, reply) => {
+    const lang = chosen(req);
+    if (lang) reply.header("set-cookie", `lang=${lang}; Path=/; Max-Age=31536000; SameSite=Lax; Secure; HttpOnly`);
+  });
+  const show = (req: FastifyRequest, reply: FastifyReply, title: string, body: Html, status = 200, main?: { url: string; tab: string; text: string }) =>
     reply
       .status(status)
       .headers({
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+        "content-security-policy": "default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
         "referrer-policy": "no-referrer",
         "cache-control": "no-store",
       })
       .type("text/html; charset=utf-8")
-      .send(page(langOf(req), title, body));
+      .send(page(langOf(req), title, body, { head: head(langOf(req)), foot: foot(langOf(req)), front: main }));
 
   app.setErrorHandler(async (err, req, reply) => {
     const t = pages[langOf(req)];
@@ -68,11 +90,16 @@ export function buildCloud(d: Deps): FastifyInstance {
     if (limiter.blocked(req.ip)) throw new Refused("many");
     limiter.fail(req.ip);
   };
+  /** Letters to one address, so nobody floods someone else's inbox from many places. */
+  const limitLetters = (email: string) => {
+    if (letterLimiter.blocked(email)) throw new Refused("many");
+    letterLimiter.fail(email);
+  };
   const makeLink = (link: Link, ttl: number): string => {
     const token = randomToken(24);
     db.prepare("DELETE FROM links WHERE expires_at < ?").run(Date.now());
     db.prepare("INSERT INTO links (hash, kind, email, name, lang, expires_at) VALUES (?, ?, ?, ?, ?, ?)").run(sha256(token), link.kind, link.email, link.name, link.lang, Date.now() + ttl);
-    return `${cfg.url}/open?t=${token}`;
+    return `${cfg.url}/open?t=${token}&lang=${link.lang}`;
   };
   const findLink = (token: unknown): Link => {
     const link = db.prepare("SELECT * FROM links WHERE hash = ? AND expires_at > ?").get(sha256(String(token ?? "")), Date.now()) as Link | undefined;
@@ -84,18 +111,16 @@ export function buildCloud(d: Deps): FastifyInstance {
 
   app.get("/", (req, reply) => {
     const t = pages[langOf(req)];
-    return show(
-      req,
-      reply,
-      t.title,
-      html`<h1>${t.title}</h1><p>${t.sub}</p>
-        <form method="post" action="/signup">
-          <label>${t.email}<input name="email" type="email" required autocomplete="email" autofocus></label>
-          <label>${t.name}<span class="addr"><input name="name" required minlength="3" maxlength="30" pattern="[A-Za-z0-9\\-]+" autocapitalize="off" spellcheck="false" autocomplete="off"><i>.${new URL(cfg.url).host}</i></span><small>${t.nameHint}</small></label>
-          <button>${t.start}</button>
-        </form>`,
-    );
+    return show(req, reply, t.title, front(cfg, langOf(req)), 200, { url: cfg.url, tab: t.front.tab, text: t.front.about });
   });
+  app.get("/robots.txt", (_req, reply) => reply.type("text/plain").send(`User-agent: *\nAllow: /\nSitemap: ${cfg.url}/sitemap.xml\n`));
+  app.get("/sitemap.xml", (_req, reply) =>
+    reply.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${cfg.url}/</loc></url><url><loc>${cfg.url}/?lang=ru</loc></url></urlset>`),
+  );
+  for (const [url, [file, type]] of Object.entries(FILES)) {
+    const body = fs.readFileSync(new URL(`../${file}`, import.meta.url));
+    app.get(url, (_req, reply) => reply.header("cache-control", "public, max-age=86400").type(type).send(body));
+  }
 
   app.post("/signup", async (req, reply) => {
     limit(req);
@@ -105,6 +130,7 @@ export function buildCloud(d: Deps): FastifyInstance {
     if (!email.success) throw new Refused("email");
     const name = Name.safeParse(body.name);
     if (!name.success) throw new Refused("name");
+    limitLetters(email.data);
     const existing = shopByEmail(db, email.data);
     // The page says the same either way, so nobody learns who is registered here.
     if (existing?.set_up) await d.mail(email.data, letters[langOf(req)].already(`${shopUrl(cfg, existing.name)}/login`, `${cfg.url}/reset`));
@@ -138,13 +164,13 @@ export function buildCloud(d: Deps): FastifyInstance {
     const link = findLink(token);
     if (link.kind === "signup") {
       const shop = await openShop(link);
-      return reply.redirect(`${shopUrl(cfg, shop.name)}/setup#code=${shop.setup_code}`, 303);
+      return reply.redirect(`${shopUrl(cfg, shop.name)}/setup?lang=${link.lang}#code=${shop.setup_code}`, 303);
     }
     const shop = shopByEmail(db, link.email);
     if (!shop) throw new Refused("link");
     db.prepare("DELETE FROM links WHERE hash = ?").run(sha256(token!)); // once
-    const password = await host.resetPassword(shop);
-    return show(req, reply, t.resetTitle, html`<h1>${t.resetTitle}</h1><p class="secret">${password}</p><p>${t.resetDone}</p><p><a class="button" href="${shopUrl(cfg, shop.name)}/login">${t.login}</a></p>`);
+    const { username, password } = await host.resetPassword(shop);
+    return show(req, reply, t.resetTitle, html`<h1>${t.resetTitle}</h1><p>${t.username}: <b>${username}</b></p><p class="secret">${password}</p><p>${t.resetDone}</p><p class="note">${t.lost2fa}</p><p><a class="button" href="${shopUrl(cfg, shop.name)}/login">${t.login}</a></p>`);
   });
 
   /** The link works again while the wizard isn't finished: the shop is the same, only made once. */
@@ -166,6 +192,7 @@ export function buildCloud(d: Deps): FastifyInstance {
       }
       await host.ensure(shop);
       await host.route();
+      await host.opened(shop);
       return shop;
     })().finally(() => opening.delete(link.email));
     opening.set(link.email, p);
@@ -184,8 +211,12 @@ export function buildCloud(d: Deps): FastifyInstance {
     const t = pages[langOf(req)];
     const email = Email.safeParse(form(req).email);
     if (!email.success) throw new Refused("email");
+    limitLetters(email.data);
     const shop = shopByEmail(db, email.data);
-    if (shop) await d.mail(shop.email, letters[langOf(req)].reset(makeLink({ kind: "reset", email: shop.email, name: shop.name, lang: shop.lang }, HOUR)));
+    const lang = langOf(req);
+    // Before the wizard is finished there is no password yet: the link to the wizard again.
+    if (shop && !shop.set_up) await d.mail(shop.email, letters[lang].signup(makeLink({ kind: "signup", email: shop.email, name: shop.name, lang }, 24 * HOUR)));
+    else if (shop) await d.mail(shop.email, letters[lang].reset(makeLink({ kind: "reset", email: shop.email, name: shop.name, lang }, HOUR)));
     return show(req, reply, t.sentTitle, html`<h1>${t.sentTitle}</h1><p>${t.sent}</p>`);
   });
 
@@ -202,7 +233,7 @@ export function buildCloud(d: Deps): FastifyInstance {
       req,
       reply,
       title,
-      html`<h1>${title}</h1><p>${t.paidUntil(shop.paid_until)}</p>
+      html`<h1>${title}</h1><p>${(everPaid(db, shop.id) ? t.paidUntil : t.freeUntil)(shop.paid_until)} ${t.pauseFrom(pauseAt(shop.paid_until))}</p>
         <form method="post" action="/pay/${shop.name}"><button name="plan" value="month">${t.month}</button><button name="plan" value="year" class="second">${t.year}</button></form>
         <p class="note">${t.payNote}</p>`,
     );
@@ -214,7 +245,7 @@ export function buildCloud(d: Deps): FastifyInstance {
     const { plan } = form(req);
     if (!shop?.paid_until || !plan || !Object.hasOwn(PLANS, plan)) throw new Refused("shop");
     if (!cfg.cashier) throw new Error("CASHIER_URL is not set");
-    return reply.redirect(await createOrder(db, cfg, shop, plan as Plan, `${shopUrl(cfg, shop.name)}/admin`), 303);
+    return reply.redirect(`${await createOrder(db, cfg, shop, plan as Plan, `${shopUrl(cfg, shop.name)}/admin`)}?lang=${langOf(req)}`, 303);
   });
 
   app.post("/webhook", async (req, reply) => {

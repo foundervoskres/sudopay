@@ -3,8 +3,9 @@ import { buildCloud } from "./app.js";
 import { loadCloudConfig } from "./config.js";
 import { allShops, openCloudDb } from "./db.js";
 import { dockerHost } from "./docker.js";
-import { bnbSender } from "./gas.js";
-import { mailer } from "./mail.js";
+import { bnbBalance, bnbSender } from "./gas.js";
+import { mailer, telegramToUs } from "./mail.js";
+import { weeklyReport } from "./report.js";
 import { alertAdmin, backupAll, checkAll, type Deps } from "./watch.js";
 
 const log = (m: string) => console.log(`${new Date().toISOString()} ${m}`);
@@ -12,8 +13,8 @@ const log = (m: string) => console.log(`${new Date().toISOString()} ${m}`);
 const cfg = loadCloudConfig();
 const db = openCloudDb(path.join(cfg.dataDir, "cloud.db"));
 const host = dockerHost(db, cfg);
-const deps: Deps = { db, cfg, host, mail: mailer(cfg, log), sendBnb: cfg.gas && bnbSender(cfg.gas), log };
-for (const [what, on] of Object.entries({ mail: cfg.mail, "admin email": cfg.adminEmail, cashier: cfg.cashier, "BNB gas": cfg.gas, "off-server backup": cfg.backup })) {
+const deps: Deps = { db, cfg, host, mail: mailer(cfg, log), us: cfg.telegram && telegramToUs(cfg.telegram), sendBnb: cfg.gas && bnbSender(cfg.gas), bnbLeft: cfg.gas && bnbBalance(cfg.gas), log };
+for (const [what, on] of Object.entries({ mail: cfg.mail, "Telegram for us": cfg.telegram, cashier: cfg.cashier, "BNB gas": cfg.gas, "off-server backup": cfg.backup })) {
   if (!on) log(`not configured: ${what}`);
 }
 
@@ -36,6 +37,7 @@ const every = (ms: number, fn: () => Promise<void>) => {
   void loop();
 };
 every(5 * 60_000, () => checkAll(deps));
-if (cfg.backup) every(6 * 3_600_000, () => backupAll(deps));
+if (cfg.backup) every(3_600_000, () => backupAll(deps));
+every(10 * 60_000, () => weeklyReport(deps));
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => process.exit(0));

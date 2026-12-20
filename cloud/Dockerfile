@@ -7,4 +7,6 @@ COPY package.json pnpm-lock.yaml tsconfig.json ./
 RUN pnpm install --frozen-lockfile
 COPY src ./src
 COPY cloud ./cloud
+COPY web/public/favicon.svg ./web/public/
+COPY docs/brand/social.png ./docs/brand/
 CMD ["node_modules/.bin/tsx", "cloud/main.ts"]

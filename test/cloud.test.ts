@@ -10,8 +10,9 @@ import { DAY, orderFor } from "../cloud/billing.js";
 import { loadCloudConfig } from "../cloud/config.js";
 import { allShops, openCloudDb, shopByName, updateShop, type CloudDB } from "../cloud/db.js";
 import type { Host } from "../cloud/docker.js";
-import type { Mail } from "../cloud/mail.js";
+import { telegramToUs, type Mail } from "../cloud/mail.js";
 import { bnbSender } from "../cloud/gas.js";
+import { weeklyReport } from "../cloud/report.js";
 import { checkAll, type Deps } from "../cloud/watch.js";
 
 const T0 = Date.parse("2027-01-01T00:00:00Z");
@@ -23,25 +24,32 @@ let mails: (Mail & { to: string })[];
 let status: HostedStatus;
 let told: { paused: boolean; pay_before: number | null }[];
 let started: string[];
+let opened: string[];
 let bnb: string[];
+let removed: string[];
 
 beforeEach(() => {
   db = openCloudDb(":memory:");
-  [mails, told, started, bnb, status] = [[], [], [], [], OK];
+  [mails, told, started, opened, bnb, removed, status] = [[], [], [], [], [], [], OK];
   const host: Host = {
     prepare: async () => undefined,
     ensure: async (s) => void started.push(s.name),
     tell: async (s, now) => (told.push(orderFor(s, now)), status),
-    resetPassword: async () => "new-password",
+    resetPassword: async () => ({ username: "boss", password: "new-password" }),
+    remove: async (s) => void removed.push(s.name),
     route: async () => undefined,
+    opened: async (s) => void opened.push(s.name),
     backup: async () => undefined,
+    backupInfo: async () => ({ at: Date.parse("2027-01-11T01:30:00Z"), bytes: 12 * 1024 ** 2 }),
   };
   deps = {
     db,
-    cfg: loadCloudConfig({ CLOUD_URL: "https://example.com", CLOUD_IMAGE: "sudopay:test", CLOUD_ADMIN_EMAIL: "us@example.com", CLOUD_MAX_SHOPS: "2", CASHIER_URL: "https://cashier.example.com", CASHIER_KEY: "sk_test", CASHIER_SECRET: "whsec_test" }),
+    cfg: loadCloudConfig({ CLOUD_URL: "https://example.com", CLOUD_IMAGE: "sudopay:test", CLOUD_MAX_SHOPS: "2", CASHIER_URL: "https://cashier.example.com", CASHIER_KEY: "sk_test", CASHIER_SECRET: "whsec_test" }),
     host,
     mail: async (to, mail) => void mails.push({ to, ...mail }),
+    us: async (mail) => void mails.push({ to: "us", ...mail }),
     sendBnb: async (to, amount) => (bnb.push(`${to} ${amount}`), "0xtx"),
+    bnbLeft: async () => "0.0205",
     log: () => undefined,
   };
   app = buildCloud(deps);
@@ -53,7 +61,7 @@ afterEach(async () => {
 
 const post = (url: string, body: Record<string, string>, ip = "10.0.0.1") =>
   app.inject({ method: "POST", url, remoteAddress: ip, headers: { "content-type": "application/x-www-form-urlencoded" }, payload: new URLSearchParams(body).toString() });
-const tokenFrom = (m: Mail) => /open\?t=(\S+)/.exec(m.text)![1]!;
+const tokenFrom = (m: Mail) => /open\?t=([^&\s]+)/.exec(m.text)![1]!;
 async function newShop(name = "coffee", email = `${name}@example.com`) {
   await post("/signup", { email, name }, name);
   return post("/open", { t: tokenFrom(mails.at(-1)!) });
@@ -71,15 +79,46 @@ it("sign-up: a letter, a button, then the shop's own wizard with the code in the
 
   const [a, b] = await Promise.all([post("/open", { t }), post("/open", { t })]);
   const shop = shopByName(db, "coffee")!;
-  expect(a.headers.location).toBe(`https://coffee.example.com/setup#code=${shop.setup_code}`);
+  expect(a.headers.location).toBe(`https://coffee.example.com/setup?lang=en#code=${shop.setup_code}`);
   expect(b.headers.location).toBe(a.headers.location);
   expect(allShops(db)).toHaveLength(1);
   expect(new Set(started)).toEqual(new Set(["coffee"]));
+  expect(new Set(opened)).toEqual(new Set(["coffee"])); // the browser is sent there only once HTTPS works
+});
+
+it("front page: the form, the demo, both languages, its own files", async () => {
+  const ru = (await app.inject("/?lang=ru")).body;
+  expect(ru).toContain('action="/signup?lang=ru"');
+  expect(ru).toContain("https://demo.example.com/demo/pay?lang=ru");
+  expect(ru).toContain("https://moway.dev/ru/");
+  expect((await app.inject("/")).body).toContain("Take crypto straight to your wallet");
+  expect(ru).toContain('<link rel="canonical" href="https://example.com/?lang=ru">');
+  expect(JSON.parse(/ld\+json">(.*?)<\/script>/.exec(ru)![1]!)).toMatchObject({ name: "SudoPay", url: "https://example.com/" });
+  expect((await app.inject("/sitemap.xml")).body).toContain("<loc>https://example.com/</loc>");
+  expect((await app.inject("/reset")).body).toContain("noindex");
+  const files = [...ru.matchAll(/(?:url\(|href=")(\/[a-z0-9-]+\.[a-z0-9]+)/g)].map((m) => m[1]!);
+  expect(files).toHaveLength(5);
+  for (const file of files) expect((await app.inject(file)).statusCode).toBe(200);
+  expect((await app.inject("/social.png")).headers["content-type"]).toBe("image/png");
+});
+
+it("language: the link, then the choice made earlier, then the browser's own order, else English", async () => {
+  const h1 = async (url: string, headers: Record<string, string> = {}) => /<html lang="(..)"/.exec((await app.inject({ url, headers })).body)![1];
+  const browser = { "accept-language": "uk-UA,uk;q=0.9,ru;q=0.8,en;q=0.7" };
+  expect(await h1("/", browser)).toBe("ru");
+  expect(await h1("/", { "accept-language": "en-US,en;q=0.9,ru;q=0.8" })).toBe("en");
+  expect(await h1("/", { "accept-language": "de,fr;q=0.9" })).toBe("en");
+  expect(await h1("/")).toBe("en");
+  expect((await app.inject("/?lang=en")).headers["set-cookie"]).toContain("lang=en;");
+  expect(await h1("/reset", { ...browser, cookie: "a=b; lang=en" })).toBe("en");
+  expect(await h1("/?lang=ru", { cookie: "lang=en" })).toBe("ru");
+  await post("/signup?lang=ru", { email: "ivan@example.com", name: "ivan" });
+  expect(mails.at(-1)!.text).toMatch(/&lang=ru\s/); // the wizard opens in the same language, on any device
 });
 
 it("refuses bad, reserved and taken names, a full server, dead links and floods", async () => {
   await newShop();
-  const say = async (name: string, email = "new@example.com") => (await post("/signup", { email, name }, `ip-${name}`)).body;
+  const say = async (name: string, email = `${name.replace(/\W/g, "")}-new@example.com`) => (await post("/signup", { email, name }, `ip-${name}`)).body;
   expect(await say("-a")).toContain("This address won");
   expect(await say("<script>")).not.toContain("<script>");
   expect(await say("admin")).toContain("taken");
@@ -91,8 +130,8 @@ it("refuses bad, reserved and taken names, a full server, dead links and floods"
     expect((await app.inject({ method: "POST", url, remoteAddress: "bot" })).statusCode).toBe(400);
     expect((await app.inject({ method: "POST", url, remoteAddress: "bot", headers: { "content-type": "text/xml" }, payload: "<a/>" })).statusCode).toBe(415);
   }
-  expect(mails.filter((m) => m.to === "us@example.com")).toEqual([]);
-  for (let i = 0; i < 10; i++) await post("/reset", { email: "x@example.com" }, "flood");
+  expect(mails.filter((m) => m.to === "us")).toEqual([]);
+  for (let i = 0; i < 10; i++) await post("/reset", { email: `x${i}@example.com` }, "flood");
   expect((await post("/reset", { email: "x@example.com" }, "flood")).body).toContain("Too many");
 });
 
@@ -109,7 +148,9 @@ it("doesn't tell who is registered, and resets the password once per link", asyn
   expect(mails).toHaveLength(before);
   await post("/reset", { email: "coffee@example.com" });
   const t = tokenFrom(mails.at(-1)!);
-  expect((await post("/open", { t })).body).toContain("new-password");
+  const reset = (await post("/open", { t })).body;
+  expect(reset).toContain("new-password");
+  expect(reset).toContain("<b>boss</b>"); // the username is their own, not the email
   expect((await post("/open", { t })).body).toContain("out of date");
 });
 
@@ -122,6 +163,7 @@ it("free month from the first payment, a reminder, a pause, and payment turns it
   status = { ...OK, first_payment_at: T0 };
   await at(T0 + DAY);
   expect(shopByName(db, "coffee")!.paid_until).toBe(T0 + 30 * DAY);
+  expect((await app.inject("/pay/coffee")).body).toContain("Free until January 31. Without a payment the shop is paused on February 7.");
   await at(T0 + 24 * DAY);
   expect(mine()).toEqual([]);
   await at(T0 + 25 * DAY);
@@ -138,7 +180,7 @@ it("free month from the first payment, a reminder, a pause, and payment turns it
     order = JSON.parse(String(init.body));
     return Response.json({ checkout_url: "https://cashier.example.com/pay/inv_1" });
   });
-  expect((await post("/pay/coffee", { plan: "month" })).headers.location).toBe("https://cashier.example.com/pay/inv_1");
+  expect((await post("/pay/coffee", { plan: "month" })).headers.location).toBe("https://cashier.example.com/pay/inv_1?lang=en");
   expect(order!.amount).toBe("29.00");
 
   const body = JSON.stringify({ type: "invoice.paid", data: { invoice: { order_id: order!.order_id } } });
@@ -162,9 +204,9 @@ it("reports stuck USDT to the owner and to us once a day", async () => {
   await at(T0);
   await at(T0 + DAY / 2);
   expect(subjects("coffee@example.com").slice(1)).toEqual(["49.00 USDT has not reached your wallet yet"]);
-  expect(subjects("us@example.com")).toEqual(["SudoPay cloud: coffee: usdt_bep20 stuck"]);
+  expect(subjects("us")).toEqual(["SudoPay cloud: coffee: usdt_bep20 stuck"]);
   await at(T0 + DAY);
-  expect(subjects("us@example.com")).toHaveLength(2);
+  expect(subjects("us")).toHaveLength(2);
 });
 
 it("sends BNB only after a real payment, not twice in a row and not without end", async () => {
@@ -178,8 +220,69 @@ it("sends BNB only after a real payment, not twice in a row and not without end"
   await at(T0 + 5 * 60_000);
   expect(bnb).toEqual(["0xabc 0.001"]);
   for (let h = 1; h < 24; h++) await at(T0 + h * 3_600_000);
+  expect(bnb).toHaveLength(3);
+  expect(subjects("us")).toContain("SudoPay cloud: coffee: gas limit");
+  // Whoever paid us gets more, until the shop is paused.
+  db.prepare("INSERT INTO orders (id, shop_id, days, paid_at, created_at) VALUES ('a', 1, 30, 1, 1)").run();
+  for (let h = 24; h < 48; h++) await at(T0 + h * 3_600_000);
   expect(bnb).toHaveLength(10);
-  expect(subjects("us@example.com")).toContain("SudoPay cloud: coffee: gas limit");
+  for (let h = 0; h < 48; h++) await at(T0 + 70 * DAY + h * 3_600_000);
+  expect(bnb).toHaveLength(13);
+});
+
+it("an empty wallet of ours does not use up the shop's top-ups, and a dead mail does not stop them", async () => {
+  await newShop();
+  status = { ...OK, gas: { address: "0xabc", balance: "0" }, first_payment_at: T0 };
+  const { sendBnb, mail } = deps;
+  deps.sendBnb = async () => Promise.reject(new Error("insufficient funds"));
+  for (let h = 0; h < 24; h++) await at(T0 + h * 3_600_000);
+  expect(subjects("us")).toEqual(["SudoPay cloud: coffee: BNB was not sent"]);
+  deps.sendBnb = sendBnb;
+  deps.mail = async () => Promise.reject(new Error("mail is down"));
+  const late = T0 + 26 * DAY; // the reminder is due too
+  await at(late);
+  expect(bnb).toHaveLength(1);
+  expect(shopByName(db, "coffee")!.reminded_for).toBeNull();
+  deps.mail = mail;
+  await at(late + 5 * 60_000);
+  expect(subjects("coffee@example.com").at(-1)).toBe("Pay for SudoPay by February 7");
+});
+
+it("the free month starts here and now, whatever date the shop names", async () => {
+  await newShop();
+  const { created_at } = shopByName(db, "coffee")!;
+  for (const [named, start] of [[T0 - 900 * DAY, created_at], [T0 + 9000 * DAY, T0]] as const) {
+    updateShop(db, 1, { first_payment_at: null, paid_until: null });
+    status = { ...OK, first_payment_at: named };
+    await at(T0);
+    expect(shopByName(db, "coffee")!.paid_until).toBe(start + 30 * DAY);
+  }
+});
+
+it("a shop nobody has set up in two days is removed, and only such a shop", async () => {
+  await newShop();
+  await newShop("tea");
+  updateShop(db, 2, { set_up: 1 });
+  const { created_at } = shopByName(db, "coffee")!;
+  status = { ...OK, set_up: false };
+  await at(created_at + 1.9 * DAY);
+  expect(removed).toEqual([]);
+  updateShop(db, 2, { set_up: 1 });
+  await at(created_at + 2.1 * DAY);
+  expect(removed).toEqual(["coffee"]);
+  expect(allShops(db).map((s) => s.name)).toEqual(["tea"]);
+});
+
+it("three letters to one address, then a pause, from wherever they are asked for", async () => {
+  for (let i = 0; i < 5; i++) await post("/signup", { email: "victim@example.com", name: `shop${i}` }, `ip-${i}`);
+  expect(subjects("victim@example.com")).toHaveLength(3);
+});
+
+it("forgot the password before finishing the wizard: the wizard's link again", async () => {
+  await newShop();
+  await post("/reset", { email: "coffee@example.com" });
+  expect(mails.at(-1)!.subject).toBe("Open your SudoPay shop");
+  expect((await post("/open", { t: tokenFrom(mails.at(-1)!) })).headers.location).toContain("https://coffee.example.com/setup");
 });
 
 it("a shop that stops answering is reported, the others are still checked", async () => {
@@ -192,10 +295,57 @@ it("a shop that stops answering is reported, the others are still checked", asyn
   };
   const now = Date.now();
   await at(now + 10 * 60_000);
-  expect(subjects("us@example.com")).toEqual([]);
+  expect(subjects("us")).toEqual([]);
   expect(told).toHaveLength(1);
   await at(now + 16 * 60_000);
-  expect(subjects("us@example.com")).toEqual(["SudoPay cloud: coffee is down"]);
+  expect(subjects("us")).toEqual(["SudoPay cloud: coffee is down"]);
+});
+
+it("the week in Telegram every Monday with the week in it, sent again if it failed", async () => {
+  await newShop();
+  await newShop("tea");
+  const monday = Date.parse("2027-01-11T02:00:00Z");
+  updateShop(db, 1, { created_at: monday - 2 * DAY, set_up: 1, first_payment_at: monday - DAY, paid_until: monday + 3 * DAY });
+  updateShop(db, 2, { created_at: monday - 90 * DAY, set_up: 1, paid_until: monday - 8 * DAY });
+  db.prepare("INSERT INTO orders (id, shop_id, days, paid_at, created_at) VALUES ('a', 1, 30, ?, 0), ('b', 2, 365, ?, 0), ('c', 2, 30, NULL, 0)").run(monday - DAY, monday - 60 * DAY);
+  db.prepare("INSERT INTO alerts (key, sent_at) VALUES ('tea is down', ?), ('coffee: usdt_bep20 stuck (owner)', ?)").run(monday - DAY, monday - DAY);
+  deps.cfg = { ...deps.cfg, backup: true };
+  const letters = () => mails.filter((m) => m.to === "us");
+
+  const { us } = deps;
+  deps.us = async () => Promise.reject(new Error("Telegram is down"));
+  await expect(weeklyReport(deps, monday)).rejects.toThrow("Telegram is down");
+  deps.us = us;
+  await weeklyReport(deps, monday);
+  await weeklyReport(deps, monday + 6.9 * DAY);
+  expect(letters()).toHaveLength(1);
+  const { subject, text } = letters()[0]!;
+  expect(subject).toBe("SudoPay за неделю: новых магазинов 1, оплат $29");
+  for (const line of [
+    "Новых за неделю: 1, всего магазинов: 2",
+    "  coffee – coffee@example.com",
+    "За неделю: $29 (оплат: 1), за всё время: $319",
+    "  coffee – 14 января",
+    "На паузе, не оплатили:\n  tea – tea@example.com",
+    "Копии: в порядке, последняя 11 января в 01:30 UTC, занято 0.01 ГБ из 10 бесплатных",
+    "0.0205 BNB, хватит на 20 пополнений",
+    "Были проблемы:\n  10 января – tea is down",
+  ]) expect(text).toContain(line);
+  expect(text).not.toContain("(owner)");
+  await weeklyReport(deps, monday + 7 * DAY);
+  expect(letters()).toHaveLength(2);
+  expect(letters()[1]!.text).toContain("ДАВНО НЕ БЫЛО");
+});
+
+it("Telegram: to our chat, and a refusal never shows the bot's token", async () => {
+  let body = "";
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => ((body = String(init.body)), new Response('{"description":"chat not found"}', { status: body.includes("bad") ? 400 : 200 })));
+  const us = telegramToUs({ token: "1:secret", chat: "7" });
+  await us({ subject: "Week", text: "x".repeat(9000) });
+  expect(JSON.parse(body)).toMatchObject({ chat_id: "7", text: expect.stringMatching(/^Week\n\nx{3994}$/) });
+  const err = await us({ subject: "bad", text: "" }).catch((e: Error) => e.message);
+  expect(err).toContain("chat not found");
+  expect(err).not.toContain("secret");
 });
 
 it("the BNB transfer it signs is for BNB Chain, to the shop, of the right size", async () => {
