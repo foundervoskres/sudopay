@@ -75,6 +75,12 @@ const ru = {
     twoFaTitle: "2FA выключена.",
     twoFaText: "Кто узнает пароль, сможет сменить адрес сбора и забирать новые платежи себе.",
     twoFaAction: "Включить за 1 минуту",
+    updateTitle: (v: string) => `Вышла версия ${v}.`,
+    updateText: (v: string) => `У вас ${v}.`,
+    updateNew: "Что нового",
+    updateHow: "Как обновить",
+    updateRun: "Выполните на сервере от root. Займёт пару минут: страница оплаты ненадолго пропадёт, платежи за это время не потеряются.",
+    updateKept: "Счета, настройки и ключи останутся. Перед изменением базы сервер сам сделает её копию.",
   },
 
   status: {
@@ -806,6 +812,8 @@ const ru = {
     dailyText: (time: string) => `Каждый день в ${time}, если что-то было.`,
     backup: "Файл бэкапа",
     backupText: "Раз в день без звука, если включите в «Бэкапе».",
+    version: "Новая версия SudoPay",
+    versionText: "Один раз на версию, с командой для обновления.",
     disconnect: "Отключить",
     disconnectText: "Уведомления перестанут приходить. Подключить бота можно снова в любой момент.",
   },
@@ -1136,6 +1144,12 @@ const en: ADict = {
     twoFaTitle: "2FA is off.",
     twoFaText: "Whoever learns the password can change the collection address and take new payments.",
     twoFaAction: "Turn on in 1 minute",
+    updateTitle: (v: string) => `Version ${v} is out.`,
+    updateText: (v: string) => `You have ${v}.`,
+    updateNew: "What's new",
+    updateHow: "How to update",
+    updateRun: "Run this on your server as root. It takes a couple of minutes: the payment page is away for a moment, payments made meanwhile are not lost.",
+    updateKept: "Invoices, settings and keys stay. The server copies the database before it changes it.",
   },
 
   status: {
@@ -1866,6 +1880,8 @@ const en: ADict = {
     dailyText: (time: string) => `Every day at ${time}, if there was anything.`,
     backup: "Backup file",
     backupText: "Once a day without a sound, if you turn it on in Backup.",
+    version: "A new SudoPay version",
+    versionText: "Once per version, with the command to update.",
     disconnect: "Disconnect",
     disconnectText: "Notifications stop. You can connect the bot again any time.",
   },

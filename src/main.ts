@@ -21,12 +21,15 @@ import { getCollectAddress } from "./sweep/common.js";
 import { telegramTick } from "./notify/telegram.js";
 import { autoBackupTick } from "./notify/auto-backup.js";
 import { checkSources, checkStuck, dailySummary } from "./notify/reports.js";
+import { checkUpdate } from "./notify/updates.js";
 import { amlTick } from "./aml/didit.js";
 import type { Keyring as KeyringT } from "./chain/keys.js";
 import { recomputeInvoice } from "./invoices/service.js";
 import { settlePayments } from "./invoices/deposits.js";
 import { checkGas } from "./sweep/gas.js";
 import type { DB } from "./db/index.js";
+
+const { version } = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
@@ -79,6 +82,7 @@ async function main() {
     restart: () => void shutdown("restore"),
     demo: cfg.demo,
     cloudUrl: cfg.cloudUrl,
+    version,
   });
   await app.listen({ port: cfg.port, host: cfg.host });
   log(`SudoPay listening on ${cfg.host}:${cfg.port}`);
@@ -106,6 +110,8 @@ async function main() {
             settlePayments(db);
           }),
           every(10 * 60_000, () => checkGas(db, keyring)),
+          // Hosted shops are updated by the hosting.
+          ...(cfg.cloudUrl ? [] : [every(3_600_000, () => checkUpdate(db, version))]),
           every(60_000, async () => {
             checkSources(db, startedAt);
             checkStuck(db);

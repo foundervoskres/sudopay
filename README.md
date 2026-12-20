@@ -116,11 +116,11 @@ The customer paid less, late or to the wrong network, gas ran out, you forgot th
 - **Turn on 2FA.** Whoever learns the admin password can change where new payments are collected. With 2FA they also need your phone. Any change of that address is reported to Telegram at once.
 - **Download the backup file and write down the receiving wallet's words** (Settings → Backup). Without one of them, uncollected USDT can't be recovered.
 - **What is stored where.** Everything is in one Docker volume: the database, and the key to the receiving addresses (the receiving wallet's words) in a separate file. The password is stored as an argon2 hash.
-- **No telemetry.** The server talks only to public blockchain sources, exchanges for rates, your webhook, and to Telegram, Cloudflare R2, Didit or the energy service if you connect them.
+- **No telemetry.** The server talks only to public blockchain sources, exchanges for rates, your webhook, GitHub (once a day it looks whether a new version is out, and sends nothing about you), and to Telegram, Cloudflare R2, Didit or the energy service if you connect them.
 
 ## Maintenance
 
-- **Update:** run the install command again, no options needed: it takes the latest [release](https://github.com/foundervoskres/sudopay/releases). Your version is at the bottom of the admin menu. The database is copied before it changes.
+- **Update:** run the install command again, no options needed: it takes the latest [release](https://github.com/foundervoskres/sudopay/releases). Your version is at the bottom of the admin menu; the Overview page and Telegram tell you when a new one is out. Nothing updates by itself. The database is copied before it changes.
 - **Backups:** a copy is made every day and kept for 14 days on the server. They are lost together with the server, so turn on a daily backup in Settings → Backup: to Telegram, or to your own Cloudflare R2 bucket (30 days are kept). Or download the file there and keep it somewhere else. It's encrypted with your admin password at that moment.
 - **Telegram:** connect a bot in Settings → Telegram to hear about payments, decisions, low gas, silent networks, and to get a daily summary.
 

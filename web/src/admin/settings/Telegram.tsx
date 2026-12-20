@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Telegram } from "../api";
+import { useCloud } from "../hosting";
 import { useSession } from "../session";
 import { Async, Badge, Card, ConfirmModal, ExtLink, Field, FormError, Segmented, Spinner, useAction, useI18n, useLoad, useT } from "../ui";
 
@@ -182,6 +183,7 @@ function Recipient({ tg }: { tg: Extract<Telegram, { connected: true }> }) {
 /** Every message the bot sends (src/notify/messages.ts), with the same dots. */
 function WhatComes() {
   const { t, lang } = useI18n();
+  const cloud = useCloud();
   const g = t.tg;
   // The summary goes out at 07:00 UTC; shown in the owner's time.
   const time = new Date(Date.UTC(2026, 0, 1, 7)).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
@@ -198,7 +200,7 @@ function WhatComes() {
       ],
     ],
     [g.urgent, [["red", g.address, g.addressText], ["red", g.gas, g.gasText]]],
-    [g.state, [["amber", g.silent, g.silentText], ["blue", g.daily, g.dailyText(time)], ["blue", g.backup, g.backupText]]],
+    [g.state, [["amber", g.silent, g.silentText], ["blue", g.daily, g.dailyText(time)], ["blue", g.backup, g.backupText], ...(cloud === null ? ([["blue", g.version, g.versionText]] as ["blue", string, string][]) : [])]],
   ];
   return (
     <Card title={g.listTitle}>

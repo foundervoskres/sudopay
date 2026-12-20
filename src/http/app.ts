@@ -56,6 +56,7 @@ export interface AppContext {
   demo?: boolean;
   /** Hosted for the owner: no server commands in the admin, links to the hosting instead. */
   cloudUrl?: string | null;
+  version?: string;
 }
 
 /** In the demo only these admin changes are allowed; everything else that writes is refused. */

@@ -6,7 +6,7 @@ import { getTheme, setTheme, type Theme } from "./theme";
 import { Link, match, navigate, type Loc } from "./router";
 import { SessionContext, useSession } from "./session";
 import { SkipTwoFa } from "./SkipTwoFa";
-import { ExtLink, Modal, Segmented, useI18n, useT } from "./ui";
+import { Cmd, ExtLink, Modal, Segmented, useI18n, useT } from "./ui";
 import { dt } from "./fmt";
 import { daysLeft, payUrl, useClosed, useCloud } from "./hosting";
 import { IcAuto, IcBack, IcCode, IcHealth, IcInvoices, IcLogout, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSubscription, IcSun, IcTopups, IcWallet, IcWarn } from "./icons";
@@ -370,6 +370,7 @@ function Banners({ overviewPage }: { overviewPage: boolean }) {
         }
       />,
     );
+  if (overviewPage && s.overview.update) items.push(<UpdateBanner key="update" update={s.overview.update} />);
   if (http)
     items.push(
       <Banner key="http" title={t.banner.httpTitle} text={t.banner.httpText} action={<Link to="/admin#domain" className="a-btn sm">{t.banner.httpAction}</Link>} />,
@@ -393,6 +394,39 @@ function Banners({ overviewPage }: { overviewPage: boolean }) {
     );
   if (!items.length) return null;
   return <div className="a-banners">{items}</div>;
+}
+
+/** Closed for this version only: the next one is told about again. */
+function UpdateBanner({ update }: { update: { version: string; url: string } }) {
+  const t = useT();
+  const [closed, close] = useClosed(`update-${update.version}`);
+  const [how, setHow] = useState(false);
+  if (closed) return null;
+  return (
+    <>
+      <Banner
+        calm
+        title={t.banner.updateTitle(update.version)}
+        text={t.banner.updateText(__APP_VERSION__)}
+        action={
+          <>
+            <ExtLink href={update.url} className="a-btn sm">
+              {t.banner.updateNew}
+            </ExtLink>
+            <button type="button" className="a-btn sm" onClick={() => setHow(true)}>
+              {t.banner.updateHow}
+            </button>
+            <CloseButton onClick={close} />
+          </>
+        }
+      />
+      <Modal open={how} onClose={() => setHow(false)} title={t.banner.updateHow}>
+        <p className="a-text">{t.banner.updateRun}</p>
+        <Cmd cmd="curl -fsSL https://raw.githubusercontent.com/foundervoskres/sudopay/main/install.sh | sh" />
+        <p className="a-hint">{t.banner.updateKept}</p>
+      </Modal>
+    </>
+  );
 }
 
 function CloseButton({ onClick }: { onClick: () => void }) {

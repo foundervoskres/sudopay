@@ -229,6 +229,22 @@ export function summary(l: Lang, d: { invoices: Total; topUps: Total; waiting: n
   };
 }
 
+/** The install command takes the latest release and keeps the data. */
+const UPDATE_COMMAND = "curl -fsSL https://raw.githubusercontent.com/foundervoskres/sudopay/main/install.sh | sh";
+
+export function newVersion(l: Lang, d: { version: string; url: string; current: string }): Message {
+  const t = pick(l);
+  return {
+    dot: "blue",
+    title: t(`SudoPay ${d.version} is out`, `Вышла SudoPay ${d.version}`),
+    lines: [
+      t(`You have ${d.current}. To update, run this on your server as root, your data is kept:`, `У вас ${d.current}. Чтобы обновить, выполните на сервере от root, данные останутся:`),
+      { code: UPDATE_COMMAND },
+    ],
+    buttons: [{ text: t("What's new", "Что нового"), url: d.url }],
+  };
+}
+
 export function backupFile(l: Lang, d: { bytes: number; hosted: boolean }): Message {
   const t = pick(l);
   const size = d.bytes < 1_000_000 ? `${Math.max(1, Math.round(d.bytes / 1000))} ${t("KB", "КБ")}` : `${(d.bytes / 1_000_000).toFixed(1)} ${t("MB", "МБ")}`;

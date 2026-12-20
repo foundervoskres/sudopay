@@ -148,6 +148,8 @@ export interface Overview {
   pay_before: number | null;
   /** Hosted: null until the hosting has told, a few minutes after the start. Times in ms, prices in USD. */
   subscription: { paid_until: number | null; free: boolean; month: string; year: string } | null;
+  /** A newer release is out; null on a hosted shop. */
+  update: { version: string; url: string } | null;
   checklist: Checklist;
   /** Where the backup goes every day. */
   backup_daily: "telegram" | "r2" | null;

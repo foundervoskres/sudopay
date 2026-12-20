@@ -430,6 +430,9 @@
   margin: 0 auto;
   padding: 20px 48px 0;
 }
+.a-banners:empty {
+  display: none;
+}
 .a-banner {
   display: flex;
   align-items: center;

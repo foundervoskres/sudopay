@@ -24,6 +24,7 @@ import { createLink, linkToApi, listLinks, setLinkActive } from "../invoices/lin
 import { networkAvailable, networkReadable } from "../chain/available.js";
 import { CustomerId, LinkBody } from "./schemas.js";
 import { connectBot, disconnectBot, getTelegram, notify, setTelegramLang, telegramLang } from "../notify/telegram.js";
+import { getUpdate } from "../notify/updates.js";
 import { collectAddressChanged, walletKeyChanged } from "../notify/messages.js";
 import { explorerPrefix } from "../chain/explorer.js";
 import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
@@ -54,6 +55,8 @@ interface AdminCtx {
   now?: () => number;
   demo?: boolean;
   cloudUrl?: string | null;
+  /** This server's version, to say when a newer one is out. */
+  version?: string;
   /** Starts "withdraw everything" in the background (set by main). */
   withdrawAll?: () => Promise<void>;
 }
@@ -120,6 +123,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       /** The hosting has to be paid by this time; null when there is nothing to remind of. */
       pay_before: getSetting<number>(db, "pay_before") ?? null,
       subscription: ctx.cloudUrl ? (getSetting<Subscription>(db, "subscription") ?? null) : null,
+      /** A newer release. The hosting updates its shops itself. */
+      update: ctx.version && !ctx.cloudUrl && !ctx.demo ? getUpdate(db, ctx.version) : null,
       checklist,
       backup_daily: getAutoBackup(db) ? "telegram" : getR2Backup(db) ? "r2" : null,
       two_fa_skipped: getSetting<boolean>(db, "two_fa_skipped") ?? false,
