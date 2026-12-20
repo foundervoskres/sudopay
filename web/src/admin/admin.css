@@ -2045,7 +2045,7 @@
   grid-template-columns: minmax(110px, 1fr) 124px minmax(170px, 1.4fr) 252px;
 }
 .a-pay-table .a-tr {
-  grid-template-columns: minmax(120px, 1fr) 170px 116px 88px;
+  grid-template-columns: minmax(120px, 1fr) 170px 116px 100px;
 }
 .a-sweep-table .a-tr {
   grid-template-columns: 20px 110px minmax(120px, 1fr) 110px 130px 140px;

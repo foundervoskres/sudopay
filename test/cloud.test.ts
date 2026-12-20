@@ -169,8 +169,10 @@ it("free month from the first payment, a reminder, a pause, and payment turns it
   expect(tellShop(db, shopByName(db, "coffee")!, T0).subscription).toMatchObject({ paid_until: null, free: true });
 
   status = { ...OK, first_payment_at: T0 };
+  told = [];
   await at(T0 + DAY);
   expect(shopByName(db, "coffee")!.paid_until).toBe(T0 + 30 * DAY);
+  expect(told).toHaveLength(2); // its Subscription page shows the date at once, not on the next round
   expect((await app.inject("/pay/coffee")).body).toContain("Free until January 31. Without a payment the shop is paused on February 7.");
   await at(T0 + 24 * DAY);
   expect(mine()).toEqual([]);

@@ -74,6 +74,7 @@ export async function checkShop(d: Deps, id: number, now = Date.now()): Promise<
     const first = Math.min(now, Math.max(status.first_payment_at, shop.created_at));
     updateShop(db, id, { first_payment_at: first, paid_until: shop.paid_until ?? first + FREE_DAYS * DAY });
     await news(d, `Первый платёж: ${shop.name}`, `Магазин принял первые настоящие деньги, бесплатный месяц пошёл.\n${shop.email}`);
+    await host.tell(shopById(db, id), now); // the owner is looking at the Subscription page right now
   }
   shop = shopById(db, id);
 
