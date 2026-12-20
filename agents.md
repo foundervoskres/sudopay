@@ -9,7 +9,7 @@ You are adding crypto payments to someone's project with a running SudoPay serve
 
 ## Orders
 
-1. Server side: `POST /v1/invoices` with `amount` (a string in USD, `"149.00"`), `order_id` and `Idempotency-Key: <order id>`.
+1. Server side: `POST /v1/invoices` with `amount` (a string, `"149.00"`), `currency` if the price isn't in USD, `order_id` and `Idempotency-Key: <order id>`.
 2. Redirect the customer to `checkout_url`. Don't build your own payment page: the checkout handles networks, timers, underpayments and late payments.
 3. Receive webhooks at one URL. Start from [examples/](examples/) (Node, Python, PHP).
 4. Mark the order paid **only** on `invoice.paid`, found by `data.invoice.order_id`.

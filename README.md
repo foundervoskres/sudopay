@@ -82,6 +82,8 @@ customer ───────────────────────�
 
 **Without code:** press "Create invoice" in the admin and send the link to the customer. For a price on your site or a donation, pick "Many times" there: one link, any number of payments.
 
+**WooCommerce:** [a plugin](woocommerce/readme.txt) adds crypto to the checkout. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/woocommerce-v1.0.0) and upload it in WordPress: Plugins → Add → Upload.
+
 **With code:** create an invoice and redirect the customer to `checkout_url`.
 
 ```bash
@@ -90,6 +92,8 @@ curl https://pay.example.com/v1/invoices \
   -H "Content-Type: application/json" \
   -d '{ "amount": "149.00", "order_id": "1042" }'
 ```
+
+Prices not in dollars? Add `"currency": "EUR"`, or any of about 150 others: SudoPay converts them at a fresh rate.
 
 When the money arrives, SudoPay calls your webhook with `invoice.paid`. Check the signature, find the order, fulfil it:
 
@@ -116,7 +120,7 @@ The customer paid less, late or to the wrong network, gas ran out, you forgot th
 - **Turn on 2FA.** Whoever learns the admin password can change where new payments are collected. With 2FA they also need your phone. Any change of that address is reported to Telegram at once.
 - **Download the backup file and write down the receiving wallet's words** (Settings → Backup). Without one of them, uncollected USDT can't be recovered.
 - **What is stored where.** Everything is in one Docker volume: the database, and the key to the receiving addresses (the receiving wallet's words) in a separate file. The password is stored as an argon2 hash.
-- **No telemetry.** The server talks only to public blockchain sources, exchanges for rates, your webhook, GitHub (once a day it looks whether a new version is out, and sends nothing about you), and to Telegram, Cloudflare R2, Didit or the energy service if you connect them.
+- **No telemetry.** The server talks only to public blockchain sources, exchanges and an open currency list for rates, your webhook, GitHub (once a day it looks whether a new version is out, and sends nothing about you), and to Telegram, Cloudflare R2, Didit or the energy service if you connect them.
 
 ## Maintenance
 
