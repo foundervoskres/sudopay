@@ -178,5 +178,6 @@ Ready receivers without dependencies: [Node](../examples/webhook.mjs), [Python](
 | `amount_too_small` | below the minimum of every network |
 | `network_disabled`, `network_unavailable` | the network is off in the admin, or not set up |
 | `not_cancellable` | money has already arrived |
+| `paused` | hosted shops only: the hosting is not paid for, so no new invoices or addresses |
 | `slug_taken` | another link uses this address |
 | `idempotency_conflict` (409) | this `Idempotency-Key` was used with a different body |

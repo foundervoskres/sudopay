@@ -5,19 +5,23 @@
 Self-hosted crypto payment gateway. **0% fee. No middleman. Your keys.**
 Accept USDT (TRON, BNB Chain), BTC and LTC on your own server.
 
-### [Try the live demo →](https://sudopay.moway.dev)
+### [Try the live demo →](https://demo.sudopay.app)
 
 Pay as the customer, look around as the owner. No password, no sign-up, test coins only.
+
+No server? [We host it for you](https://sudopay.app): free until your first payment and for 30 days after it, then $29 a month.
 
 | What your customer sees | What you see |
 |---|---|
 | [![Checkout: the amount, the QR code and the address](docs/screenshots/checkout.png)](docs/screenshots/checkout.png) | [![Admin: money received and payments that need a decision](docs/screenshots/admin.png)](docs/screenshots/admin.png) |
 
-The [demo](https://sudopay.moway.dev) is the same SudoPay you'd install, with a sample shop inside. Pay an invoice there with testnet coins (TRON Nile, BSC testnet) and watch it reach "Paid".
+The [demo](https://demo.sudopay.app) is the same SudoPay you'd install, with a sample shop inside. Pay an invoice there with testnet coins (TRON Nile, BSC testnet) and watch it reach "Paid".
 
 ## WE NEVER TOUCH YOUR MONEY
 
 SudoPay is a program on your server, not a company that holds your balance. The authors have no access to your server, your payments or your wallet.
+
+That is about SudoPay on your own server. [On our hosting](https://sudopay.app) the server is ours: BTC and LTC still go straight to your wallet, and USDT passes through a receiving wallet on our server on its way to you.
 
 - **Where does the money go?** To your own wallet. BTC and LTC go there straight from the customer. USDT lands on a one-time address on your server, and the server sends it on to your wallet right after the payment.
 - **Will it ask for my seed phrase?** No, never. You paste your wallet's addresses, and for BTC and LTC a public key: it can receive money but can't spend it. If the setup wizard makes a new wallet for you, its phrase is made in your browser and is never sent to the server.
@@ -110,21 +114,21 @@ The customer paid less, late or to the wrong network, gas ran out, you forgot th
 
 - **What a break-in can cost.** Someone who takes over the server can reach the USDT that isn't collected yet (usually the last few minutes) and the gas wallet, and can point new payments elsewhere until you notice. Money already in your wallet is out of reach, BTC and LTC included.
 - **Turn on 2FA.** Whoever learns the admin password can change where new payments are collected. With 2FA they also need your phone. Any change of that address is reported to Telegram at once.
-- **Download the backup file and write down the recovery words** (Settings → Backup). Without one of them, uncollected USDT can't be recovered.
-- **What is stored where.** Everything is in one Docker volume: the database, and the key to the receiving addresses (the recovery words) in a separate file. The password is stored as an argon2 hash.
-- **No telemetry.** The server talks only to public blockchain sources, exchanges for rates, your webhook, and to Telegram, Didit or the energy service if you connect them.
+- **Download the backup file and write down the receiving wallet's words** (Settings → Backup). Without one of them, uncollected USDT can't be recovered.
+- **What is stored where.** Everything is in one Docker volume: the database, and the key to the receiving addresses (the receiving wallet's words) in a separate file. The password is stored as an argon2 hash.
+- **No telemetry.** The server talks only to public blockchain sources, exchanges for rates, your webhook, and to Telegram, Cloudflare R2, Didit or the energy service if you connect them.
 
 ## Maintenance
 
 - **Update:** run the install command again, no options needed: it takes the latest [release](https://github.com/foundervoskres/sudopay/releases). Your version is at the bottom of the admin menu. The database is copied before it changes.
-- **Backups:** a copy is made every day and kept for 14 days on the server. They are lost together with the server, so turn on the daily backup to Telegram in Settings → Backup (the bot sends the full file once a day), or download it there and keep it somewhere else. It's encrypted with your admin password at that moment.
+- **Backups:** a copy is made every day and kept for 14 days on the server. They are lost together with the server, so turn on a daily backup in Settings → Backup: to Telegram, or to your own Cloudflare R2 bucket (30 days are kept). Or download the file there and keep it somewhere else. It's encrypted with your admin password at that moment.
 - **Telegram:** connect a bot in Settings → Telegram to hear about payments, decisions, low gas, silent networks, and to get a daily summary.
 
 ## What has been checked
 
 With real money: an invoice paid in each of the four coins on a live server. The BTC and LTC landed on the wallet's own addresses, the USDT was collected to it.
 
-On real test networks, not mocks: payments in full, in parts, late, twice and in two networks; collection to the merchant's wallet, a restart in the middle of it, a data source going down; permanent addresses topped up and collected repeatedly; recovery with only the recovery words. TRON Nile and BSC testnet for USDT, testnet4 for BTC. LTC has no public testnet source: it runs on the same code as BTC, checked by reading real payments from the main network. How to repeat it: [scripts/testnet](scripts/testnet/README.md).
+On real test networks, not mocks: payments in full, in parts, late, twice and in two networks; collection to the merchant's wallet, a restart in the middle of it, a data source going down; permanent addresses topped up and collected repeatedly; recovery with only the receiving wallet's words. TRON Nile and BSC testnet for USDT, testnet4 for BTC. LTC has no public testnet source: it runs on the same code as BTC, checked by reading real payments from the main network. How to repeat it: [scripts/testnet](scripts/testnet/README.md).
 
 ## Limits
 
@@ -134,4 +138,4 @@ On real test networks, not mocks: payments in full, in parts, late, twice and in
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Made by [MOWAY](https://moway.dev/en/): we build fintech, Web3 and AI products.

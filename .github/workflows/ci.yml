@@ -33,3 +33,4 @@ jobs:
           done
           docker logs sudopay
           exit 1
+      - run: docker build -f cloud/Dockerfile .
