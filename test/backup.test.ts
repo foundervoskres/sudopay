@@ -33,6 +33,7 @@ describe("backup archive", () => {
     expect((await admin("GET", "/backup")).json()).toEqual({
       downloaded_at: null,
       key_confirmed: false,
+      backed_up: false,
       size: null,
       telegram: { max_size: 50_000_000, linked: false, on: false, last_at: null, error: null },
       r2: { on: false, url: null, folder: null, keep_days: 30, last_at: null, error: null },

@@ -3,7 +3,7 @@ import { Link } from "../router";
 import { api, downloadBackup, type Backup } from "../api";
 import { ago, dt, fileSize } from "../fmt";
 import { IcFile, IcLock } from "../icons";
-import { OwnServer, useCloud } from "../hosting";
+import { OwnServer } from "../hosting";
 import { useSession } from "../session";
 import { Async, Badge, Card, Cmd, ExtLink, Field, FormError, Modal, ReauthModal, Spinner, Switch, useAction, useI18n, useLoad, useT } from "../ui";
 import { WordCheck, WordGrid } from "../words";
@@ -18,16 +18,17 @@ export function BackupSettings() {
       <Async load={load}>
         {(b) => (
           <>
+            {b.backed_up && <p className="a-text">{t.cloud.autoNote}</p>}
             <FileCard b={b} reload={reload} />
             <DailyCard b={b} reload={reload} />
             <R2Card b={b} reload={reload} />
             <LockCard />
-            <WordsCard confirmed={b.key_confirmed} reload={reload} />
+            <WordsCard confirmed={b.key_confirmed} needed={!b.backed_up} reload={reload} />
             <OwnServer>
               <LostCard />
             </OwnServer>
             <WithdrawCard />
-            <AutoNote auto={b.auto} />
+            {!b.backed_up && <AutoNote auto={b.auto} />}
           </>
         )}
       </Async>
@@ -50,7 +51,7 @@ function FileCard({ b, reload }: { b: Backup; reload: () => void }) {
   const s = useSession();
   const act = useAction();
   const at = b.downloaded_at;
-  const safe = !!at || !!b.telegram.last_at || !!b.r2.last_at;
+  const safe = b.backed_up || !!at || !!b.telegram.last_at || !!b.r2.last_at;
   const done = () => {
     reload();
     s.refresh();
@@ -285,11 +286,11 @@ function LockCard() {
   );
 }
 
-function WordsCard({ confirmed, reload }: { confirmed: boolean; reload: () => void }) {
+function WordsCard({ confirmed, needed, reload }: { confirmed: boolean; needed: boolean; reload: () => void }) {
   const t = useT();
   const s = useSession();
   return (
-    <Card title={t.backup.wordsTitle} id="words" aside={confirmed ? <Badge tone="green">{t.backup.written}</Badge> : <Badge tone="amber">{t.backup.notWritten}</Badge>}>
+    <Card title={t.backup.wordsTitle} id="words" aside={confirmed ? <Badge tone="green">{t.backup.written}</Badge> : needed && <Badge tone="amber">{t.backup.notWritten}</Badge>}>
       <p className="a-text a-sec">{t.backup.wordsText}</p>
       <div className="a-row">
         <ShowWords
@@ -437,8 +438,6 @@ function WithdrawCard() {
 
 function AutoNote({ auto }: { auto: Backup["auto"] }) {
   const { t, lang } = useI18n();
-  const cloud = useCloud();
-  if (cloud) return <p className="a-hint">{t.cloud.autoNote}</p>;
   return (
     <p className="a-hint">
       {t.backup.auto(auto.keep)} {auto.last_at && t.backup.autoLast(dt(auto.last_at, lang))} {t.backup.autoWarn}

@@ -56,6 +56,8 @@ export interface AppContext {
   demo?: boolean;
   /** Hosted for the owner: no server commands in the admin, links to the hosting instead. */
   cloudUrl?: string | null;
+  /** The shop is copied off the server without the owner. */
+  backedUp?: boolean;
   version?: string;
 }
 

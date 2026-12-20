@@ -153,6 +153,8 @@ export interface Overview {
   checklist: Checklist;
   /** Where the backup goes every day. */
   backup_daily: "telegram" | "r2" | null;
+  /** The shop is copied off the server by itself: nothing to set up. */
+  backed_up: boolean;
   /** The owner chose to go without 2FA. */
   two_fa_skipped: boolean;
   attention: Attention[];
@@ -342,6 +344,8 @@ export interface Energy {
 }
 
 export interface Backup {
+  /** The shop is copied off the server by itself. */
+  backed_up: boolean;
   /** When the owner last took the file away; null: never. */
   downloaded_at: number | null;
   key_confirmed: boolean;

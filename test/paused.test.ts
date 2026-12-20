@@ -32,8 +32,9 @@ afterEach(() => app.close());
 const v1 = (url: string, payload: object) => app.inject({ method: "POST", url: `/v1${url}`, headers: auth, payload });
 
 it("reads the install code and the hosting from the environment", () => {
-  expect(loadConfig({})).toMatchObject({ setupCode: null, cloudUrl: null });
-  expect(loadConfig({ SUDOPAY_SETUP_CODE: " abc ", SUDOPAY_CLOUD_URL: "https://example.com/" })).toMatchObject({ setupCode: "abc", cloudUrl: "https://example.com" });
+  expect(loadConfig({})).toMatchObject({ setupCode: null, cloudUrl: null, backedUp: false });
+  expect(loadConfig({ SUDOPAY_SETUP_CODE: " abc ", SUDOPAY_CLOUD_URL: "https://example.com/" })).toMatchObject({ setupCode: "abc", cloudUrl: "https://example.com", backedUp: true });
+  expect(loadConfig({ SUDOPAY_BACKED_UP: "1" })).toMatchObject({ cloudUrl: null, backedUp: true });
 });
 
 it("hosted: own defaults on the first start only, and the hosting's word lasts only there", () => {

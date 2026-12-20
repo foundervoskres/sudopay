@@ -250,8 +250,8 @@ function SetupChecklist({ o }: { o: Overview }) {
   }, []);
   const items: { key: string; done: boolean; title: string; sub: string; action?: ReactNode; extra?: ReactNode }[] = [
     { key: "telegram", done: checklist.telegram, title: t.ck.telegram, sub: checklist.telegram ? t.ck.telegramDone : t.ck.telegramSub, action: <Link to="/admin/settings/telegram" className="a-btn sm">{t.ck.connect}</Link> },
-    { key: "file", done: checklist.backup_file, title: t.ck.file, sub: checklist.backup_file ? (o.backup_daily ? t.ck.fileDaily[o.backup_daily] : t.ck.fileDone) : t.ck.fileSub, action: <Link to="/admin/settings/backup" className="a-btn sm">{t.ck.setUp}</Link> },
-    { key: "words", done: checklist.backup_key, title: t.ck.words, sub: checklist.backup_key ? t.ck.wordsDone : t.ck.wordsSub, action: <Link to="/admin/settings/backup#words" className="a-btn sm">{t.ck.write}</Link> },
+    { key: "file", done: checklist.backup_file, title: t.ck.file, sub: checklist.backup_file ? (o.backup_daily ? t.ck.fileDaily[o.backup_daily] : o.backed_up ? t.ck.fileAuto : t.ck.fileDone) : t.ck.fileSub, action: <Link to="/admin/settings/backup" className="a-btn sm">{t.ck.setUp}</Link> },
+    ...(o.backed_up ? [] : [{ key: "words", done: checklist.backup_key, title: t.ck.words, sub: checklist.backup_key ? t.ck.wordsDone : t.ck.wordsSub, action: <Link to="/admin/settings/backup#words" className="a-btn sm">{t.ck.write}</Link> }]),
     {
       key: "2fa",
       done: checklist.two_fa || o.two_fa_skipped,

@@ -243,6 +243,7 @@ const ru = {
     file: "Бэкап",
     fileSub: "скачайте файл или включите ежедневную отправку",
     fileDone: "файл скачан",
+    fileAuto: "копируется сам каждый час",
     fileDaily: { telegram: "каждый день приходит в Telegram", r2: "каждый день уходит в Cloudflare R2" },
     words: "Слова приёмного кошелька",
     wordsSub: "запасной вариант на бумаге, если файла нет",
@@ -995,7 +996,7 @@ const ru = {
     early: "Можно оплатить заранее: дни не сгорят, новый срок добавится к текущему.",
     freeLeft: (n: number) => `Бесплатно ещё ${n} ${plural(n, "день", "дня", "дней")}.`,
     close: "Закрыть",
-    autoNote: "Ещё мы сами каждый час копируем магазин в отдельное хранилище. Если наш сервер сломается, вернём его оттуда.",
+    autoNote: "Мы сами каждый час копируем магазин в отдельное хранилище. Если сервер сломается, вернём его оттуда. Всё, что ниже, — по желанию.",
   },
 
   setup: {
@@ -1315,6 +1316,7 @@ const en: ADict = {
     file: "Backup",
     fileSub: "download the file or turn on daily sending",
     fileDone: "file downloaded",
+    fileAuto: "copied by itself every hour",
     fileDaily: { telegram: "comes to Telegram every day", r2: "goes to Cloudflare R2 every day" },
     words: "Receiving wallet's words",
     wordsSub: "a spare on paper in case there's no file",
@@ -2065,7 +2067,7 @@ const en: ADict = {
     early: "You can pay ahead: no days are lost, the new period is added to the current one.",
     freeLeft: (n) => `Free for ${n} more ${n === 1 ? "day" : "days"}.`,
     close: "Close",
-    autoNote: "We also copy the shop to separate storage every hour. If our server breaks, we bring the shop back from there.",
+    autoNote: "We copy the shop to separate storage every hour. If the server breaks, we bring the shop back from there. Everything below is optional.",
   },
 
   setup: {

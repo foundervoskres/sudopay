@@ -82,6 +82,7 @@ async function main() {
     restart: () => void shutdown("restore"),
     demo: cfg.demo,
     cloudUrl: cfg.cloudUrl,
+    backedUp: cfg.backedUp,
     version,
   });
   await app.listen({ port: cfg.port, host: cfg.host });

@@ -14,6 +14,8 @@ export interface Config {
   setupCode: string | null;
   /** Set when someone hosts this shop for the owner: where they reset the password and pay for the hosting. */
   cloudUrl: string | null;
+  /** Whoever runs the server copies this shop elsewhere by itself, so the owner is not asked to. */
+  backedUp: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -32,5 +34,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     demo: env.SUDOPAY_DEMO === "1",
     setupCode: env.SUDOPAY_SETUP_CODE?.trim() || null,
     cloudUrl: env.SUDOPAY_CLOUD_URL?.replace(/\/+$/, "") || null,
+    backedUp: !!env.SUDOPAY_CLOUD_URL || env.SUDOPAY_BACKED_UP === "1",
   };
 }

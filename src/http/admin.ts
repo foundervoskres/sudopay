@@ -55,6 +55,7 @@ interface AdminCtx {
   now?: () => number;
   demo?: boolean;
   cloudUrl?: string | null;
+  backedUp?: boolean;
   /** This server's version, to say when a newer one is out. */
   version?: string;
   /** Starts "withdraw everything" in the background (set by main). */
@@ -79,7 +80,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const rules = getRules(db);
     const checklist = {
       telegram: !!tg?.chatId,
-      backup_file: !!getSetting<number>(db, "backup_downloaded_at") || !!getAutoBackup(db)?.lastAt || !!getR2Backup(db)?.lastAt,
+      backup_file: !!ctx.backedUp || !!getSetting<number>(db, "backup_downloaded_at") || !!getAutoBackup(db)?.lastAt || !!getR2Backup(db)?.lastAt,
       backup_key: getSetting<boolean>(db, "backup_key_confirmed") ?? false,
       two_fa: !!getOwner(db)?.totpSecret,
       domain: ctx.publicUrl.startsWith("https://"),
@@ -126,6 +127,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       /** A newer release. The hosting updates its shops itself. */
       update: ctx.version && !ctx.cloudUrl && !ctx.demo ? getUpdate(db, ctx.version) : null,
       checklist,
+      backed_up: !!ctx.backedUp,
       backup_daily: getAutoBackup(db) ? "telegram" : getR2Backup(db) ? "r2" : null,
       two_fa_skipped: getSetting<boolean>(db, "two_fa_skipped") ?? false,
       attention,
@@ -457,6 +459,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const daily = getAutoBackup(db);
     const r2 = getR2Backup(db);
     return {
+      backed_up: !!ctx.backedUp,
       size: await packedSize(dir),
       telegram: { max_size: MAX_FILE_BYTES, linked: !!getTelegram(db)?.chatId, on: !!daily, last_at: daily?.lastAt ?? null, error: daily?.error ?? null },
       r2: { on: !!r2, url: r2?.bucket.url ?? null, folder: r2?.folder ?? null, keep_days: R2_KEEP_DAYS, last_at: r2?.lastAt ?? null, error: r2?.error ?? null },

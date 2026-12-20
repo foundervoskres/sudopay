@@ -45,6 +45,7 @@ services:
     mem_limit: 512m
     environment:
       SUDOPAY_PUBLIC_URL: https://pay.${CLOUD_DOMAIN}
+      SUDOPAY_BACKED_UP: "1" # the cloud copies it every hour together with the shops
       SUDOPAY_TRUST_PROXY: "1"
 volumes:
   shop-pay:
