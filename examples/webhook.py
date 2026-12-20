@@ -7,7 +7,7 @@ import os
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-SECRET = os.environ.get("SUDOPAY_WEBHOOK_SECRET", "")
+SECRET = os.environ["SUDOPAY_WEBHOOK_SECRET"]  # without it anyone could sign an event
 TOLERANCE_SEC = 300
 
 

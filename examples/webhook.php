@@ -15,8 +15,9 @@ function verify(string $secret, string $body, string $header): bool
     return hash_equals(hash_hmac('sha256', "$t.$body", $secret), $parts['v1'] ?? '');
 }
 
+$secret = getenv('SUDOPAY_WEBHOOK_SECRET') ?: throw new Exception('Set SUDOPAY_WEBHOOK_SECRET: without it anyone could sign an event');
 $body = file_get_contents('php://input');
-if (!verify(getenv('SUDOPAY_WEBHOOK_SECRET'), $body, $_SERVER['HTTP_SUDOPAY_SIGNATURE'] ?? '')) {
+if (!verify($secret, $body, $_SERVER['HTTP_SUDOPAY_SIGNATURE'] ?? '')) {
     http_response_code(400);
     exit;
 }
