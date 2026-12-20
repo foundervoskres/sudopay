@@ -166,7 +166,7 @@ function credit(db: DB, p: DepositPaymentRow, now: number): void {
   db.prepare("UPDATE payments SET fee_cents = ?, credited_cents = ?, settled_at = ? WHERE id = ?").run(fee, credited, now, p.id);
   if (p.usd_cents === 0) return;
   const deposit = depositToApi({ ...p, fee_cents: fee, credited_cents: credited });
-  enqueueEvent(db, { type: "deposit", invoiceId: null, data: { deposit } }, now);
+  enqueueEvent(db, { type: "deposit", invoiceId: null, paymentId: p.id, data: { deposit } }, now);
   notify(db, topUp, { customerId: p.customer_id, creditedCents: credited, payment: p, txUrl: explorerUrl(db, p.network, p.tx_hash) });
 }
 

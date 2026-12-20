@@ -30,12 +30,22 @@ export function getWebhookConfig(db: DB): WebhookConfig {
   return { url: getSetting<string>(db, "webhook_url") ?? null, secret };
 }
 
+/**
+ * The id comes from what happened, not from chance: a server restored from a backup reads the
+ * same payments again, and the shop must recognize the event it has already handled.
+ * `about`: the invoice or the payment. An invoice can get the same event twice, so they are counted.
+ */
+function eventId(db: DB, type: string, about: string): string {
+  const nth = db.prepare("SELECT COUNT(*) FROM webhook_events WHERE invoice_id = ? AND type = ?").pluck().get(about, type) as number;
+  return `evt_${crypto.createHash("sha256").update(`${type} ${about} ${nth}`).digest("base64url").slice(0, 16)}`;
+}
+
 export function enqueueEvent(
   db: DB,
-  ev: { type: string; invoiceId: string | null; data: unknown },
+  ev: { type: string; data: unknown } & ({ invoiceId: string } | { invoiceId: null; paymentId: string }),
   now = Date.now(),
 ): string {
-  const id = `evt_${randomToken(12)}`;
+  const id = eventId(db, ev.type, ev.invoiceId ?? ev.paymentId);
   const payload = JSON.stringify({ id, type: ev.type, created_at: new Date(now).toISOString(), data: ev.data });
   const status = getWebhookConfig(db).url ? "pending" : "skipped";
   db.prepare(

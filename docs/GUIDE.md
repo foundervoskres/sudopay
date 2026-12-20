@@ -16,7 +16,7 @@ What you need after the [installation](../README.md#install): what to do when so
 | **You forgot the password** | `docker exec sudopay reset-password` on the server. |
 | **You lost the phone with the 2FA codes** | `docker exec sudopay reset-2fa` on the server, then turn 2FA on again in Settings → Access. |
 | **You need all the money out now** | "Withdraw everything to my wallet" in Settings → Backup, or `docker exec sudopay rescue` on the server. |
-| **The server died or you're moving** | Install SudoPay on the new server and pick "Restore from backup" on the first screen. |
+| **The server died or you're moving** | Turn the old server off if it still runs, install SudoPay on the new one and pick "Restore from backup" on the first screen. |
 | **The server died and there is no backup** | Install again, finish the wizard and run `docker exec -it sudopay rescue words` with the old receiving wallet's words. It collects the USDT left on the old addresses. |
 
 ## Gas

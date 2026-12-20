@@ -134,7 +134,8 @@ export class TokenWatcher {
       reread = 0;
       const to = Math.min(finalized, from + this.chain.logRange - 1);
       const transfers = watched.size ? await this.transfers(from, to, watched, keeps) : [];
-      for (const t of transfers) if (!this.isConfirmed(t)) await this.recheck(t);
+      const receipts = new Map<string, Receipt>(); // one transaction can hold thousands of transfers
+      for (const t of transfers) if (!this.isConfirmed(t)) await this.recheck(t, receipts);
       const { found, gone } = await this.missing(transfers, to);
       const toTime = to === finalized ? Number(head.timestamp) * 1000 : await this.blockTime(to);
       const touched = this.db.transaction(() => {
@@ -197,19 +198,7 @@ export class TokenWatcher {
     const size = this.chain.addressChunk ?? 1_000;
     for (let i = 0; i < hexes.length; i += size) {
       const chunk = hexes.slice(i, i + size).map((h) => `0x${h.slice(2).padStart(64, "0")}`);
-      const { result: logs } = await this.pool.call<Log[]>(
-        "eth_getLogs",
-        [
-          {
-            address: this.chain.token,
-            fromBlock: `0x${from.toString(16)}`,
-            toBlock: `0x${to.toString(16)}`,
-            topics: [TRANSFER_TOPIC, null, chunk],
-          },
-        ],
-        { only },
-      );
-      for (const l of logs) {
+      for (const l of await this.logs(from, to, chunk, only)) {
         const t = this.parse(l, watched);
         if (t) out.push(t);
       }
@@ -217,6 +206,18 @@ export class TokenWatcher {
     // Logs without a timestamp (some sources omit it) get their block's time.
     for (const t of out) if (!t.time) t.time = await this.blockTime(t.block);
     return out;
+  }
+
+  /** Sources refuse a range with too many logs (20,000 at publicnode): read it in halves, or one flood stops the network. */
+  private async logs(from: number, to: number, addresses: string[], only?: (e: Endpoint) => boolean): Promise<Log[]> {
+    const filter = { address: this.chain.token, fromBlock: `0x${from.toString(16)}`, toBlock: `0x${to.toString(16)}`, topics: [TRANSFER_TOPIC, null, addresses] };
+    try {
+      return (await this.pool.call<Log[]>("eth_getLogs", [filter], { only })).result;
+    } catch (err) {
+      if (from >= to || !/max results|response size|more than \d+ (results|logs)/i.test((err as Error).message)) throw err;
+      const middle = Math.floor((from + to) / 2);
+      return [...(await this.logs(from, middle, addresses, only)), ...(await this.logs(middle + 1, to, addresses, only))];
+    }
   }
 
   private parse(l: Log, watched: Map<string, string>): Transfer | null {
@@ -227,7 +228,7 @@ export class TokenWatcher {
     const to = watched.get(toHex);
     if (!to) return null;
     const amount = BigInt(l.data === "0x" ? 0 : l.data);
-    if (amount <= 0n) return null;
+    if (unitsToCents(amount, "1", this.chain.decimals) < 1) return null; // dust: nothing to count, only work for the server
     return {
       txHash: this.storedHash(l.transactionHash),
       logIndex: Number(l.logIndex),
@@ -244,10 +245,10 @@ export class TokenWatcher {
    * transfer. Throws when it can't be confirmed, so the cursor does not move and the range
    * is retried. With a single configured source there is nothing to compare against.
    */
-  async recheck(t: Transfer): Promise<void> {
+  async recheck(t: Transfer, receipts = new Map<string, Receipt>()): Promise<void> {
     if (this.pool.endpoints.length < 2) return;
-    let receipt: Receipt | null = null;
-    for (const ep of this.pool.endpoints.slice(1)) {
+    let receipt: Receipt | null = receipts.get(t.txHash) ?? null;
+    for (const ep of receipt ? [] : this.pool.endpoints.slice(1)) {
       try {
         receipt = await this.pool.callSource<Receipt | null>(ep.name, "eth_getTransactionReceipt", [this.rpcHash(t.txHash)]);
         if (receipt) break;
@@ -256,6 +257,7 @@ export class TokenWatcher {
       }
     }
     if (!receipt || !this.carries(receipt, t)) throw new Error(`${this.chain.network}: transfer ${t.txHash}:${t.logIndex} not confirmed by a second source`);
+    receipts.set(t.txHash, receipt);
   }
 
   /** Payments seen before that the finalized logs up to `to` should contain and don't. */
@@ -318,6 +320,7 @@ export class TokenWatcher {
           l.address.toLowerCase() === this.chain.token &&
           Number(l.logIndex) === t.logIndex &&
           l.topics[0]?.toLowerCase() === TRANSFER_TOPIC &&
+          `0x${l.topics[2]?.slice(-40).toLowerCase()}` === this.toHex(t.to) &&
           BigInt(l.data) === t.amount,
       )
     );

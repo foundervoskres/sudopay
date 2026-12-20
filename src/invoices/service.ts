@@ -266,11 +266,11 @@ function setStatus(
   if (r.status !== inv.status) notifyStatus(db, inv, r);
 }
 
-/** The address whose total the customer owes: the network of the first payment, else the first address issued. */
+/** The address whose total the customer owes: the network most of the money came through, so dust in a free one doesn't lift the fee. */
 function dueAddress(addresses: AddressRow[], payments: PaymentRow[]): AddressRow | undefined {
-  const first = payments.filter((p) => p.status !== "dropped").sort((a, b) => a.seen_at - b.seen_at)[0];
+  const main = payments.filter((p) => p.status !== "dropped").sort((a, b) => b.usd_cents - a.usd_cents || a.seen_at - b.seen_at)[0];
   // Nothing paid yet: the network the customer picked last (addresses are ordered by issue time).
-  return first ? addresses.find((a) => a.network === first.network) : addresses.at(-1);
+  return main ? addresses.find((a) => a.network === main.network) : addresses.at(-1);
 }
 
 function notifyStatus(db: DB, inv: InvoiceRow, r: { status: InvoiceStatus; receivedCents: number; late: boolean }): void {

@@ -306,8 +306,8 @@ export function seedDemo(
   });
   // A queued webhook.
   {
-    const id = (db.prepare("SELECT id FROM invoices WHERE status = 'pending' LIMIT 1").get() as { id: string } | undefined)?.id ?? null;
-    enqueueEvent(db, { type: "invoice.pending", invoiceId: id, data: { id } }, NOW - MIN);
+    const id = db.prepare("SELECT id FROM invoices WHERE status = 'pending' LIMIT 1").pluck().get() as string | undefined;
+    if (id) enqueueEvent(db, { type: "invoice.pending", invoiceId: id, data: { id } }, NOW - MIN);
   }
 
   return counts;

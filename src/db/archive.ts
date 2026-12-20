@@ -105,3 +105,8 @@ export function applyPendingRestore(dataDir: string, dbFile: string, backupDir: 
 export function skipAddressIndexes(db: DB, by = 1000): void {
   db.prepare("UPDATE key_counters SET next_index = next_index + ?").run(by);
 }
+
+/** SudoPay has no triggers of its own: one in a restored file was put there to undo what the server writes. */
+export function dropTriggers(db: DB): void {
+  for (const name of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").pluck().all() as string[]) db.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
+}

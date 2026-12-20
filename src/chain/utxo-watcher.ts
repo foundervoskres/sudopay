@@ -145,8 +145,8 @@ export class UtxoWatcher {
   private async confirm(tip: number, chainTime: number, touched: Set<string>, now: number): Promise<void> {
     const need = getRules(this.db).confirmations[this.coin] ?? DEFAULT_CONFIRMATIONS[this.coin];
     const rows = this.db
-      .prepare("SELECT id, invoice_id, tx_hash, output_index, amount, block_height, confirmations FROM payments WHERE network = ? AND status = 'detected' AND block_height IS NOT NULL")
-      .all(this.coin) as { id: string; invoice_id: string | null; tx_hash: string; output_index: number; amount: string; block_height: number; confirmations: number }[];
+      .prepare("SELECT id, invoice_id, address, tx_hash, output_index, amount, block_height, confirmations FROM payments WHERE network = ? AND status = 'detected' AND block_height IS NOT NULL")
+      .all(this.coin) as { id: string; invoice_id: string | null; address: string; tx_hash: string; output_index: number; amount: string; block_height: number; confirmations: number }[];
     for (const p of rows) {
       const confs = tip - p.block_height + 1;
       if (confs !== p.confirmations) {
@@ -170,13 +170,14 @@ export class UtxoWatcher {
    * The same output, mined at the same height, in a second source. A coin with a single second
    * source (LTC) doesn't stop when that one is down: the confirmations are enough then.
    */
-  private async recheck(p: { tx_hash: string; output_index: number; amount: string; block_height: number }): Promise<boolean> {
+  private async recheck(p: { address: string; tx_hash: string; output_index: number; amount: string; block_height: number }): Promise<boolean> {
     const others = this.pool.sources.slice(1);
     for (const s of others) {
       try {
         const tx = await this.pool.jsonFrom<EsploraTx>(s.name, `/tx/${p.tx_hash}`);
         if (!tx) return false;
-        return tx.status.confirmed && tx.status.block_height === p.block_height && String(tx.vout[p.output_index]?.value) === p.amount;
+        const out = tx.vout[p.output_index];
+        return tx.status.confirmed && tx.status.block_height === p.block_height && String(out?.value) === p.amount && out?.scriptpubkey === addressScript(this.coin, this.chain.testnet, p.address);
       } catch {
         // try the next one
       }

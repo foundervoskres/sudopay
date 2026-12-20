@@ -1,7 +1,7 @@
 import { loadConfig } from "./config.js";
 import { migrate, openDb } from "./db/index.js";
 import { scheduleBackups } from "./db/backup.js";
-import { applyPendingRestore, skipAddressIndexes } from "./db/archive.js";
+import { applyPendingRestore, dropTriggers, skipAddressIndexes } from "./db/archive.js";
 import fs from "node:fs";
 import { createOwner, getOwner } from "./auth/owner.js";
 import { hostedDefaults, releaseFromHosting } from "./hosted.js";
@@ -40,6 +40,7 @@ async function main() {
   if (cfg.demo) for (const f of ["", "-wal", "-shm"]) fs.rmSync(cfg.dbFile + f, { force: true });
   const restored = applyPendingRestore(cfg.dataDir, cfg.dbFile, cfg.backupDir);
   const db = openDb(cfg.dbFile);
+  if (restored) dropTriggers(db);
   const m = migrate(db, { snapshotDir: cfg.backupDir });
   if (m.from !== m.to) log(`database migrated v${m.from} -> v${m.to}${m.snapshot ? ` (snapshot: ${m.snapshot})` : ""}`);
   if (restored) {
