@@ -29,13 +29,13 @@ interface ShopSettings {
  * Public checkout API used by the payment page (/pay/:id). No auth: the invoice id is the
  * capability. Shows only what the customer needs; metadata and order details stay private.
  */
-export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: Keyring; now?: () => number }): void {
+export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: Keyring; publicUrl: string; now?: () => number }): void {
   const { db } = ctx;
   const now = ctx.now ?? Date.now;
 
   app.get("/api/pay/:id", async (req) => {
     const { id } = req.params as { id: string };
-    const view = publicView(db, id);
+    const view = publicView(db, ctx.publicUrl, id);
     markCheckoutOpen(id, now()); // BTC/LTC mempool is watched only for open checkouts
     return view;
   });
@@ -45,7 +45,7 @@ export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: K
     const { id } = req.params as { id: string };
     const { network } = SelectNetwork.parse(req.body);
     issueAddress(db, ctx.keyring, id, network, now());
-    return publicView(db, id);
+    return publicView(db, ctx.publicUrl, id);
   });
 
   // ---- payment links (/l/:slug) -----------------------------------------------
@@ -53,7 +53,7 @@ export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: K
   app.get("/api/link/:slug", async (req) => {
     const link = publicLink(db, (req.params as { slug: string }).slug);
     if (!link) throw new ApiError(404, "not_found", "Link not found");
-    return { shop: shopView(db), ...link };
+    return { shop: shopView(db, ctx.publicUrl), ...link };
   });
 
   // Every "Pay" makes an invoice, so one visitor can't make thousands of them.
@@ -73,7 +73,7 @@ export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: K
     markCheckoutOpen(id, now());
     const a = depositAddressToApi(db, d, "");
     return {
-      shop: shopView(db),
+      shop: shopView(db, ctx.publicUrl),
       network: { id: d.network, title: NETWORKS[d.network].title, asset: NETWORKS[d.network].asset },
       address: a.address,
       min_amount: a.min_amount,
@@ -107,20 +107,21 @@ class RateLimit {
   }
 }
 
-function shopView(db: DB) {
+/** Without a name the customer sees the address of the shop. */
+function shopView(db: DB, publicUrl: string) {
   const shop = getSetting<ShopSettings>(db, "shop") ?? {};
   const language = shop.language === "en" || shop.language === "ru" ? shop.language : null; // null: by the browser
-  return { name: shop.name ?? "", color: shop.color ?? null, logo: shop.logo ?? null, language, support: shop.support ?? null, testnet: isTestnet(db) };
+  return { name: shop.name || new URL(publicUrl).host, color: shop.color ?? null, logo: shop.logo ?? null, language, support: shop.support ?? null, testnet: isTestnet(db) };
 }
 
-function publicView(db: DB, id: string) {
+function publicView(db: DB, publicUrl: string, id: string) {
   const inv = getInvoiceRow(db, id);
   if (!inv) throw new ApiError(404, "not_found", "Invoice not found");
   const api = invoiceToApi(db, id);
   const need = getRules(db).confirmations;
   return {
     id: api.id,
-    shop: shopView(db),
+    shop: shopView(db, publicUrl),
     order_id: api.order_id,
     status: api.status,
     amount: api.amount,

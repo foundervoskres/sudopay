@@ -72,7 +72,7 @@ describe("payment links", () => {
   it("makes a fresh invoice for each customer and counts what was paid", async () => {
     const link = (await v1("POST", "/links", { title: "Logo design", amount: "120.00", slug: "logo" })).json();
     expect(link).toMatchObject({ url: "https://pay.example.com/l/logo", amount: "120.00", active: true, paid_count: 0 });
-    expect((await app.inject({ url: "/api/link/logo" })).json()).toMatchObject({ title: "Logo design", amount: "120.00" });
+    expect((await app.inject({ url: "/api/link/logo" })).json()).toMatchObject({ title: "Logo design", amount: "120.00", shop: { name: "pay.example.com" } }); // a shop without a name shows its address
 
     const pay = () => app.inject({ method: "POST", url: "/api/link/logo", payload: { amount: "1.00" } });
     const a = (await pay()).json().invoice_id;
