@@ -87,6 +87,8 @@ customer ───────────────────────�
 
 **WooCommerce:** [a plugin](woocommerce/readme.txt) adds crypto to the checkout. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/woocommerce-v1.0.0) and upload it in WordPress: Plugins → Add → Upload.
 
+**WHMCS:** [a payment gateway module](whmcs/README.md) lets clients pay their invoices in crypto. Unpack it into the WHMCS folder and activate SudoPay in Payment Gateways.
+
 **With code:** create an invoice and redirect the customer to `checkout_url`.
 
 ```bash

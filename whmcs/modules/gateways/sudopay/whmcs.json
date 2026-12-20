@@ -1,0 +1,32 @@
+{
+  "schema": "1.0",
+  "type": "whmcs-gateways",
+  "name": "sudopay",
+  "license": "MIT",
+  "category": "payments",
+  "description": {
+    "name": "SudoPay",
+    "tagline": "Crypto payments through your own open-source gateway. No percentage fee.",
+    "long": "Clients pay invoices in USDT (TRON, BNB Chain), Bitcoin or Litecoin on the page of your SudoPay, and the invoice is marked paid by itself. SudoPay runs on your own server for free, or hosted at sudopay.app.",
+    "features": [
+      "USDT on TRON and BNB Chain, Bitcoin, Litecoin",
+      "Invoices in any of about 150 currencies, converted by SudoPay",
+      "Bitcoin and Litecoin go straight to your wallet",
+      "Signed webhooks, no double payments"
+    ]
+  },
+  "logo": {
+    "filename": "logo.png"
+  },
+  "support": {
+    "homepage": "https://sudopay.app",
+    "email": "hello@sudopay.app",
+    "docs_url": "https://github.com/foundervoskres/sudopay/tree/main/whmcs"
+  },
+  "authors": [
+    {
+      "name": "MOWAY",
+      "homepage": "https://moway.dev"
+    }
+  ]
+}
