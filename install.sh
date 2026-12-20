@@ -50,6 +50,16 @@ rm -rf /opt/sudopay/src /opt/sudopay/web
 tar -xzf "$DIR/source.tar.gz" -C "$DIR" --strip-components=1
 rm "$DIR/source.tar.gz"
 
+# The ready image of this release. If there is none for this server (yet), it's built from the code above.
+IMAGE=ghcr.io/foundervoskres/sudopay:${TAG#v}
+BUILD=--build
+if docker pull -q "$IMAGE" >/dev/null 2>&1; then
+  # Under the name docker-compose.yml uses; the old image loses it and is cleaned up below.
+  docker tag "$IMAGE" sudopay
+  docker rmi "$IMAGE" >/dev/null
+  BUILD=
+fi
+
 if [ -n "$DOMAIN" ]; then
   # The app listens on localhost only; Caddy in front of it takes care of HTTPS.
   URL="https://$DOMAIN"
@@ -66,9 +76,9 @@ else
   printf 'SUDOPAY_PUBLIC_URL=%s\n' "$URL" > "$DIR/.env"
 fi
 
-say "Building and starting (the first time takes a few minutes)"
+if [ -n "$BUILD" ]; then say "Building and starting (takes a few minutes)"; else say "Starting"; fi
 cd "$DIR"
-docker compose up -d --build --remove-orphans
+docker compose up -d $BUILD --remove-orphans
 docker image prune -f >/dev/null
 
 i=0

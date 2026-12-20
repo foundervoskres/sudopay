@@ -3,7 +3,7 @@ name: sudopay
 services:
   sudopay:
     build: .
-    image: sudopay
+    image: sudopay # install.sh puts the release image from ghcr.io under this name, or builds it here
     container_name: sudopay
     restart: unless-stopped
     ports:

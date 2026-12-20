@@ -38,7 +38,7 @@ Four ways to get paid: an invoice over the API, an invoice made by hand in the a
 
 ## Install
 
-You need a Linux server (1 vCPU, 2 GB RAM is enough) and a domain.
+You need a Linux server (1 vCPU, 1 GB RAM is enough) and a domain.
 
 1. Add an A record for a subdomain, like `pay.example.com`, pointing to the server's IP.
 2. Run on the server as root:
@@ -47,7 +47,7 @@ You need a Linux server (1 vCPU, 2 GB RAM is enough) and a domain.
    curl -fsSL https://raw.githubusercontent.com/foundervoskres/sudopay/main/install.sh | sh -s -- --domain pay.example.com
    ```
 
-   It installs Docker if it's missing, builds SudoPay and gets an HTTPS certificate.
+   It installs Docker if it's missing, downloads SudoPay and gets an HTTPS certificate.
 3. Open the domain, enter the install code the command printed, and follow the wizard: login, networks, your wallet addresses.
 
 No domain yet? Run the same command without `--domain` and open `http://IP:8080`. Connect a domain later by running it again with `--domain`; the data stays.
