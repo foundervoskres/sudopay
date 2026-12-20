@@ -5,7 +5,7 @@ You are adding crypto payments to someone's project with a running SudoPay serve
 ## Ask the owner for
 
 - the server address, like `https://pay.example.com`;
-- the API key (`sk_...`) and the webhook secret (`whsec_...`) from the API page of the admin (Settings → API & webhooks in 1.1). Put them in environment variables, never in code or in the browser.
+- the API key (`sk_...`) and the webhook secret (`whsec_...`) from the API page of the admin. Put them in environment variables, never in code or in the browser.
 
 ## Orders
 
