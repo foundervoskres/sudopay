@@ -33,3 +33,5 @@ The first collection on TRON costs about 14 TRX: the network charges almost doub
 You can make the customer pay for it: Settings → Payment rules adds the cost to the invoice as a network fee.
 
 BTC and LTC need no gas: the customer pays straight to your wallet.
+
+Sending USDT on from your own wallet costs gas too, and the network takes it from that wallet: keep $1 of BNB there, or enough TRX for a transfer. An address at an exchange doesn't need it.
