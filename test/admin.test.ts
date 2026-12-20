@@ -156,7 +156,10 @@ describe("admin", () => {
     const inv = (await call("POST", "/invoices", { amount: "25.00", description: "Logo design" })).json();
     expect(inv).toMatchObject({ status: "new", amount: "25.00", checkout_url: `https://pay.example.com/pay/${inv.id}` });
     expect((await call("PUT", "/networks", { enabled: ["btc"] })).json().error.code).toBe("xpub_required");
+    // Test coins sent to the same addresses while the shop took real money are not looked for.
+    db.prepare("INSERT INTO chain_cursors (network, mode, block, block_time, updated_at) VALUES ('usdt_bep20', 'testnet', 1, 1, 1), ('usdt_bep20', 'mainnet', 1, 1, 1)").run();
     expect((await call("PUT", "/networks", { testnet: true })).json().testnet).toBe(true);
+    expect(db.prepare("SELECT mode FROM chain_cursors").pluck().all()).toEqual(["mainnet"]);
   });
 
   it("accepts an underpaid invoice and records a refund", async () => {

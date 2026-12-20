@@ -342,7 +342,11 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       if (noXpub.length) throw new ApiError(400, "xpub_required", `Add the wallet's public key (xpub) first: ${noXpub.join(", ")}`);
       saveRules(db, { enabledNetworks: b.enabled });
     }
-    if (b.testnet !== undefined) setSetting(db, "testnet", b.testnet);
+    if (b.testnet !== undefined) {
+      // The addresses are the same in both modes: test coins sent while the shop took real money must not count now.
+      if (b.testnet && !isTestnet(db)) db.prepare("DELETE FROM chain_cursors WHERE mode = 'testnet'").run();
+      setSetting(db, "testnet", b.testnet);
+    }
     return { testnet: isTestnet(db), enabled: getRules(db).enabledNetworks };
   });
 
