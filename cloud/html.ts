@@ -83,6 +83,18 @@ section{margin-top:72px}section>p{max-width:56ch}
 ul,ol{list-style:none;padding:0;margin:24px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
 li p{margin:0;text-wrap:pretty}ol{counter-reset:n}ol li{counter-increment:n}ol li::before{content:counter(n);display:block;font-weight:600;color:var(--accT);margin-bottom:8px}
 .own{padding:32px;border-radius:20px;background:var(--inset)}.own p{margin-bottom:12px}
+.top{margin-top:32px}.lead{font-size:18px;max-width:62ch;margin-bottom:28px;text-wrap:pretty}
+.go{display:flex;flex-wrap:wrap;gap:12px;margin:0}.go .button{width:auto}
+.table{margin-top:24px;overflow-x:auto;border:1px solid var(--bord);border-radius:16px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:12px 16px;border-top:1px solid var(--bord)}
+thead th{border-top:0;background:var(--inset);font-weight:600}tbody th{font-weight:400;color:var(--sec);min-width:9em}td{min-width:11em}
+.top~section>p,section>.note{max-width:64ch}section>.note{margin-top:16px}
+ul.dots{display:block;list-style:disc;padding-left:22px;margin:16px 0 0;max-width:64ch}.dots li{margin:0 0 10px;color:var(--sec);text-wrap:pretty}.dots li::marker{color:var(--accT)}
+pre{margin:0 0 16px;padding:14px 16px;border-radius:12px;background:var(--inset);white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,monospace;color:var(--ink);user-select:all}
+.doors>*{min-width:0}.try .card{display:flex;flex-direction:column;padding:24px}.try .card>p{margin-bottom:16px}.try .card .button{margin-top:auto}.try form{margin:0;gap:16px}.try h3{margin:0}.try>p{margin-top:20px}
+.src{margin-top:48px}.src p{margin:0}.src ul{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 0;font-size:13px}
+@media(max-width:640px){th,td,tbody th{padding:10px 12px;min-width:0}table{font-size:14px}.wide table{min-width:620px}.top{margin-top:16px}}
 @media(max-width:800px){.hero{grid-template-columns:1fr;gap:28px;padding:32px 20px 20px}.hero form{padding:20px}ul,ol{grid-template-columns:1fr;gap:22px}section{margin-top:56px}}
 @media(max-width:640px){.doors{grid-template-columns:1fr}.own{padding:24px 20px}}
 `;
@@ -90,8 +102,8 @@ li p{margin:0;text-wrap:pretty}ol{counter-reset:n}ol li{counter-increment:n}ol l
 interface Around {
   head: Html;
   foot: Html;
-  /** The front page: wide, and the only one for search engines and link previews. */
-  front?: { url: string; tab: string; text: string };
+  /** A page for search engines and link previews, wide like the front one. The front page is `path` "/", in both languages. */
+  seo?: { url: string; path: string; tab: string; text: string };
 }
 /** For search engines: the name, this site and the code are one thing, and MOWAY makes it. moway.dev says the same. */
 const about = (url: string, text: string) => ({
@@ -108,9 +120,13 @@ const about = (url: string, text: string) => ({
   creator: { "@type": "Organization", "@id": "https://moway.dev/#organization", name: "MOWAY", url: "https://moway.dev" },
 });
 
-export const page = (lang: Lang, title: string, body: Html, { head, foot, front }: Around): string =>
-  html`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${front?.tab ?? `${title} — SudoPay`}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">${
-    front
-      ? html`<meta name="description" content="${front.text}"><link rel="canonical" href="${front.url}/${lang === "en" ? "" : `?lang=${lang}`}"><meta property="og:title" content="${front.tab}"><meta property="og:description" content="${front.text}"><meta property="og:image" content="${front.url}/social.png"><meta name="twitter:card" content="summary_large_image"><link rel="alternate" hreflang="en" href="${front.url}/"><link rel="alternate" hreflang="ru" href="${front.url}/?lang=ru"><link rel="alternate" hreflang="x-default" href="${front.url}/"><script type="application/ld+json">${new Html(JSON.stringify(about(front.url, front.text)))}</script>`
+export const page = (lang: Lang, title: string, body: Html, { head, foot, seo }: Around): string =>
+  html`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${seo?.tab ?? `${title} — SudoPay`}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">${
+    seo
+      ? html`<meta name="description" content="${seo.text}"><link rel="canonical" href="${seo.url}${seo.path}${seo.path === "/" && lang !== "en" ? `?lang=${lang}` : ""}"><meta property="og:title" content="${seo.tab}"><meta property="og:description" content="${seo.text}"><meta property="og:image" content="${seo.url}/social.png"><meta name="twitter:card" content="summary_large_image">${
+          seo.path === "/"
+            ? html`<link rel="alternate" hreflang="en" href="${seo.url}/"><link rel="alternate" hreflang="ru" href="${seo.url}/?lang=ru"><link rel="alternate" hreflang="x-default" href="${seo.url}/"><script type="application/ld+json">${new Html(JSON.stringify(about(seo.url, seo.text)))}</script>`
+            : ""
+        }`
       : html`<meta name="robots" content="noindex">`
-  }<style>${new Html(STYLE + (front ? FRONT : CARD))}</style></head><body>${head}<main>${body}</main>${foot}</body></html>`.text;
+  }<style>${new Html(STYLE + (seo ? FRONT : CARD))}</style></head><body>${head}<main>${body}</main>${foot}</body></html>`.text;

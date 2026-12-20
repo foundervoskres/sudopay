@@ -7,6 +7,7 @@ container with its own volume; this folder only starts it, tells it whether it i
 |---|---|
 | `front.ts` | the front page: what it is, the sign-up form, the way to the demo |
 | `app.ts` | the other pages: sign-up, the link from the letter, password reset, paying, the cashier's webhook |
+| `compare.ts` | pages that compare SudoPay with BTCPay Server, NOWPayments and Cryptomus, in English; each claim's source is linked on the page |
 | `docker.ts` | containers, Caddy sites, the off-server backup |
 | `billing.ts` | free month from the first real payment, 5 days' notice, 7 days of grace, pause |
 | `watch.ts` | every 5 minutes: pay state, first payment, stuck USDT, gas, shops that don't answer |

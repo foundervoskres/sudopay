@@ -9,6 +9,7 @@ import { collectionsLeft } from "../src/sweep/gas.js";
 import { sign, SIGNATURE_HEADER } from "../src/webhooks/outbox.js";
 import { buildCloud } from "../cloud/app.js";
 import { DAY, orderFor, tellShop } from "../cloud/billing.js";
+import { COMPARE } from "../cloud/compare.js";
 import { loadCloudConfig } from "../cloud/config.js";
 import { allShops, openCloudDb, shopByName, updateShop, type CloudDB } from "../cloud/db.js";
 import type { Host } from "../cloud/docker.js";
@@ -117,6 +118,25 @@ it("front page: the form, the demo, both languages, its own files", async () => 
   expect(files).toHaveLength(5);
   for (const file of files) expect((await app.inject(file)).statusCode).toBe(200);
   expect((await app.inject("/social.png")).headers["content-type"]).toBe("image/png");
+});
+
+it("comparison pages: English, for search engines, in the sitemap, linked from every page", async () => {
+  const front = (await app.inject("/?lang=ru")).body;
+  const sitemap = (await app.inject("/sitemap.xml")).body;
+  for (const c of COMPARE) {
+    const res = await app.inject({ url: c.path, headers: { cookie: "lang=ru" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('<html lang="en">');
+    expect(res.body).toContain(`<link rel="canonical" href="https://example.com${c.path}">`);
+    expect(res.body).not.toContain("noindex");
+    expect(res.body).not.toContain("hreflang"); // one language: no switch, no alternates
+    expect(res.body).toContain('action="/signup?lang=en"');
+    expect(res.body).toContain("https://demo.example.com/demo/pay?lang=en");
+    expect(c.tab.length).toBeLessThanOrEqual(62);
+    expect(c.text.length).toBeLessThanOrEqual(160);
+    expect(front).toContain(`href="${c.path}"`);
+    expect(sitemap).toContain(`<loc>https://example.com${c.path}</loc>`);
+  }
 });
 
 it("language: the link, then the choice made earlier, then the browser's own order, else English", async () => {

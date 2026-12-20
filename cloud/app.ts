@@ -8,7 +8,8 @@ import { SIGNATURE_HEADER, verifySignature } from "../src/webhooks/outbox.js";
 import { createOrder, everPaid, orderPaid, pauseAt, PLANS, type Plan } from "./billing.js";
 import { allShops, shopByEmail, shopById, shopByName, type Shop } from "./db.js";
 import { shopUrl } from "./docker.js";
-import { foot, front, head, legalPage } from "./front.js";
+import { COMPARE } from "./compare.js";
+import { comparePage, foot, front, head, legalPage } from "./front.js";
 import { html, LETTER, LOCK, OOPS, page, SHOP, type Html } from "./html.js";
 import { legal, LEGAL_PAGES } from "./legal.js";
 import { letters, pages, type Lang, type PageError } from "./texts.js";
@@ -67,7 +68,7 @@ export function buildCloud(d: Deps): FastifyInstance {
     const lang = chosen(req);
     if (lang) reply.header("set-cookie", `lang=${lang}; Path=/; Max-Age=31536000; SameSite=Lax; Secure; HttpOnly`);
   });
-  const show = (req: FastifyRequest, reply: FastifyReply, title: string, body: Html, status = 200, main?: { url: string; tab: string; text: string }, path?: string) =>
+  const send = (reply: FastifyReply, status: number, text: string) =>
     reply
       .status(status)
       .headers({
@@ -76,7 +77,9 @@ export function buildCloud(d: Deps): FastifyInstance {
         "cache-control": "no-store",
       })
       .type("text/html; charset=utf-8")
-      .send(page(langOf(req), title, body, { head: head(langOf(req), path), foot: foot(langOf(req)), front: main }));
+      .send(text);
+  const show = (req: FastifyRequest, reply: FastifyReply, title: string, body: Html, status = 200, seo?: { tab: string; text: string }, path?: string) =>
+    send(reply, status, page(langOf(req), title, body, { head: head(langOf(req), path), foot: foot(langOf(req)), seo: seo && { url: cfg.url, path: "/", ...seo } }));
 
   app.setErrorHandler(async (err, req, reply) => {
     const t = pages[langOf(req)];
@@ -124,12 +127,16 @@ export function buildCloud(d: Deps): FastifyInstance {
 
   app.get("/", (req, reply) => {
     const t = pages[langOf(req)];
-    return show(req, reply, t.title, front(cfg, langOf(req)), 200, { url: cfg.url, tab: t.front.tab, text: t.front.about });
+    return show(req, reply, t.title, front(cfg, langOf(req)), 200, { tab: t.front.tab, text: t.front.about });
   });
   for (const name of LEGAL_PAGES) app.get(`/${name}`, (req, reply) => show(req, reply, legal[langOf(req)][name].title, legalPage(name, langOf(req)), 200, undefined, `/${name}`));
+  for (const c of COMPARE) {
+    app.get(c.path, (_req, reply) => send(reply, 200, page("en", c.h1, comparePage(cfg, c), { head: head("en", null), foot: foot("en"), seo: { url: cfg.url, path: c.path, tab: c.tab, text: c.text } })));
+  }
   app.get("/robots.txt", (_req, reply) => reply.type("text/plain").send(`User-agent: *\nAllow: /\nSitemap: ${cfg.url}/sitemap.xml\n`));
   app.get("/sitemap.xml", (_req, reply) =>
-    reply.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${cfg.url}/</loc></url><url><loc>${cfg.url}/?lang=ru</loc></url></urlset>`),
+    reply.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${cfg.url}/</loc></url><url><loc>${cfg.url}/?lang=ru</loc></url>${COMPARE.map((c) => `<url><loc>${cfg.url}${c.path}</loc></url>`).join("")}</urlset>`,
+    ),
   );
   for (const [url, [file, type]] of Object.entries(FILES)) {
     const body = fs.readFileSync(new URL(`../${file}`, import.meta.url));

@@ -1,0 +1,276 @@
+import { FREE_DAYS, PLANS } from "./billing.js";
+import { html, type Html } from "./html.js";
+
+/**
+ * Pages that compare SudoPay with others, in English only: that is where people search for them.
+ * Every line about another product was checked on its own pages on the date below; the links are
+ * at the bottom of each page. Check them again before changing a number.
+ */
+
+/** Plain text, or a piece with links. */
+type Text = string | Html;
+export interface Table {
+  head: string[];
+  rows: (readonly [string, ...Text[]])[];
+}
+export interface Part {
+  title: string;
+  text?: Text[];
+  list?: Text[];
+  table?: Table;
+  /** Under the table. */
+  note?: Text;
+}
+export interface Compare {
+  path: string;
+  /** In the footer and between these pages. */
+  link: string;
+  /** The tab and the search result. */
+  tab: string;
+  text: string;
+  h1: string;
+  lead: string;
+  table: Table;
+  parts: Part[];
+  sources: (readonly [name: string, url: string])[];
+}
+
+export const CHECKED = "December 21, 2026";
+const month = Number(PLANS.month.usd);
+const year = Number(PLANS.year.usd);
+const HOSTED = `Free until the first payment and for ${FREE_DAYS} days after it, then $${month} a month or $${year} a year.`;
+const a = (path: string, text: string) => html`<a href="${path}">${text}</a>`;
+
+const BTCPAY = "/btcpay-server-alternative";
+const NOWPAYMENTS = "/nowpayments-alternative";
+const SELF = "/self-hosted-crypto-payment-gateway";
+
+const btcpay: Compare = {
+  path: BTCPAY,
+  link: "vs BTCPay Server",
+  tab: "BTCPay Server alternative for USDT: SudoPay vs BTCPay",
+  text: "SudoPay vs BTCPay Server: both are free, open source and self-hosted. BTCPay is Bitcoin-first; SudoPay takes USDT on TRON and BNB Chain out of the box.",
+  h1: "SudoPay vs BTCPay Server",
+  lead: "Both are free, open source under the MIT license and run on your own server, with no fee to anyone. BTCPay Server is built around Bitcoin and Lightning. SudoPay is built around USDT on TRON and BNB Chain, and takes Bitcoin and Litecoin too.",
+  table: {
+    head: ["", "SudoPay", "BTCPay Server"],
+    rows: [
+      ["Made for", "USDT on TRON and BNB Chain, plus Bitcoin and Litecoin", "Bitcoin and Lightning; other coins through integrations kept by their communities"],
+      ["USDT on TRON", "Built in", "Through the “Tether USDt” plugin, kept by a separate community organization"],
+      ["USDT on BNB Chain", "Built in", "Not among the plugin’s documented networks (TRON, Ethereum, Polygon)"],
+      ["Bitcoin", "On-chain, straight to your wallet’s public key", "On-chain and Lightning"],
+      ["Litecoin", "Built in", "Opt-in integration kept by its community"],
+      ["Blockchain node", "None. Reads several public sources and moves to the next one if one fails; you can add your own", "Bitcoin Core (pruned by default) and NBXplorer on your server"],
+      ["Server", "1 vCPU and 2 GB RAM are enough", "Their starting point: 2 virtual cores, 4 GB RAM, 50 GB SSD"],
+      ["First start", "Ready after the setup wizard: nothing to sync", "The first sync may take 1–5 days; FastSync can cut it to hours"],
+      ["Fee", "0%. You pay the network gas to forward USDT", "0%. You pay the network fee"],
+      ["Refunds and payouts", "Refunds sent from your wallet and recorded in the admin. No payouts", "Built in: refunds and payouts"],
+      ["Stores per server", "One", "Unlimited"],
+      ["Ways to get paid", "Invoices by API or by hand, a reusable payment link, a permanent top-up address for each customer", "Invoices, payment requests, Point of Sale, crowdfunding"],
+      ["Shop plugins", "WooCommerce, plus an API with signed webhooks", "WooCommerce, Shopify, Magento, PrestaShop, WHMCS, Odoo and more"],
+      ["Checkout languages", "English and Russian", "20+"],
+      ["Hosted option", `Ours: $${month} a month after a free period`, "Install it yourself or use a third-party host"],
+      ["Around since", "First release in December 2026", "2017. About 8,000 stars and 200+ contributors on GitHub"],
+    ],
+  },
+  parts: [
+    {
+      title: "Where BTCPay Server is better",
+      list: [
+        "Bitcoin done all the way: your own node checks every payment, and Lightning payments work too.",
+        "Years in production and a large community. SudoPay is new: its first release was in December 2026.",
+        "More built in: refunds, payouts, Point of Sale, crowdfunding, many stores on one server, a checkout in 20+ languages.",
+        "More coins and more shop plugins: Monero, Litecoin and others through integrations; Shopify, Magento, WHMCS and others for shops.",
+      ],
+    },
+    {
+      title: "Where SudoPay is better",
+      list: [
+        "USDT is the main thing, not an add-on. TRON and BNB Chain are part of the core and were tested with real money, like Bitcoin and Litecoin.",
+        "No node to run. A small server with 1 vCPU and 2 GB RAM is enough, and there is no blockchain to download.",
+        "One command installs it with HTTPS. A wizard then asks for a login, the networks and your wallet addresses.",
+        html`No server at all? We host it for you. ${HOSTED}`,
+      ],
+    },
+    {
+      title: "USDT on BTCPay Server",
+      text: [
+        "BTCPay Server’s own FAQ says Bitcoin is the only focus of the project and its core developers, and that other coins are maintained by their communities.",
+        "USDT comes through the “Tether USDt” plugin from a separate GitHub organization. It takes USDT on TRON, Ethereum and Polygon. Its README says the default public TRON node is for demonstration and testing, and recommends your own node or a paid provider for production.",
+        "SudoPay has USDT in the core. It reads TRON through three public sources and BNB Chain through two, and moves to the next one when a source fails. In the admin you can add your own source or API key.",
+      ],
+    },
+    {
+      title: "How SudoPay handles the money",
+      text: [
+        "Bitcoin and Litecoin go straight from the customer to your wallet. The server knows only your wallet’s public key, so it can’t spend them.",
+        "USDT lands on a one-time address on your server, and the server sends it on to your wallet right after the payment. That transfer costs network gas: less than $0.01 on BNB Chain, about 7.5 TRX on TRON. You can add it to the customer’s invoice.",
+      ],
+    },
+    {
+      title: "Which one to pick",
+      list: ["You mainly take Bitcoin, or you want Lightning: BTCPay Server.", "Your customers pay in USDT on TRON or BNB Chain: SudoPay."],
+    },
+  ],
+  sources: [
+    ["Altcoins FAQ", "https://docs.btcpayserver.org/FAQ/Altcoin/"],
+    ["General FAQ", "https://docs.btcpayserver.org/FAQ/General/"],
+    ["BTCPay vs others", "https://docs.btcpayserver.org/BTCPayVsOthers/"],
+    ["Server specs", "https://docs.btcpayserver.org/Docker/specs/"],
+    ["Synchronization FAQ", "https://docs.btcpayserver.org/FAQ/Synchronization/"],
+    ["Third-party hosting", "https://docs.btcpayserver.org/Deployment/ThirdPartyHosting/"],
+    ["Tether USDt plugin", "https://github.com/btcpayserver-tether/BTCPayServer.Plugins.USDt"],
+    ["GitHub", "https://github.com/btcpayserver/btcpayserver"],
+    ["btcpayserver.org", "https://btcpayserver.org/"],
+  ],
+};
+
+const nowpayments: Compare = {
+  path: NOWPAYMENTS,
+  link: "vs NOWPayments",
+  tab: "NOWPayments alternative without a percentage fee — SudoPay",
+  text: "SudoPay vs NOWPayments: a managed service that takes a percentage of each payment, or an open-source gateway on your own server that takes nothing.",
+  h1: "A NOWPayments alternative without a percentage fee",
+  lead: `NOWPayments is a managed service: you open an account, and it takes a percentage of each payment, 1% to start. SudoPay is open-source software you run on your own server, and it takes nothing. If you’d rather not run a server, we host it for a flat $${month} a month.`,
+  table: {
+    head: ["", "SudoPay", "NOWPayments"],
+    rows: [
+      ["What it is", "An open-source program (MIT) on your server, or on our hosting", "A managed service with closed code"],
+      ["Fee", `0% on your own server. On our hosting $${month} a month after a free period. Either way you pay the network gas to forward USDT`, "1% for payments without exchange; 1.5% for multi-currency, fixed-rate and fee-paid-by-customer payments; network fees on top. Custom offers from 0.3%"],
+      ["Where the money goes", "Bitcoin and Litecoin straight to your wallet. USDT to a one-time address on the server, then on to your wallet right after the payment", "New accounts keep payments on a custody balance at NOWPayments by default. You can switch to having them sent to your wallet"],
+      ["Account and checks", "On your own server: no account with anyone. On our hosting: an email", "An account. KYC when a transaction is marked as suspicious; KYC or KYB to work with fiat"],
+      ["Coins", "USDT on TRON and BNB Chain, Bitcoin, Litecoin", "300+ cryptocurrencies, these four included"],
+      ["Conversion and fiat", "None: you get the coin the customer paid with", "Conversion between coins, withdrawals in fiat to a bank account, card payments for customers on request"],
+      ["Payouts and subscriptions", "No", "Mass payouts and recurring payments"],
+      ["Shop plugins", "WooCommerce, plus an API with signed webhooks", "WooCommerce, WHMCS and others, plus an API"],
+      ["Source code", "Open, MIT", "Closed"],
+    ],
+  },
+  parts: [
+    {
+      title: "What a percentage costs",
+      text: ["The service fee grows with your sales. Hosting and your own server don’t."],
+      table: {
+        head: ["Sales a month", "NOWPayments at 1%", "SudoPay hosted", "SudoPay on your server"],
+        rows: [
+          ["$3,000", "$30", `$${month}`, "$0 + your server"],
+          ["$10,000", "$100", `$${month}`, "$0 + your server"],
+          ["$50,000", "$500", `$${month}`, "$0 + your server"],
+        ],
+      },
+      note: "NOWPayments says custom offers bring its rate down to 0.3%. Network fees are paid on both sides: with SudoPay, forwarding USDT costs less than $0.01 on BNB Chain and about 7.5 TRX on TRON, and you can add it to the customer’s invoice. On our hosting we pay the BNB Chain gas.",
+    },
+    {
+      title: "Where NOWPayments is better",
+      list: [
+        "Many more coins, and conversion between them.",
+        "Fiat: withdrawals to a bank account, and card payments for your customers if you ask them to turn it on.",
+        "Mass payouts and recurring payments are built in.",
+        "Nothing to run: no server, no updates, no backups. And there is a WHMCS plugin.",
+      ],
+    },
+    {
+      title: "Where SudoPay is better",
+      list: [
+        "No percentage. What you pay doesn’t grow with your sales.",
+        "On your own server there is nobody between you and your customer: no account, no balance held for you, no checks by a middleman. Your legal and tax duties stay yours.",
+        "The code is open. Read what it does with the money. If we disappeared, your server would keep working: there is no license to check and no server of ours to call.",
+        "Bitcoin and Litecoin go straight to your wallet, on your server and on our hosting alike.",
+      ],
+    },
+    {
+      title: "How the money moves on our hosting",
+      text: [
+        "On our hosting the server is ours. Bitcoin and Litecoin still go straight from the customer to your wallet. USDT lands on your shop’s receiving wallet on our server and is sent on to the address you gave right after the payment. We hold no balance for you.",
+        html`On your own server the same path runs on a machine only you control. More about it: ${a(SELF, "self-hosted crypto payment gateway")}.`,
+      ],
+    },
+    {
+      title: "Which one to pick",
+      list: ["You need many coins, fiat, card payments or payouts: NOWPayments.", "You take USDT, Bitcoin or Litecoin and don’t want to give away a percentage: SudoPay."],
+    },
+  ],
+  sources: [
+    ["Fees", "https://nowpayments.io/help/about-nowpayments/about/what-are-your-fees"],
+    ["Custody by default", "https://nowpayments.io/blog/getting-started-with-custody-balances-on-nowpayments"],
+    ["Custody and custom offers", "https://nowpayments.io/custody"],
+    ["KYC and AML", "https://nowpayments.io/help/security/kyc-aml/kyc-aml-procedure"],
+    ["Supported coins", "https://nowpayments.io/supported-coins"],
+    ["Mass payouts", "https://nowpayments.io/mass-payouts"],
+    ["Subscriptions", "https://nowpayments.io/crypto-subscriptions"],
+    ["Card payments", "https://nowpayments.io/fiat-on-ramp"],
+    ["Plugins", "https://nowpayments.io/payment-tools"],
+  ],
+};
+
+const self: Compare = {
+  path: SELF,
+  link: "Self-hosting",
+  tab: "Self-hosted crypto payment gateway for USDT and BTC — SudoPay",
+  text: "Open-source, self-hosted crypto payment gateway. Take USDT on TRON and BNB Chain, Bitcoin and Litecoin on your own server. 0% fee, no node, MIT license.",
+  h1: "Self-hosted crypto payment gateway",
+  lead: "SudoPay takes USDT on TRON and BNB Chain, Bitcoin and Litecoin on your own server. It is open source under the MIT license, takes no fee and needs no blockchain node.",
+  table: {
+    head: ["", "SudoPay", "BTCPay Server", "NOWPayments", "Cryptomus"],
+    rows: [
+      ["Runs on", "Your server", "Your server", "Their service", "Their service"],
+      ["Fee", "0%", "0%", "1–1.5%; custom offers from 0.3%", "2% for new users, down to 0.4% by agreement"],
+      ["USDT on TRON and BNB Chain", "Built in", "TRON through a community plugin", "Yes", "Yes"],
+      ["Account", "None", "None", "Yes. KYC when a transaction is marked as suspicious", "Yes. KYC for all users"],
+      ["Who holds the money", "You", "You", "A custody balance by default for new accounts, or sent to your wallet", "Your balance at Cryptomus; automatic withdrawal to your address is available"],
+      ["Code", "Open, MIT", "Open, MIT", "Closed", "Closed"],
+    ],
+  },
+  parts: [
+    {
+      title: "What self-hosted means",
+      text: [
+        "The payment page, the admin and the API run on a server you control. There is no account with us, no license to check and no server of ours to call. If the project stopped tomorrow, your server would keep working.",
+        "Customers pay to addresses of your wallet or of your server. No processor stands in between, so nobody takes a percentage.",
+      ],
+    },
+    {
+      title: "What you need",
+      list: [
+        "A Linux server with 1 vCPU and 2 GB RAM. There is no node to sync, so no big disk either.",
+        "A domain: point a subdomain like pay.example.com to the server.",
+        "One command. It installs Docker if it’s missing, downloads SudoPay and gets an HTTPS certificate. A wizard then asks for a login, the networks and your wallet addresses.",
+      ],
+    },
+    {
+      title: "How the money moves",
+      list: [
+        "Bitcoin and Litecoin: you give SudoPay your wallet’s public key. Payments land in your wallet directly, and the server can’t spend them.",
+        "USDT: every payment gets its own address on your server. Right after the payment the server sends the money on to your wallet. That costs network gas: less than $0.01 on BNB Chain, about 7.5 TRX on TRON.",
+      ],
+    },
+    {
+      title: "What you take on",
+      list: [
+        "The server is yours to look after. Updates are the same install command run again; a backup is made every day and can be sent off the server to Telegram or your own Cloudflare R2.",
+        "If someone takes over the server, they can reach the USDT not yet sent on (usually the last few minutes) and the gas wallet, and point new payments elsewhere until you notice. Money already in your wallet is out of reach. Turn on 2FA.",
+        "Limits: one server is one shop. No payouts, no automatic refunds, no Lightning, no card payments.",
+      ],
+    },
+    {
+      title: "No server? We host it",
+      text: [
+        `The same program, run by us. ${HOSTED}`,
+        "On the hosting the server is ours: Bitcoin and Litecoin still go straight to your wallet, and USDT passes through your shop’s receiving wallet on our server before it is sent on to yours.",
+      ],
+    },
+  ],
+  sources: [
+    ["BTCPay Server Altcoins FAQ", "https://docs.btcpayserver.org/FAQ/Altcoin/"],
+    ["NOWPayments fees", "https://nowpayments.io/help/about-nowpayments/about/what-are-your-fees"],
+    ["NOWPayments custody by default", "https://nowpayments.io/blog/getting-started-with-custody-balances-on-nowpayments"],
+    ["NOWPayments KYC", "https://nowpayments.io/help/security/kyc-aml/kyc-aml-procedure"],
+    ["Cryptomus fees", "https://cryptomus.com/fees/payment"],
+    ["Cryptomus KYC", "https://cryptomus.com/faq/do-i-have-to-go-through-kyc"],
+    ["Cryptomus terms", "https://cryptomus.com/tos"],
+    ["Cryptomus automatic withdrawal", "https://cryptomus.com/faq/how-does-the-auto-withdrawal-feature-work"],
+    ["Cryptomus networks", "https://cryptomus.com/faq/what-currencies-and-networks-does-your-service-support"],
+  ],
+};
+
+export const COMPARE: Compare[] = [self, btcpay, nowpayments];
