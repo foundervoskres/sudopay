@@ -5,11 +5,14 @@ import { DAY, everPaid, orderFor } from "./billing.js";
 import type { CloudConfig } from "./config.js";
 import type { CloudDB, Shop } from "./db.js";
 
-/** Enough for dozens of collections; small, because the owner has the words of this wallet. */
-const TOPUP_BNB = "0.001";
+/**
+ * About 90 collections at 0.0000034 BNB each; small, because the owner has the words of this wallet.
+ * Not less: a shop without collections yet counts 0.0001 for each and would ask again at once.
+ */
+export const TOPUP_BNB = "0.0003";
 /** For 30 days. Less for shops that never paid us or are paused: their owners could keep taking the BNB out for free. */
-const MAX_PAYING = 10;
-const MAX_OTHERS = 3;
+const MAX_PAYING = 35;
+const MAX_OTHERS = 5;
 const WAIT_MS = 30 * 60_000;
 
 export type SendBnb = (to: string, bnb: string) => Promise<string>;

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { DAY, orderFor, PLANS } from "./billing.js";
 import { allShops, type Shop } from "./db.js";
+import { TOPUP_BNB } from "./gas.js";
 import type { Deps } from "./watch.js";
 
 const WEEK = 7 * DAY;
@@ -54,7 +55,7 @@ export async function report(d: Deps, now: number): Promise<{ subject: string; t
           `${now - at < 2 * 3_600_000 ? "в порядке" : "ДАВНО НЕ БЫЛО"}, последняя ${day(at)} в ${new Date(at).toISOString().slice(11, 16)} UTC, занято ${gb(bytes)} из ${FREE_STORAGE_GB} бесплатных`,
         fail,
       );
-  const gas = d.bnbLeft ? await d.bnbLeft().then((b) => `${Number(b).toFixed(4)} BNB, хватит на ${Math.floor(Number(b) / 0.001)} пополнений`, fail) : "кошелёк не настроен";
+  const gas = d.bnbLeft ? await d.bnbLeft().then((b) => `${Number(b).toFixed(4)} BNB, хватит на ${Math.floor(Number(b) / Number(TOPUP_BNB))} пополнений`, fail) : "кошелёк не настроен";
   const topups = db.prepare("SELECT COUNT(*) FROM topups WHERE created_at > ?").pluck().get(since) as number;
   const disk = await fs.statfs(cfg.dataDir).then((s) => `свободно ${gb(s.bavail * s.bsize)} из ${gb(s.blocks * s.bsize)}`, fail);
 

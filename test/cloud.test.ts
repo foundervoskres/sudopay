@@ -4,6 +4,8 @@ import { parseEther, parseTransaction } from "viem";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { HostedStatus } from "../src/hosted.js";
+import { START_GAS } from "../src/invoices/network-fee.js";
+import { collectionsLeft } from "../src/sweep/gas.js";
 import { sign, SIGNATURE_HEADER } from "../src/webhooks/outbox.js";
 import { buildCloud } from "../cloud/app.js";
 import { DAY, orderFor, tellShop } from "../cloud/billing.js";
@@ -11,7 +13,7 @@ import { loadCloudConfig } from "../cloud/config.js";
 import { allShops, openCloudDb, shopByName, updateShop, type CloudDB } from "../cloud/db.js";
 import type { Host } from "../cloud/docker.js";
 import { telegramToUs, type Mail } from "../cloud/mail.js";
-import { bnbSender } from "../cloud/gas.js";
+import { bnbSender, TOPUP_BNB } from "../cloud/gas.js";
 import { weeklyReport } from "../cloud/report.js";
 import { checkAll, type Deps } from "../cloud/watch.js";
 
@@ -227,16 +229,18 @@ it("sends BNB only after a real payment, not twice in a row and not without end"
   status = { ...OK, gas, first_payment_at: T0 };
   await at(T0);
   await at(T0 + 5 * 60_000);
-  expect(bnb).toEqual(["0xabc 0.001"]);
+  expect(bnb).toEqual(["0xabc 0.0003"]);
   for (let h = 1; h < 24; h++) await at(T0 + h * 3_600_000);
-  expect(bnb).toHaveLength(3);
+  expect(bnb).toHaveLength(5);
   expect(subjects("us")).toContain("SudoPay cloud: coffee: gas limit");
+  // One is enough for a shop that has not collected anything yet: it would not ask again at once.
+  expect(collectionsLeft(parseEther(TOPUP_BNB), parseEther(START_GAS.usdt_bep20))).toBeGreaterThanOrEqual(3);
   // Whoever paid us gets more, until the shop is paused.
   db.prepare("INSERT INTO orders (id, shop_id, days, paid_at, created_at) VALUES ('a', 1, 30, 1, 1)").run();
-  for (let h = 24; h < 48; h++) await at(T0 + h * 3_600_000);
-  expect(bnb).toHaveLength(10);
+  for (let h = 24; h < 72; h++) await at(T0 + h * 3_600_000);
+  expect(bnb).toHaveLength(35);
   for (let h = 0; h < 48; h++) await at(T0 + 70 * DAY + h * 3_600_000);
-  expect(bnb).toHaveLength(13);
+  expect(bnb).toHaveLength(40);
 });
 
 it("an empty wallet of ours does not use up the shop's top-ups, and a dead mail does not stop them", async () => {
@@ -352,7 +356,7 @@ it("the week in Telegram every Monday with the week in it, sent again if it fail
     "  coffee – 14 января",
     "На паузе, не оплатили:\n  tea – tea@example.com",
     "Копии: в порядке, последняя 11 января в 01:30 UTC, занято 0.01 ГБ из 10 бесплатных",
-    "0.0205 BNB, хватит на 20 пополнений",
+    "0.0205 BNB, хватит на 68 пополнений",
     "Были проблемы:\n  10 января – tea is down",
   ]) expect(text).toContain(line);
   expect(text).not.toContain("(owner)");
