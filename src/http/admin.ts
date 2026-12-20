@@ -18,7 +18,7 @@ import { receivedOver, receivedTotals } from "../invoices/received.js";
 import { acceptInvoice, cancelInvoice, createInvoice, invoiceToApi, listInvoiceRows, markRefunded } from "../invoices/service.js";
 import { listRates } from "../rates/rates.js";
 import { getCollectAddress, recheckSweep, setCollectAddress } from "../sweep/common.js";
-import { gasBalances, lowGas, transferCosts } from "../sweep/gas.js";
+import { gasBalances, hostPaysGas, lowGas, transferCosts } from "../sweep/gas.js";
 import { depositAddress, depositAddressToApi, listDeposits, ORPHAN_SQL, resolvePayment, type DepositAddress } from "../invoices/deposits.js";
 import { createLink, linkToApi, listLinks, setLinkActive } from "../invoices/links.js";
 import { networkAvailable, networkReadable } from "../chain/available.js";
@@ -32,7 +32,8 @@ import { Reauth, reauthGuard } from "./reauth.js";
 import { saveAml, type AmlSettings } from "../aml/didit.js";
 import { packBackup } from "../db/archive.js";
 import { DAILY_KEEP, listBackups, packedSize } from "../db/backup.js";
-import { backupFileName, getAutoBackup, MAX_FILE_BYTES, readLock, setBackupPassword, startAutoBackup, stopAutoBackup } from "../notify/auto-backup.js";
+import { backupFileName, getAutoBackup, getR2Backup, MAX_FILE_BYTES, R2_KEEP_DAYS, readLock, setBackupPassword, startAutoBackup, startR2Backup, stopAutoBackup, stopR2Backup } from "../notify/auto-backup.js";
+import { R2_URL } from "../notify/r2.js";
 import { getXpubText, setXpub } from "../chain/merchant-xpub.js";
 import { XpubError } from "../chain/xpub.js";
 import { ENERGY_PROVIDERS, energyProvider, getEnergy, providerAvailable, providerOf, saveEnergy, type EnergySettings } from "../sweep/energy.js";
@@ -73,7 +74,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const rules = getRules(db);
     const checklist = {
       telegram: !!tg?.chatId,
-      backup_file: !!getSetting<number>(db, "backup_downloaded_at") || !!getAutoBackup(db)?.lastAt,
+      backup_file: !!getSetting<number>(db, "backup_downloaded_at") || !!getAutoBackup(db)?.lastAt || !!getR2Backup(db)?.lastAt,
       backup_key: getSetting<boolean>(db, "backup_key_confirmed") ?? false,
       two_fa: !!getOwner(db)?.totpSecret,
       domain: ctx.publicUrl.startsWith("https://"),
@@ -105,7 +106,9 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
            ORDER BY p.created_at DESC LIMIT 50`,
         )
         .all() as { id: string }[]).map((p) => ({ kind: "deposit_review", ...p })),
-      ...lowGas(db).map((g) => ({ kind: "low_gas", ...g })),
+      ...lowGas(db)
+        .filter((g) => !hostPaysGas(db, g.network))
+        .map((g) => ({ kind: "low_gas", ...g })),
       ...(getSetting<ChainGap[]>(db, "chain_gaps") ?? []).map((g, i) => ({ kind: "chain_gap", index: i, ...g })),
     ];
     return {
@@ -115,7 +118,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       /** The hosting has to be paid by this time; null when there is nothing to remind of. */
       pay_before: getSetting<number>(db, "pay_before") ?? null,
       checklist,
-      backup_daily: !!getAutoBackup(db),
+      backup_daily: getAutoBackup(db) ? "telegram" : getR2Backup(db) ? "r2" : null,
       two_fa_skipped: getSetting<boolean>(db, "two_fa_skipped") ?? false,
       attention,
       counts: {
@@ -443,9 +446,11 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const dir = path.join(ctx.dataDir, "backups");
     const last = listBackups(dir).at(-1);
     const daily = getAutoBackup(db);
+    const r2 = getR2Backup(db);
     return {
       size: await packedSize(dir),
       telegram: { max_size: MAX_FILE_BYTES, linked: !!getTelegram(db)?.chatId, on: !!daily, last_at: daily?.lastAt ?? null, error: daily?.error ?? null },
+      r2: { on: !!r2, url: r2?.bucket.url ?? null, folder: r2?.folder ?? null, keep_days: R2_KEEP_DAYS, last_at: r2?.lastAt ?? null, error: r2?.error ?? null },
       downloaded_at: getSetting<number>(db, "backup_downloaded_at") ?? null,
       key_confirmed: getSetting<boolean>(db, "backup_key_confirmed") ?? false,
       /** The server's own daily copy of the database; it lies on the same server. */
@@ -479,6 +484,29 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   });
   app.delete("/backup/telegram", async () => {
     stopAutoBackup(db);
+    return { on: false };
+  });
+
+  // The same file to the owner's Cloudflare R2 bucket every day.
+  app.put("/backup/r2", async (req) => {
+    const b = z
+      .object({
+        url: z.string().trim().max(300).transform((u) => u.replace(/\/+$/, "")),
+        key_id: z.string().trim().min(1).max(200).regex(/^[\w-]+$/),
+        secret: z.string().trim().min(1).max(200),
+      })
+      .parse(req.body);
+    if (!R2_URL.test(b.url)) throw new ApiError(400, "r2_url", "Not the address of an R2 bucket");
+    const lock = backupLock();
+    try {
+      await startR2Backup(db, ctx.dataDir, lock, { url: b.url, keyId: b.key_id, secret: b.secret }, ctx.publicUrl);
+    } catch (err) {
+      throw new ApiError(400, "r2_rejected", (err as Error).message);
+    }
+    return { on: true };
+  });
+  app.delete("/backup/r2", async () => {
+    stopR2Backup(db);
     return { on: false };
   });
 

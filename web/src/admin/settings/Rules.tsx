@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { api, type Aml, type NetworkId, type RulesResponse } from "../api";
 import { cents, gasAmount, NETWORK_ORDER, toCents, TOKEN_NETS, usd } from "../fmt";
+import { useHostPaysBnb } from "../hosting";
 import { NetLabel } from "../NetworkMode";
+import { useSession } from "../session";
 import { Async, Card, FormError, ToggleRow, useAction, useLoad, useT } from "../ui";
 import { SaveRow, SetRow, useSaved } from "./parts";
 
@@ -128,21 +130,25 @@ function FeeRules({ data, onSaved }: { data: RulesResponse; onSaved: () => void 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saved, flashSaved] = useSaved();
   const act = useAction();
+  const hostPays = useHostPaysBnb(useSession().testnet);
   const tokens = TOKEN_NETS.filter((n) => r.enabledNetworks.includes(n));
   if (!tokens.length) return null;
 
   const build = () => {
     const e: Record<string, string> = {};
-    const networkFeeOverride: PerNet = {};
-    const sweepMinCents: Partial<Record<NetworkId, number>> = {};
+    // The whole map is replaced on save: keep what this form doesn't show (BTC, LTC, coins turned off).
+    const networkFeeOverride: PerNet = { ...r.networkFeeOverride };
+    const sweepMinCents: Partial<Record<NetworkId, number>> = { ...r.sweepMinCents };
     for (const n of tokens) {
       const own = (override[n] ?? "").trim().replace(",", ".");
       if (own && !/^\d+(\.\d+)?$/.test(own)) e[`ov_${n}`] = t.rules.number;
       else if (own) networkFeeOverride[n] = own;
+      else delete networkFeeOverride[n];
       const least = (sweepMin[n] ?? "").trim();
       const c = least ? toCents(least) : null;
       if (least && c === null) e[`sw_${n}`] = t.rules.moneyMin;
       else if (c !== null) sweepMinCents[n] = c;
+      else delete sweepMinCents[n];
     }
     setErrors(e);
     return Object.keys(e).length ? null : { clientPaysNetworkFee: clientPays, networkFeeOverride, sweepMinCents };
@@ -175,17 +181,21 @@ function FeeRules({ data, onSaved }: { data: RulesResponse; onSaved: () => void 
               <div key={n} className="a-tr" role="row">
                 <NetLabel id={n} />
                 <span data-label={t.rules.surcharge}>
-                  <Unit unit={fee?.gas_asset ?? ""}>
-                    <input
-                      className="a-input a-mono sm"
-                      inputMode="decimal"
-                      placeholder={fee ? gasAmount(fee.gas) : ""}
-                      value={override[n] ?? ""}
-                      onChange={(e) => setOverride({ ...override, [n]: e.target.value })}
-                      aria-invalid={!!errors[`ov_${n}`]}
-                      aria-label={t.rules.surcharge}
-                    />
-                  </Unit>
+                  {hostPays && n === "usdt_bep20" ? (
+                    <span className="a-sec">{t.wallet.gasHost}</span>
+                  ) : (
+                    <Unit unit={fee?.gas_asset ?? ""}>
+                      <input
+                        className="a-input a-mono sm"
+                        inputMode="decimal"
+                        placeholder={fee ? gasAmount(fee.gas) : ""}
+                        value={override[n] ?? ""}
+                        onChange={(e) => setOverride({ ...override, [n]: e.target.value })}
+                        aria-invalid={!!errors[`ov_${n}`]}
+                        aria-label={t.rules.surcharge}
+                      />
+                    </Unit>
+                  )}
                 </span>
                 <span className="a-sec" data-label={t.rules.costNow}>
                   {fee ? (

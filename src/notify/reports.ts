@@ -5,6 +5,7 @@ import { getSetting, setSetting } from "../db/settings.js";
 import { getRules } from "../invoices/rules.js";
 import { ORPHAN_SQL } from "../invoices/deposits.js";
 import type { NetworkId } from "../money/networks.js";
+import { hostPaysGas } from "../sweep/gas.js";
 import { sourcesBack, sourcesSilent, stuckTransfers, summary } from "./messages.js";
 import { notify } from "./telegram.js";
 import { SAME_MODE_SQL } from "../sweep/common.js";
@@ -66,7 +67,7 @@ export function checkStuck(db: DB, now = Date.now()): void {
     const key = `stuck_notified_${s.network}`;
     if (now - (getSetting<number>(db, key) ?? 0) < DAY_MS) continue;
     setSetting(db, key, now);
-    notify(db, stuckTransfers, s);
+    notify(db, stuckTransfers, { ...s, hostPays: hostPaysGas(db, s.network) });
   }
 }
 

@@ -4,6 +4,7 @@ import { assetOf, chainOf, coin, coinOf, gasAmount, NETWORK_ORDER, shortAddr, TO
 import { ModeSwitch } from "../NetworkMode";
 import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
+import { useHostPaysBnb } from "../hosting";
 import { useSession } from "../session";
 import { TestnetCoinsModal } from "../TestnetCoins";
 import { Async, Dot, FormError, Spinner, Switch, useAction, useLoad, useT } from "../ui";
@@ -25,6 +26,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
     return { nets, wallet, rules };
   }, []);
   const gas = useLoad(() => api.gas(), []);
+  const hostPays = useHostPaysBnb(s.testnet);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [pending, setPending] = useState<NetworkId | "mode" | null>(null);
   const act = useAction();
@@ -51,7 +53,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
   const gasReady = !!d && !gas.loading;
   useEffect(() => {
     if (loc.hash === "gas" && gasReady) {
-      const on = TOKEN_NETS.filter((n) => d!.nets.enabled.includes(n));
+      const on = TOKEN_NETS.filter((n) => d!.nets.enabled.includes(n) && !(hostPays && n === "usdt_bep20"));
       const id = on.find((n) => gas.data?.data.find((g) => g.network === n)?.low) ?? on[0];
       if (id) setOpened({ what: "gas", id });
       navigate("/admin/wallet", { replace: true });
@@ -84,6 +86,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
                   gas={gas.data?.data.find((g) => g.network === id)}
                   costs={gas.data?.costs.filter((c) => c.network === id) ?? []}
                   gasLoading={gas.loading}
+                  hostPays={hostPays && id === "usdt_bep20"}
                   busy={pending === id}
                   disabled={pending !== null}
                   open={setOpened}
@@ -94,7 +97,7 @@ export function WalletPage({ loc }: { loc: Loc }) {
                 />
               ))}
             </div>
-            <WalletGuide costs={gas.data?.costs.filter((c) => c.network === "usdt_trc20") ?? []} />
+            <WalletGuide bnbOnHost={hostPays} costs={gas.data?.costs.filter((c) => c.network === "usdt_trc20") ?? []} />
             <SweepJournal count={wallet.sweeps} rules={rules.rules} reload={reload} />
 
             {opened?.what === "address" &&
@@ -156,6 +159,7 @@ function CoinCard({
   gas,
   costs,
   gasLoading,
+  hostPays,
   busy,
   disabled,
   open,
@@ -168,6 +172,7 @@ function CoinCard({
   gas: GasBalance | undefined;
   costs: TransferCost[];
   gasLoading: boolean;
+  hostPays: boolean;
   busy: boolean;
   disabled: boolean;
   open: (o: Opened) => void;
@@ -188,7 +193,7 @@ function CoinCard({
         <NetIcon id={id} size={32} />
         <span className="a-wcoin-name">
           <CoinName id={id} />
-          {on && <span className="a-sub">{w.inShort[id]}</span>}
+          {on && <span className="a-sub">{hostPays ? w.gasHostShort : w.inShort[id]}</span>}
         </span>
         {busy && <Spinner />}
         <Switch label={w.accept(coinOf(id))} checked={on} disabled={disabled || !here} onChange={onSwitch} />
@@ -199,6 +204,8 @@ function CoinCard({
         <>
           {key ? (
             <Confirmations id={id} rules={rules} onEdit={() => open({ what: "level", id })} />
+          ) : hostPays ? (
+            <Figure label={w.gasFee} value={w.gasHost} note={w.gasHostNote} />
           ) : (
             <Gas gas={gas} margin={costs.some((c) => c.now && (c.when === "holds" || c.when === "empty"))} loading={gasLoading} waiting={wallet.received.find((r) => r.network === id)?.on_way ?? null} onTopUp={() => open({ what: "gas", id })} />
           )}
@@ -293,7 +300,7 @@ function Confirmations({ id, rules, onEdit }: { id: "btc" | "ltc"; rules: RulesR
   );
 }
 
-function Figure({ label, value, note, warn, action }: { label: string; value: ReactNode; note: ReactNode; warn?: boolean; action: ReactNode }) {
+function Figure({ label, value, note, warn, action }: { label: string; value: ReactNode; note: ReactNode; warn?: boolean; action?: ReactNode }) {
   return (
     <div className="a-wfig">
       <div>

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import "./admin.css";
 import { api, UNAUTHORIZED_EVENT } from "./api";
 import { adminDicts, type Lang } from "./i18n";
-import { browserLang } from "../i18n";
+import { hostedDicts } from "./hosted-texts";
+import { useCloud } from "./hosting";
+import { browserLang, saveLang } from "../i18n";
 import { navigate, useLocation } from "./router";
 import { I18nContext } from "./ui";
 import { Splash } from "../Splash";
@@ -10,40 +12,20 @@ import { Login } from "./pages/Login";
 import { Setup } from "./pages/Setup";
 import { AdminShell } from "./Shell";
 
-const LANG_KEY = "sudopay:lang";
-
-const stored = (k: string) => {
-  try {
-    return localStorage.getItem(k);
-  } catch {
-    return null;
-  }
-};
-const store = (k: string, v: string) => {
-  try {
-    localStorage.setItem(k, v);
-  } catch {
-    /* private mode */
-  }
-};
-
 export default function Root() {
   const loc = useLocation();
-  const [lang, setLangState] = useState<Lang>(() => {
-    const s = stored(LANG_KEY);
-    if (s === "ru" || s === "en") return s;
-    return browserLang();
-  });
+  const [lang, setLangState] = useState<Lang>(browserLang);
+  const cloud = useCloud();
   const i18n = useMemo(
     () => ({
-      t: adminDicts[lang],
+      t: (cloud ? hostedDicts : adminDicts)[lang],
       lang,
       setLang: (l: Lang) => {
-        store(LANG_KEY, l);
+        saveLang(l);
         setLangState(l);
       },
     }),
-    [lang],
+    [lang, cloud],
   );
 
   useEffect(() => {
@@ -61,7 +43,8 @@ export default function Root() {
   }, []);
 
   let page;
-  if (loc.path === "/login") page = <Login />;
+  if (cloud === undefined) page = <Splash />;
+  else if (loc.path === "/login") page = <Login />;
   else if (loc.path === "/setup") page = <Setup />;
   else if (loc.path === "/admin" || loc.path.startsWith("/admin/")) page = <AdminShell loc={loc} />;
   else page = <Home />;

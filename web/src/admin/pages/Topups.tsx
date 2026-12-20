@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type DepositAddress, type DepositStatus, type NetworkId } from "../api";
 import { assetOf, coin, coinOf, dt, shortHash, txUrl, usd } from "../fmt";
+import { useCloud } from "../hosting";
 import { NetLabel } from "../NetworkMode";
 import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
@@ -88,6 +89,7 @@ function TopupList({ customer, empty }: { customer: string; empty: ReactNode }) 
   const { t, lang } = useI18n();
   const s = useSession();
   const rules = useLoad(() => api.rules(), []);
+  const cloud = useCloud();
   const list = usePages((before) => api.deposits({ customer_id: customer, before }), [customer]);
   return (
     <Async load={list}>
@@ -129,7 +131,7 @@ function TopupList({ customer, empty }: { customer: string; empty: ReactNode }) 
               </div>
             </Card>
             <TableFoot list={list} />
-            {rules.data?.rules.clientPaysNetworkFee && <p className="a-hint">{t.topups.feeNote}</p>}
+            {rules.data?.rules.clientPaysNetworkFee && (!cloud || rules.data.rules.enabledNetworks.includes("usdt_trc20")) && <p className="a-hint">{t.topups.feeNote}</p>}
           </>
         ) : (
           empty

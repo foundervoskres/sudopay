@@ -214,7 +214,6 @@ function Nav({
 
 function CodeStep({ code, setCode, error, onNext, onRestore }: { code: string; setCode: (c: string) => void; error: string | null; onNext: () => void; onRestore: () => void }) {
   const t = useT();
-  const cloud = useCloud();
   return (
     <form
       className="a-stack-lg"
@@ -223,7 +222,7 @@ function CodeStep({ code, setCode, error, onNext, onRestore }: { code: string; s
         if (code.trim()) onNext();
       }}
     >
-      <StepHead title={t.setup.codeTitle} text={cloud ? t.cloud.codeText : t.setup.codeText} />
+      <StepHead title={t.setup.codeTitle} text={t.setup.codeText} />
       <Field label={t.setup.code} error={error}>
         <input className="a-input a-mono a-code-input" value={code} onChange={(e) => setCode(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
       </Field>
@@ -275,7 +274,6 @@ function OwnerStep({
   const reauth: Reauth = password ? { password } : r;
   const act = useAction();
   const twoFaAct = useAction();
-  const cloud = useCloud();
 
   if (!state.ownerCreated) {
     const short = pw.length > 0 && pw.length < 10;
@@ -299,7 +297,7 @@ function OwnerStep({
           if (ok) onCreated(username.trim(), pw);
         }}
       >
-        <StepHead title={t.setup.ownerTitle} text={cloud ? t.cloud.ownerText : t.setup.ownerText} />
+        <StepHead title={t.setup.ownerTitle} text={t.setup.ownerText} />
         <p className="a-text">
           {t.setup.moving}{" "}
           <button type="button" className="a-link-btn" onClick={onRestore}>

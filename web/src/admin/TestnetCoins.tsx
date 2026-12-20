@@ -1,5 +1,6 @@
 import type { Networks } from "./api";
 import { TESTNET_ITEMS } from "./testnet";
+import { useCloud } from "./hosting";
 import { NetLabel } from "./NetworkMode";
 import { Addr, Card, CopyButton, ExtLink, Modal, useI18n, useT } from "./ui";
 
@@ -29,6 +30,7 @@ export function TestnetCoinsModal({ nets, onClose }: { nets: Nets; onClose: () =
 }
 
 function Faucets({ nets }: { nets: Nets }) {
+  const cloud = useCloud();
   const { t, lang } = useI18n();
   const value = (show: string | undefined) =>
     show === "gas_evm" ? nets.gas.evm : show === "gas_tron" ? nets.gas.tron : show === "token_bep20" ? nets.tokens.usdt_bep20 : show === "token_trc20" ? nets.tokens.usdt_trc20 : undefined;
@@ -76,7 +78,7 @@ function Faucets({ nets }: { nets: Nets }) {
                   ))}
                 </div>
               )}
-              {i.note && <p className="a-hint">{i.note[lang]}</p>}
+              {i.note && !(cloud && i.note.en.includes("SUDOPAY_")) && <p className="a-hint">{i.note[lang]}</p>}
             </div>
           );
         })}

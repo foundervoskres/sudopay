@@ -7,6 +7,7 @@ import { formatCents, fromUnits, toUnits, unitsToCents } from "../money/decimal.
 import { START_GAS, recentGasAverage } from "../invoices/network-fee.js";
 import { notify } from "../notify/telegram.js";
 import { lowGas as lowGasMessage } from "../notify/messages.js";
+import type { NetworkId } from "../money/networks.js";
 import { getCollectAddress } from "./common.js";
 import { getEnergy } from "./energy.js";
 import { EvmSweeper } from "./evm.js";
@@ -28,6 +29,11 @@ const TRX_PER_COLLECTION = { burn: "8.9", burnToEmpty: "16.8", rent: "2.1" };
 const TRX_SPENT = { burn: "7.5", burnToEmpty: "14.1", rent: "3" };
 /** Warn when the gas wallet covers fewer collections than this. */
 const LOW_COLLECTIONS = 3;
+
+/** Set while someone hosts the shop (src/hosted.ts): they keep its BNB wallet filled, so the owner is never asked to. */
+export const HOST_PAYS_GAS = "host_pays_gas";
+/** Only real BNB: test coins are free, and TRX is the owner's own. */
+export const hostPaysGas = (db: DB, network: NetworkId): boolean => network === "usdt_bep20" && !isTestnet(db) && getSetting<boolean>(db, HOST_PAYS_GAS) === true;
 
 /** Collections `balance` covers when the next one costs `first` and the others `per`. */
 export function collectionsLeft(balance: bigint, per: bigint, first = per): number {
@@ -133,11 +139,11 @@ export function lowGas(db: DB): GasBalance[] {
   return saved?.testnet === isTestnet(db) ? saved.list.filter((g) => g.low && enabled.includes(g.network)) : [];
 }
 
-/** Running low: one Telegram message a day per network. */
+/** Running low: one Telegram message a day per network, unless the hosting fills that wallet. */
 export async function checkGas(db: DB, keyring: Keyring, now = Date.now()): Promise<void> {
   for (const g of await gasBalances(db, keyring, now)) {
     const key = `low_gas_notified_${g.network}`;
-    if (!g.low || now - (getSetting<number>(db, key) ?? 0) < WARN_EVERY_MS) continue;
+    if (!g.low || hostPaysGas(db, g.network) || now - (getSetting<number>(db, key) ?? 0) < WARN_EVERY_MS) continue;
     setSetting(db, key, now);
     notify(db, lowGasMessage, { network: g.network, balance: g.balance!, coin: g.coin, address: g.address, lasts: g.lasts ?? 0 });
   }

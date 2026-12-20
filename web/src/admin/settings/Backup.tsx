@@ -3,9 +3,9 @@ import { Link } from "../router";
 import { api, downloadBackup, type Backup } from "../api";
 import { ago, dt, fileSize } from "../fmt";
 import { IcFile, IcLock } from "../icons";
-import { OwnServer } from "../hosting";
+import { OwnServer, useCloud } from "../hosting";
 import { useSession } from "../session";
-import { Async, Badge, Card, Cmd, Field, FormError, Modal, ReauthModal, Spinner, Switch, useAction, useI18n, useLoad, useT } from "../ui";
+import { Async, Badge, Card, Cmd, ExtLink, Field, FormError, Modal, ReauthModal, Spinner, Switch, useAction, useI18n, useLoad, useT } from "../ui";
 import { WordCheck, WordGrid } from "../words";
 
 /** What brings the shop back when the server is gone: the file (everything) and the words (the money only). */
@@ -20,6 +20,7 @@ export function BackupSettings() {
           <>
             <FileCard b={b} reload={reload} />
             <DailyCard b={b} reload={reload} />
+            <R2Card b={b} reload={reload} />
             <LockCard />
             <WordsCard confirmed={b.key_confirmed} reload={reload} />
             <OwnServer>
@@ -49,7 +50,7 @@ function FileCard({ b, reload }: { b: Backup; reload: () => void }) {
   const s = useSession();
   const act = useAction();
   const at = b.downloaded_at;
-  const safe = !!at || !!b.telegram.last_at;
+  const safe = !!at || !!b.telegram.last_at || !!b.r2.last_at;
   const done = () => {
     reload();
     s.refresh();
@@ -133,6 +134,103 @@ function DailyCard({ b, reload }: { b: Backup; reload: () => void }) {
       )}
       <FormError error={act.error} />
     </Card>
+  );
+}
+
+/** The same file to the owner's own Cloudflare R2 bucket: no size limit, and the last month is kept. */
+function R2Card({ b, reload }: { b: Backup; reload: () => void }) {
+  const t = useT();
+  const s = useSession();
+  const d = t.backup;
+  const { r2 } = b;
+  const act = useAction();
+  const [asking, setAsking] = useState(false);
+  const done = () => {
+    reload();
+    s.refresh();
+  };
+  return (
+    <Card
+      title={d.r2Title}
+      id="r2"
+      aside={
+        <span className="a-row">
+          {act.busy && <Spinner />}
+          <Switch
+            label={d.r2Title}
+            checked={r2.on}
+            disabled={act.busy}
+            onChange={async (on) => {
+              if (on) setAsking(true);
+              else if (await act.run(() => api.stopR2Backup())) done();
+            }}
+          />
+        </span>
+      }
+    >
+      <p className="a-text a-sec">{d.r2Text(r2.keep_days)}</p>
+      <Locked />
+      {r2.on && (
+        <>
+          {r2.error && <div className="a-callout-mini">{r2.error.code === "r2" ? d.r2Error(r2.error.text ?? "") : d.dailyError.no_key}</div>}
+          {r2.last_at && <p className="a-hint">{d.dailyLast(ago(r2.last_at, t))}</p>}
+          <p className="a-hint">
+            {d.r2Where} <span className="a-mono a-break">{`${r2.url}/${r2.folder}`}</span>
+          </p>
+        </>
+      )}
+      <FormError error={act.error} />
+      <Modal open={asking} onClose={() => setAsking(false)} title={d.r2Title}>
+        <R2Form
+          onClose={() => setAsking(false)}
+          onDone={() => {
+            setAsking(false);
+            done();
+          }}
+        />
+      </Modal>
+    </Card>
+  );
+}
+
+function R2Form({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const t = useT();
+  const d = t.backup;
+  const act = useAction();
+  const [url, setUrl] = useState("");
+  const [keyId, setKeyId] = useState("");
+  const [secret, setSecret] = useState("");
+  return (
+    <form
+      className="a-stack"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (await act.run(() => api.startR2Backup({ url: url.trim(), key_id: keyId.trim(), secret: secret.trim() }))) onDone();
+      }}
+    >
+      <p className="a-text a-sec">
+        {d.r2How} <ExtLink href="https://dash.cloudflare.com/?to=/:account/r2/overview">{d.r2Open}</ExtLink>
+      </p>
+      <Field label={d.r2Url} hint={d.r2UrlHint}>
+        <input className="a-input a-mono" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://….r2.cloudflarestorage.com/backups" autoComplete="off" spellCheck={false} required />
+      </Field>
+      <Field label="Access Key ID" hint={d.r2KeyHint}>
+        <input className="a-input a-mono" value={keyId} onChange={(e) => setKeyId(e.target.value)} autoComplete="off" spellCheck={false} required />
+      </Field>
+      <Field label="Secret Access Key">
+        <input className="a-input a-mono" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" required />
+      </Field>
+      <FormError error={act.error} />
+      <div className="a-row a-end">
+        <button type="button" className="a-btn" onClick={onClose}>
+          {t.cancel}
+        </button>
+        <button type="submit" className="a-btn primary" disabled={act.busy}>
+          {act.busy && <Spinner />}
+          {d.r2Start}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -318,8 +416,8 @@ function WithdrawCard() {
         <Cmd cmd="docker exec sudopay rescue" />
         <p className="a-hint">{t.wallet.exportHint}</p>
         <Cmd cmd={`docker exec sudopay rescue export-key ${t.wallet.addressPlaceholder}`} />
+        <p className="a-hint">{t.wallet.btcRescue}</p>
       </OwnServer>
-      <p className="a-hint">{t.wallet.btcRescue}</p>
       <ReauthModal
         open={asking}
         onClose={() => setAsking(false)}
@@ -339,6 +437,8 @@ function WithdrawCard() {
 
 function AutoNote({ auto }: { auto: Backup["auto"] }) {
   const { t, lang } = useI18n();
+  const cloud = useCloud();
+  if (cloud) return <p className="a-hint">{t.cloud.autoNote}</p>;
   return (
     <p className="a-hint">
       {t.backup.auto(auto.keep)} {auto.last_at && t.backup.autoLast(dt(auto.last_at, lang))} {t.backup.autoWarn}

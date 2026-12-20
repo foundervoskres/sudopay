@@ -147,8 +147,8 @@ export interface Overview {
   /** Hosted: pay by this time (ms); null when there is nothing to remind of. */
   pay_before: number | null;
   checklist: Checklist;
-  /** The backup goes to Telegram every day. */
-  backup_daily: boolean;
+  /** Where the backup goes every day. */
+  backup_daily: "telegram" | "r2" | null;
   /** The owner chose to go without 2FA. */
   two_fa_skipped: boolean;
   attention: Attention[];
@@ -345,6 +345,8 @@ export interface Backup {
   size: number | null;
   /** The same file sent to the linked chat once a day. */
   telegram: { max_size: number; linked: boolean; on: boolean; last_at: number | null; error: { code: "no_key" | "too_big" | "telegram"; text: string | null } | null };
+  /** The same file sent to the owner's Cloudflare R2 bucket once a day. */
+  r2: { on: boolean; url: string | null; folder: string | null; keep_days: number; last_at: number | null; error: { code: "no_key" | "r2"; text: string | null } | null };
   auto: { last_at: number | null; keep: number };
 }
 
@@ -455,6 +457,8 @@ export const api = {
   backup: () => get<Backup>("/api/admin/backup"),
   startDailyBackup: () => put<{ on: true }>("/api/admin/backup/telegram", {}),
   stopDailyBackup: () => del<{ on: false }>("/api/admin/backup/telegram"),
+  startR2Backup: (b: { url: string; key_id: string; secret: string }) => put<{ on: true }>("/api/admin/backup/r2", b),
+  stopR2Backup: () => del<{ on: false }>("/api/admin/backup/r2"),
   telegram: () => get<Telegram>("/api/admin/telegram"),
   connectTelegram: (bot_token: string, lang: "en" | "ru") => post<{ link: string }>("/api/admin/telegram", { bot_token, lang }),
   telegramLang: (lang: "en" | "ru") => put<{ lang: "en" | "ru" }>("/api/admin/telegram/lang", { lang }),

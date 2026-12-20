@@ -17,6 +17,9 @@ export function useCloud(): string | null | undefined {
   return url;
 }
 
+/** The hosting keeps the shop's BNB wallet filled: real BNB only, test coins are the owner's. */
+export const useHostPaysBnb = (testnet: boolean): boolean => !!useCloud() && !testnet;
+
 /** What to do on the server: there is none to log in to when the shop is hosted. */
 export function OwnServer({ children }: { children: ReactNode }) {
   return useCloud() === null ? <>{children}</> : null;
@@ -26,7 +29,6 @@ export function OwnServer({ children }: { children: ReactNode }) {
 export function ForgotPassword({ text }: { text: string }) {
   const t = useT();
   const cloud = useCloud();
-  if (cloud === undefined) return null;
   return cloud ? (
     <p className="a-hint">
       {t.cloud.forgot} <ExtLink href={`${cloud}/reset`}>{t.cloud.reset}</ExtLink>

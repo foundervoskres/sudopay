@@ -23,6 +23,7 @@ export const useT = (): ADict => useI18n().t;
 export function errText(err: unknown, t: ADict): string {
   if (err instanceof ApiError) {
     if (err.code === "amount_too_small") return t.err.amount_too_small(/\$[\d.]+/.exec(err.message)?.[0] ?? "");
+    if (err.code === "r2_rejected") return t.backup.r2Rejected(err.message);
     const known = (t.err as Record<string, unknown>)[err.code];
     if (typeof known === "string") return known;
     return err.message;

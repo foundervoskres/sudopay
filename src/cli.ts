@@ -3,7 +3,7 @@ import { validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { loadConfig } from "./config.js";
 import { migrate, openDb } from "./db/index.js";
-import { getOwner, setPassword } from "./auth/owner.js";
+import { getOwner, setPassword, setTotpSecret } from "./auth/owner.js";
 import { setBackupPassword } from "./notify/auto-backup.js";
 import { randomToken } from "./auth/tokens.js";
 import { Keyring, loadOrCreateMnemonic, isTronAddress } from "./chain/keys.js";
@@ -51,6 +51,10 @@ async function main() {
       console.log("Change it in the admin after logging in.");
       return;
     }
+    case "reset-2fa":
+      setTotpSecret(db, null);
+      console.log("2FA is off: log in with the password only, then turn it on again in Settings → Access.");
+      return;
     case "hosted":
       console.log(JSON.stringify(applyHosting(db, JSON.parse(args[0] ?? "{}"))));
       return;
@@ -64,7 +68,7 @@ async function main() {
       return rescue(db, keyring);
     }
     default:
-      console.log("Usage: sudopay-cli reset-password | backup | rescue | rescue words [how many addresses] | rescue export-key <address>");
+      console.log("Usage: sudopay-cli reset-password | reset-2fa | backup | rescue | rescue words [how many addresses] | rescue export-key <address>");
       process.exitCode = 1;
   }
 }
@@ -120,7 +124,7 @@ async function rescueWords(db: DB, count: number): Promise<void> {
   if (!Number.isInteger(count) || count < 1) throw new Error("Usage: rescue words [how many addresses to check, 2000 by default]");
   if (!TOKEN_NETWORKS.some((n) => getCollectAddress(db, n))) throw new Error("Finish the setup wizard first: it asks where to collect the money.");
   const input = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const words = (await input.question("The old server's recovery words, separated by spaces: ")).trim().toLowerCase().split(/\s+/).join(" ");
+  const words = (await input.question("The old receiving wallet's words, separated by spaces: ")).trim().toLowerCase().split(/\s+/).join(" ");
   input.close();
   if (!validateMnemonic(words, wordlist)) throw new Error("These words are not a valid key: check the spelling and the order.");
 

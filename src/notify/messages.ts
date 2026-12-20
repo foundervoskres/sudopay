@@ -128,14 +128,16 @@ export function sweepReview(l: Lang, d: { network: NetworkId; address: string; r
   };
 }
 
-export function stuckTransfers(l: Lang, d: { network: NetworkId; payments: number; amount: string }): Message {
+export function stuckTransfers(l: Lang, d: { network: NetworkId; payments: number; amount: string; hostPays: boolean }): Message {
   const t = pick(l);
   return {
     dot: "red",
     title: t(`${coins(d)} has not reached your wallet`, `${coins(d)} не дошли до вашего кошелька`),
     lines: [
       t(`Payments waiting for more than 30 minutes: ${d.payments}`, `Платежей, которые ждут больше 30 минут: ${d.payments}`),
-      t("The usual reason is an empty gas wallet.", "Обычная причина: на газовом кошельке пусто."),
+      d.hostPays
+        ? t("The money is safe. We have been told too and are looking into it.", "Деньги в безопасности. Нам тоже пришло уведомление, разбираемся.")
+        : t("The usual reason is an empty gas wallet.", "Обычная причина: на газовом кошельке пусто."),
     ],
     buttons: [{ text: t("Open wallet", "Открыть кошелёк"), to: "/admin/wallet" }],
   };
@@ -227,7 +229,7 @@ export function summary(l: Lang, d: { invoices: Total; topUps: Total; waiting: n
   };
 }
 
-export function backupFile(l: Lang, d: { bytes: number }): Message {
+export function backupFile(l: Lang, d: { bytes: number; hosted: boolean }): Message {
   const t = pick(l);
   const size = d.bytes < 1_000_000 ? `${Math.max(1, Math.round(d.bytes / 1000))} ${t("KB", "КБ")}` : `${(d.bytes / 1_000_000).toFixed(1)} ${t("MB", "МБ")}`;
   return {
@@ -235,12 +237,12 @@ export function backupFile(l: Lang, d: { bytes: number }): Message {
     title: t("Shop backup", "Бэкап магазина"),
     lines: [
       t(`${size} · opens with your admin password`, `${size} · открывается паролем от админки`),
-      t("If the server is gone: install SudoPay on a new one and pick “Restore from backup”.", "Если сервер пропал: поставьте SudoPay на новый и выберите «Восстановить из бэкапа»."),
+      ...(d.hosted ? [] : [t("If the server is gone: install SudoPay on a new one and pick “Restore from backup”.", "Если сервер пропал: поставьте SudoPay на новый и выберите «Восстановить из бэкапа».")]),
     ],
   };
 }
 
-export function backupFailed(l: Lang, d: { reason: "no_key" | "too_big" }): Message {
+export function backupFailed(l: Lang, d: { reason: "no_key" | "too_big" | "r2"; text: string | null }): Message {
   const t = pick(l);
   return {
     dot: "yellow",
@@ -248,7 +250,9 @@ export function backupFailed(l: Lang, d: { reason: "no_key" | "too_big" }): Mess
     lines: [
       d.reason === "no_key"
         ? t("Log in to the admin again: the server needs your password to lock the file.", "Войдите в админку заново: серверу нужен ваш пароль, чтобы закрыть файл.")
-        : t("The file is over 50 MB, Telegram doesn't take it. Download it in the admin.", "Файл больше 50 МБ, Telegram такой не берёт. Скачайте его в админке."),
+        : d.reason === "r2"
+          ? t(`Cloudflare R2 didn't take the file: ${d.text}. The server tries again every hour.`, `Cloudflare R2 не принял файл: ${d.text}. Сервер пробует снова каждый час.`)
+          : t("The file is over 50 MB, Telegram doesn't take it. Download it in the admin.", "Файл больше 50 МБ, Telegram такой не берёт. Скачайте его в админке."),
     ],
     buttons: [{ text: t("Open backup", "Открыть бэкап"), to: "/admin/settings/backup" }],
   };

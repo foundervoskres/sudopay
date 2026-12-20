@@ -8,7 +8,7 @@ import { NetIcon } from "../../NetIcon";
 const KEY = "sudopay:wallet-guide";
 
 /** How each network works, in plain words. Open until the owner closes it; then one line that opens it again. */
-export function WalletGuide({ costs }: { costs: TransferCost[] }) {
+export function WalletGuide({ costs, bnbOnHost }: { costs: TransferCost[]; /** The hosting pays the BNB. */ bnbOnHost: boolean }) {
   const g = useT().wallet.guide;
   const [open, setOpen] = useState(() => localStorage.getItem(KEY) !== "closed");
   const price = (when: TransferCost["when"], usual: string) => `~${gasAmount(costs.find((c) => c.when === when)?.gas ?? usual)} TRX`;
@@ -37,7 +37,7 @@ export function WalletGuide({ costs }: { costs: TransferCost[] }) {
           </Point>
         </Net>
         <Net logos={<NetIcon id="usdt_bep20" size={20} />} name="USDT BSC" title={g.bscTitle} path={[g.client, g.server, g.you]}>
-          <Point title={g.bscGas}>{g.bscGasText}</Point>
+          <Point title={bnbOnHost ? g.bscHost : g.bscGas}>{bnbOnHost ? g.bscHostText : g.bscGasText}</Point>
         </Net>
         <Net
           logos={
