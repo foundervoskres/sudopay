@@ -1,18 +1,21 @@
 import { useState } from "react";
 import { api, type Webhooks } from "../api";
 import { dt, shortId } from "../fmt";
-import { Link } from "../router";
+import { Link, type Loc } from "../router";
+import { SaveRow, useSaved, useScrollToHash } from "../settings/parts";
+import { Page } from "../Shell";
 import { Async, Badge, Card, Cmd, ConfirmModal, CopyButton, Empty, Field, FormError, More, Spinner, useAction, useI18n, useLoad, usePages, useT, type Tone } from "../ui";
-import { SaveRow, useSaved } from "./parts";
 
-export function ApiSettings() {
+/** For the developer who connects the shop: the key, webhooks and what was delivered. */
+export function ApiPage({ loc }: { loc: Loc }) {
   const t = useT();
   const hooks = useLoad(() => api.webhooks(), []);
+  useScrollToHash(loc.hash);
   return (
-    <div className="a-col">
+    <Page title={t.apiS.title} how={t.apiS.how}>
       <ApiKeyCard />
       <Async load={hooks}>{(h) => <WebhooksCard h={h} reload={() => void hooks.reload()} />}</Async>
-    </div>
+    </Page>
   );
 }
 

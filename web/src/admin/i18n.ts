@@ -49,6 +49,7 @@ const ru = {
     invoices: "Счета",
     topups: "Пополнения",
     wallet: "Кошелёк",
+    api: "API",
     health: "Состояние системы",
     settings: "Настройки",
     subscription: "Подписка",
@@ -60,7 +61,6 @@ const ru = {
     shop: "Магазин",
     rules: "Правила оплаты",
     telegram: "Telegram",
-    api: "API и вебхуки",
     access: "Доступ",
     backup: "Бэкап",
   },
@@ -811,6 +811,7 @@ const ru = {
   },
 
   apiS: {
+    title: "API и вебхуки",
     how: "API нужен программисту: магазин сам создаёт счета и получает вебхуки об оплате. Без программиста счета можно создавать кнопкой в админке.",
     keyTitle: "API-ключ",
     keyText: "Ключ показывается один раз при создании. Новый ключ сразу заменяет старый — старый перестанет работать.",
@@ -1066,7 +1067,7 @@ const ru = {
     hide: "Скрыть",
     showAddresses: "Показать адреса",
     and: " и ",
-    apiKeySave: "Сохраните его сейчас. Новый всегда можно сделать: Настройки → API и вебхуки.",
+    apiKeySave: "Сохраните его сейчас. Новый всегда можно сделать в разделе API.",
   },
 };
 
@@ -1109,6 +1110,7 @@ const en: ADict = {
     invoices: "Invoices",
     topups: "Top-ups",
     wallet: "Wallet",
+    api: "API",
     health: "System status",
     settings: "Settings",
     subscription: "Subscription",
@@ -1120,7 +1122,6 @@ const en: ADict = {
     shop: "Shop",
     rules: "Payment rules",
     telegram: "Telegram",
-    api: "API & webhooks",
     access: "Access",
     backup: "Backup",
   },
@@ -1870,6 +1871,7 @@ const en: ADict = {
   },
 
   apiS: {
+    title: "API & webhooks",
     how: "The API is for a developer: the shop creates invoices itself and gets payment webhooks. Without a developer, create invoices with the button in the admin.",
     keyTitle: "API key",
     keyText: "The key is shown once when created. A new key replaces the old one right away — the old one stops working.",
@@ -2124,7 +2126,7 @@ const en: ADict = {
     hide: "Hide",
     showAddresses: "Show addresses",
     and: " and ",
-    apiKeySave: "Save it now. You can always make a new one: Settings → API & webhooks.",
+    apiKeySave: "Save it now. You can always make a new one on the API page.",
   },
 };
 

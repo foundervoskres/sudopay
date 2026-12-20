@@ -43,7 +43,7 @@ export function HealthPage() {
                 }
               />
               <RatesCard rates={nets.rates} />
-              <Card title={t.health.webhooks} aside={hooks.url && <Link to="/admin/settings/api" className="a-link">{t.settings.api}</Link>}>
+              <Card title={t.health.webhooks} aside={hooks.url && <Link to="/admin/api" className="a-link">{t.apiS.title}</Link>}>
                 {hooks.url ? (
                   <div className="a-kvs">
                     <div className="a-kv">
@@ -71,7 +71,7 @@ export function HealthPage() {
                   <div className="a-stack">
                     <p className="a-muted">{t.health.noUrl}</p>
                     <div className="a-row">
-                      <Link to="/admin/settings/api#webhooks" className="a-btn">
+                      <Link to="/admin/api#webhooks" className="a-btn">
                         {t.health.setUrl}
                       </Link>
                     </div>

@@ -9,11 +9,12 @@ import { SkipTwoFa } from "./SkipTwoFa";
 import { ExtLink, Modal, Segmented, useI18n, useT } from "./ui";
 import { dt } from "./fmt";
 import { daysLeft, payUrl, useClosed, useCloud } from "./hosting";
-import { IcAuto, IcBack, IcHealth, IcInvoices, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSubscription, IcSun, IcTopups, IcWallet, IcWarn } from "./icons";
+import { IcAuto, IcBack, IcCode, IcHealth, IcInvoices, IcLogout, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSubscription, IcSun, IcTopups, IcWallet, IcWarn } from "./icons";
 import { CreateInvoiceModal } from "./pages/CreateInvoice";
 import { OverviewPage } from "./pages/Overview";
 import { InvoicesPage } from "./pages/Invoices";
 import { InvoicePage } from "./pages/Invoice";
+import { ApiPage } from "./pages/Api";
 import { HealthPage } from "./pages/Health";
 import { TopupsPage } from "./pages/Topups";
 import { SubscriptionPage } from "./pages/Subscription";
@@ -74,6 +75,11 @@ export function AdminShell({ loc }: { loc: Loc }) {
     if (username && OLD_WALLET.includes(loc.path)) navigate(loc.hash === "sweeps" || loc.path === "/admin/wallet/log" ? "/admin/wallet#log" : `/admin/wallet${loc.hash && `#${loc.hash}`}`, { replace: true });
   }, [loc, username]);
 
+  // Where the page was before it moved to the menu.
+  useEffect(() => {
+    if (username && loc.path === "/admin/settings/api") navigate(`/admin/api${loc.hash && `#${loc.hash}`}`, { replace: true });
+  }, [loc, username]);
+
   useEffect(() => {
     document.title = shopName ? `${shopName} — SudoPay` : "SudoPay";
   }, [shopName]);
@@ -99,6 +105,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
   else if (loc.path === "/admin/topups") page = <TopupsPage loc={loc} />;
   else if (loc.path === "/admin/wallet") page = <WalletPage loc={loc} />;
   else if (OLD_WALLET.includes(loc.path)) page = null;
+  else if (loc.path === "/admin/api") page = <ApiPage loc={loc} />;
   else if (loc.path === "/admin/health") page = <HealthPage />;
   else if (cloud && loc.path === "/admin/subscription") page = <SubscriptionPage />;
   else if (loc.path === "/admin/settings") page = <SettingsPage section="shop" loc={loc} />;
@@ -203,6 +210,7 @@ function Sidebar({ section }: { section: string }) {
         <NavItem to="/admin/invoices" icon={<IcInvoices />} label={t.nav.invoices} active={section === "invoices"} badge={needsDecision(s.overview)} />
         <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
         <span className="a-nav-gap" aria-hidden="true" />
+        <NavItem to="/admin/api" icon={<IcCode />} label={t.nav.api} active={section === "api"} />
         <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
         <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
         {cloud && <NavItem to="/admin/subscription" icon={<IcSubscription />} label={t.nav.subscription} active={section === "subscription"} />}
@@ -218,6 +226,10 @@ function SideFooter() {
   const [theme, setThemeState] = useState<Theme>(getTheme);
   return (
     <div className="a-side-foot">
+      <button type="button" className="a-nav-item a-logout" onClick={() => void logout()}>
+        <IcLogout />
+        {t.logout}
+      </button>
       <div className="a-side-prefs">
         <Segmented
           label={t.theme.label}
@@ -288,7 +300,7 @@ function TabBar({ section }: { section: string }) {
           <span>{t.nav.newInvoiceShort}</span>
         </button>
         {tab("/admin/wallet", <IcWallet />, t.nav.wallet, section === "wallet")}
-        <button type="button" className={`a-tab${["topups", "health", "settings", "subscription"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
+        <button type="button" className={`a-tab${["topups", "api", "health", "settings", "subscription"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
           <span className="a-tab-ic">
             <IcMore />
           </span>
@@ -300,13 +312,11 @@ function TabBar({ section }: { section: string }) {
           <nav className="a-nav">
             <NavItem to="/admin/topups" icon={<IcTopups />} label={t.nav.topups} active={section === "topups"} />
             <span className="a-nav-gap" aria-hidden="true" />
+            <NavItem to="/admin/api" icon={<IcCode />} label={t.nav.api} active={section === "api"} />
             <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
             <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
             {cloud && <NavItem to="/admin/subscription" icon={<IcSubscription />} label={t.nav.subscription} active={section === "subscription"} />}
           </nav>
-          <button type="button" className="a-nav-item a-logout" onClick={() => void logout()}>
-            {t.logout}
-          </button>
           <SideFooter />
         </div>
       </Modal>

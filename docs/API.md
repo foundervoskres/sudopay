@@ -2,7 +2,7 @@
 
 Base URL: your SudoPay address, for example `https://pay.example.com/v1`.
 
-- **Key:** `Authorization: Bearer sk_...`. Create it in the admin: Settings → API & webhooks. There is one key; a new one replaces the old one.
+- **Key:** `Authorization: Bearer sk_...`. Create it in the admin: API in the menu (Settings → API & webhooks in 1.1). There is one key; a new one replaces the old one.
 - **Money** is sent and returned as strings: `"149.00"`. Amounts are in USD; payments also carry the amount in the coin.
 - **Errors:** `{ "error": { "code": "amount_too_small", "message": "Minimum amount is $5.00" } }`.
 - **Retries:** send an `Idempotency-Key` header (any unique string, such as your order id) when you create something. The same key with the same body returns the first answer instead of creating a second invoice. Keys live for 24 hours.
@@ -138,7 +138,7 @@ Calling it again returns the same address. Show the address in your app or send 
 
 ## Webhooks
 
-Set the URL and copy the secret in Settings → API & webhooks. SudoPay sends a POST:
+Set the URL and copy the secret on the same API page. SudoPay sends a POST:
 
 ```json
 {

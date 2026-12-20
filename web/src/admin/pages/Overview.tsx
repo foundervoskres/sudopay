@@ -73,7 +73,7 @@ export function OverviewPage() {
               <button type="button" className="a-btn primary" onClick={() => s.createInvoice()}>
                 {t.createInvoice}
               </button>
-              <Link to="/admin/settings/api" className="a-link">
+              <Link to="/admin/api" className="a-link">
                 {t.ov.howApi}
               </Link>
             </div>

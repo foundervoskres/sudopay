@@ -1,16 +1,15 @@
 import { useEffect, useRef } from "react";
 import { Link, type Loc } from "../router";
-import { IcLogout } from "../icons";
-import { logout, Page } from "../Shell";
+import { Page } from "../Shell";
 import { useT } from "../ui";
 import { ShopSettings } from "./Shop";
 import { RulesSettings } from "./Rules";
 import { TelegramSettings } from "./Telegram";
-import { ApiSettings } from "./Api";
 import { AccessSettings } from "./Access";
 import { BackupSettings } from "./Backup";
+import { useScrollToHash } from "./parts";
 
-const SECTIONS = ["shop", "rules", "telegram", "api", "access", "backup"] as const;
+const SECTIONS = ["shop", "rules", "telegram", "access", "backup"] as const;
 type Section = (typeof SECTIONS)[number];
 
 export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
@@ -20,7 +19,6 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
     shop: t.shop.how,
     rules: t.rules.how,
     telegram: t.tg.how,
-    api: t.apiS.how,
     access: t.access.how,
     backup: t.backup.how,
   };
@@ -37,19 +35,7 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
     void document.fonts.ready.then(center); // the web font makes the tabs wider
   }, [cur]);
 
-  // "#words", "#twofa": scroll to that block once it is on the page.
-  useEffect(() => {
-    if (!loc.hash) return;
-    let tries = 0;
-    const id = setInterval(() => {
-      const el = document.getElementById(loc.hash);
-      if (el || ++tries > 50) {
-        clearInterval(id);
-        el?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    }, 100);
-    return () => clearInterval(id);
-  }, [loc.hash, cur]);
+  useScrollToHash(loc.hash, cur);
 
   return (
     <Page
@@ -62,9 +48,6 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
               {t.settings[s]}
             </Link>
           ))}
-          <button type="button" className="a-tabs-end" onClick={() => void logout()}>
-            <IcLogout /> {t.logout}
-          </button>
         </nav>
       }
     >
@@ -72,7 +55,6 @@ export function SettingsPage({ section, loc }: { section: string; loc: Loc }) {
         {cur === "shop" && <ShopSettings />}
         {cur === "rules" && <RulesSettings />}
         {cur === "telegram" && <TelegramSettings />}
-        {cur === "api" && <ApiSettings />}
         {cur === "access" && <AccessSettings />}
         {cur === "backup" && <BackupSettings />}
       </div>

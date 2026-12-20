@@ -43,3 +43,19 @@ export function SaveRow({ busy, saved, disabled, hint }: { busy: boolean; saved:
     </div>
   );
 }
+
+/** "#words", "#webhooks" in the address: scrolls to that block once it is on the page. */
+export function useScrollToHash(hash: string, page = ""): void {
+  useEffect(() => {
+    if (!hash) return;
+    let tries = 0;
+    const id = setInterval(() => {
+      const el = document.getElementById(hash);
+      if (el || ++tries > 50) {
+        clearInterval(id);
+        el?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 100);
+    return () => clearInterval(id);
+  }, [hash, page]);
+}

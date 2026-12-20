@@ -356,7 +356,7 @@
   font-weight: 500;
 }
 .a-nav-item.a-logout {
-  margin-top: 10px;
+  margin: -4px 0;
   color: var(--sec);
 }
 .a-nav-label {
@@ -1640,12 +1640,6 @@
 .a-tabs-line > [aria-selected="true"] {
   color: var(--ink);
   box-shadow: inset 0 -2px 0 var(--accL);
-}
-.a-tabs-line > .a-tabs-end {
-  margin-left: auto;
-}
-.a-tabs-line > .a-tabs-end:hover {
-  color: var(--ink);
 }
 .a-filters {
   display: flex;
