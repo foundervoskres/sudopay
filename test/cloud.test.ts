@@ -64,7 +64,9 @@ const post = (url: string, body: Record<string, string>, ip = "10.0.0.1") =>
 const tokenFrom = (m: Mail) => /open\?t=([^&\s]+)/.exec(m.text)![1]!;
 async function newShop(name = "coffee", email = `${name}@example.com`) {
   await post("/signup", { email, name }, name);
-  return post("/open", { t: tokenFrom(mails.at(-1)!) });
+  const res = await post("/open", { t: tokenFrom(mails.at(-1)!) });
+  mails = mails.filter((m) => !m.subject.startsWith("Новый магазин")); // has its own test
+  return res;
 }
 const at = (now: number) => checkAll(deps, now);
 const subjects = (to: string) => mails.filter((m) => m.to === to).map((m) => m.subject);
@@ -182,6 +184,7 @@ it("free month from the first payment, a reminder, a pause, and payment turns it
   });
   expect((await post("/pay/coffee", { plan: "month" })).headers.location).toBe("https://cashier.example.com/pay/inv_1?lang=en");
   expect(order!.amount).toBe("29.00");
+  expect(order!.order_id).toMatch(/^coffee_/); // what the cashier's bot shows us
 
   const body = JSON.stringify({ type: "invoice.paid", data: { invoice: { order_id: order!.order_id } } });
   const hook = (secret: string) =>
@@ -236,7 +239,7 @@ it("an empty wallet of ours does not use up the shop's top-ups, and a dead mail 
   const { sendBnb, mail } = deps;
   deps.sendBnb = async () => Promise.reject(new Error("insufficient funds"));
   for (let h = 0; h < 24; h++) await at(T0 + h * 3_600_000);
-  expect(subjects("us")).toEqual(["SudoPay cloud: coffee: BNB was not sent"]);
+  expect(subjects("us")).toEqual(["Первый платёж: coffee", "SudoPay cloud: coffee: BNB was not sent"]);
   deps.sendBnb = sendBnb;
   deps.mail = async () => Promise.reject(new Error("mail is down"));
   const late = T0 + 26 * DAY; // the reminder is due too
@@ -257,6 +260,21 @@ it("the free month starts here and now, whatever date the shop names", async () 
     await at(T0);
     expect(shopByName(db, "coffee")!.paid_until).toBe(start + 30 * DAY);
   }
+});
+
+it("Telegram at once: a new shop, its first real payment, a pause, each once", async () => {
+  await post("/signup", { email: "coffee@example.com", name: "coffee" });
+  expect(subjects("us")).toEqual([]);
+  const t = tokenFrom(mails.at(-1)!);
+  for (let i = 0; i < 2; i++) await post("/open", { t });
+  expect(mails.filter((m) => m.to === "us")).toEqual([{ to: "us", subject: "Новый магазин: coffee", text: "https://coffee.example.com\ncoffee@example.com\nВсего магазинов: 1" }]);
+  status = { ...OK, first_payment_at: T0 };
+  for (const d of [0, 1, 37, 38]) await at(T0 + d * DAY);
+  expect(subjects("us")).toEqual(["Новый магазин: coffee", "Первый платёж: coffee", "На паузе: coffee"]);
+  // Telegram being down does not stop a sign-up.
+  deps.us = async () => Promise.reject(new Error("down"));
+  await post("/signup", { email: "tea@example.com", name: "tea" }, "tea");
+  expect((await post("/open", { t: tokenFrom(mails.at(-1)!) })).headers.location).toContain("https://tea.example.com/setup");
 });
 
 it("a shop nobody has set up in two days is removed, and only such a shop", async () => {

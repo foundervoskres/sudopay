@@ -33,7 +33,7 @@ export const everPaid = (db: CloudDB, shopId: number): boolean => db.prepare("SE
 /** An invoice in our own SudoPay. Returns the page to send the customer to. */
 export async function createOrder(db: CloudDB, cfg: CloudConfig, shop: Shop, plan: Plan, backTo: string, now = Date.now()): Promise<string> {
   const { url, key } = cfg.cashier!;
-  const id = `cloud_${randomToken(12)}`;
+  const id = `${shop.name}_${randomToken(9)}`; // the cashier's own bot names the order when it is paid
   db.prepare("INSERT INTO orders (id, shop_id, days, created_at) VALUES (?, ?, ?, ?)").run(id, shop.id, PLANS[plan].days, now);
   const res = await fetch(`${url}/v1/invoices`, {
     method: "POST",

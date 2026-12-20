@@ -11,7 +11,7 @@ import { shopUrl } from "./docker.js";
 import { foot, front, head } from "./front.js";
 import { html, page, type Html } from "./html.js";
 import { letters, pages, type Lang, type PageError } from "./texts.js";
-import { alertAdmin, checkShop, type Deps } from "./watch.js";
+import { alertAdmin, checkShop, news, type Deps } from "./watch.js";
 
 const HOUR = 3_600_000;
 const Email = z.string().trim().toLowerCase().max(200).pipe(z.email());
@@ -189,6 +189,7 @@ export function buildCloud(d: Deps): FastifyInstance {
           .run(link.name, link.email, link.lang, randomToken(18), now, now);
         shop = shopById(db, Number(lastInsertRowid));
         d.log(`new shop: ${shop.name}`);
+        void news(d, `Новый магазин: ${shop.name}`, `${shopUrl(cfg, shop.name)}\n${shop.email}\nВсего магазинов: ${allShops(db).length}`);
       }
       await host.ensure(shop);
       await host.route();

@@ -31,4 +31,5 @@ Keep `.env` somewhere else too: without `RESTIC_PASSWORD` the backup can't be op
 - **Update:** build the new image, put its tag into `CLOUD_IMAGE`, then the last command above again. Shops move over one by one.
 - **The server is gone:** on a new one build the image and put the same `.env` back, but instead of the last command run `cd cloud && ./restore.sh`: it starts everything itself. Started empty, the cloud would send an empty copy, and that one would be restored.
 - **A shop owner lost the 2FA phone:** make sure the letter is from the shop's email, then `docker exec shop-<name> reset-2fa`.
+- **Telegram tells us at once** (in Russian): a new shop, its first real payment, a pause, trouble. Link the cashier to the same bot, and it tells about every $29.
 - **Let's Encrypt** gives 50 new certificates a week per domain; ask them for more before it gets tight.

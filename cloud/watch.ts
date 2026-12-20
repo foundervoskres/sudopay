@@ -37,6 +37,10 @@ export async function alertAdmin(d: Deps, key: string, text: string, now = Date.
   }
 }
 
+/** Good and bad news worth knowing at once. Payments to us are told by the cashier's own bot. */
+export const news = (d: Deps, subject: string, text: string): Promise<void> =>
+  d.us?.({ subject, text }).catch((err: Error) => d.log(`not told: ${subject}: ${err.message}`)) ?? Promise.resolve();
+
 const due = (db: CloudDB, key: string, now: number) => now - ((db.prepare("SELECT sent_at FROM alerts WHERE key = ?").pluck().get(key) as number | undefined) ?? -Infinity) >= DAY;
 const sent = (db: CloudDB, key: string, now: number) => db.prepare("INSERT INTO alerts (key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET sent_at = excluded.sent_at").run(key, now);
 
@@ -69,6 +73,7 @@ export async function checkShop(d: Deps, id: number, now = Date.now()): Promise<
     // The date is the shop's word. A shop moved here has old payments, and an owner can make one up in the future.
     const first = Math.min(now, Math.max(status.first_payment_at, shop.created_at));
     updateShop(db, id, { first_payment_at: first, paid_until: shop.paid_until ?? first + FREE_DAYS * DAY });
+    await news(d, `Первый платёж: ${shop.name}`, `Магазин принял первые настоящие деньги, бесплатный месяц пошёл.\n${shop.email}`);
   }
   shop = shopById(db, id);
 
@@ -98,7 +103,9 @@ async function remind(d: Deps, shop: Shop, now: number): Promise<void> {
   const { paused, pay_before } = orderFor(shop, now);
   const pay = `${d.cfg.url}/pay/${shop.name}`;
   if (paused && shop.paused_for !== shop.paid_until) {
-    if (await letter(d, shop, letters[shop.lang].paused(pay), now)) updateShop(d.db, shop.id, { paused_for: shop.paid_until });
+    if (!(await letter(d, shop, letters[shop.lang].paused(pay), now))) return;
+    updateShop(d.db, shop.id, { paused_for: shop.paid_until });
+    await news(d, `На паузе: ${shop.name}`, `Не оплатил хостинг, новые платежи не принимает.\n${shop.email}`);
   } else if (!paused && pay_before && shop.reminded_for !== shop.paid_until) {
     if (await letter(d, shop, letters[shop.lang].remind(pay, pay_before), now)) updateShop(d.db, shop.id, { reminded_for: shop.paid_until });
   }
