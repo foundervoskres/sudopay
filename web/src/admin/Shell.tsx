@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { GITHUB, Logo, Mark } from "../Logo";
+import { GITHUB, Logo, makers, Mark } from "../Logo";
 import { Splash } from "../Splash";
 import { api, type Networks, type Overview } from "./api";
 import { getTheme, setTheme, type Theme } from "./theme";
@@ -244,6 +244,9 @@ function SideFooter() {
           GitHub ↗
         </a>
       </div>
+      <a className="a-made" href={makers(lang)} target="_blank" rel="noopener noreferrer">
+        {t.madeBy} MOWAY ↗
+      </a>
     </div>
   );
 }

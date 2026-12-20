@@ -2,7 +2,41 @@
 
 export type Lang = "en" | "ru";
 
-export const browserLang = (): Lang => (navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en");
+const KEY = "sudopay:lang";
+const ours = (v: string | null | undefined): Lang | null => (v === "ru" || v === "en" ? v : null);
+
+/** The visitor chose a language: the next pages open in it. */
+export function saveLang(l: Lang): void {
+  try {
+    localStorage.setItem(KEY, l);
+  } catch {
+    /* private mode */
+  }
+}
+
+/** The visitor's language: from the link they came by (?lang=ru), chosen earlier, or the first of ours in the browser's list. */
+export function browserLang(): Lang {
+  const url = new URL(window.location.href);
+  const linked = ours(url.searchParams.get("lang"));
+  if (linked) {
+    saveLang(linked);
+    // Out of the address: after a switch on the page a reload must not bring the link's language back.
+    url.searchParams.delete("lang");
+    window.history.replaceState(window.history.state, "", url);
+    return linked;
+  }
+  try {
+    const saved = ours(localStorage.getItem(KEY));
+    if (saved) return saved;
+  } catch {
+    /* private mode */
+  }
+  for (const l of navigator.languages) {
+    const known = ours(l.slice(0, 2).toLowerCase());
+    if (known) return known;
+  }
+  return "en";
+}
 
 const ru = {
   order: (n: string) => `Заказ #${n}`,

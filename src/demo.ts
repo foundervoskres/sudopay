@@ -48,7 +48,7 @@ export function seedDemo(
 ): Record<string, number> {
   const { lang } = opts;
   const now = opts.now ?? Date.now();
-  setSetting(db, "shop", { name: "Lumen Store", language: lang, support: "@lumen_support", color: "#4F46E5" });
+  setSetting(db, "shop", { name: "Lumen Store", language: "auto", support: "@lumen_support", color: "#4F46E5" });
   if (opts.testnet) setSetting(db, "testnet", true);
   saveRules(db, { enabledNetworks: ["usdt_trc20", "usdt_bep20"], clientPaysNetworkFee: true });
   setCollectAddress(db, "usdt_trc20", "TJCnKsPa7y5okkXvQAidZBzqx3QyQ6sxMW");

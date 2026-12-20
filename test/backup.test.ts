@@ -35,6 +35,7 @@ describe("backup archive", () => {
       key_confirmed: false,
       size: null,
       telegram: { max_size: 50_000_000, linked: false, on: false, last_at: null, error: null },
+      r2: { on: false, url: null, folder: null, keep_days: 30, last_at: null, error: null },
       auto: { last_at: null, keep: 14 },
     });
     expect((await admin("GET", "/overview")).json().checklist.backup_file).toBe(false);
@@ -45,6 +46,9 @@ describe("backup archive", () => {
     expect(dl.headers["content-disposition"]).toMatch(/sudopay-backup-\d{4}-\d{2}-\d{2}\.sudopay/);
     const archive = dl.rawPayload;
     expect(archive.includes(Buffer.from("SQLite format 3"))).toBe(false); // encrypted
+    // A working shop refuses before reading the body: not even the JSON is looked at.
+    const busy = await old.app.inject({ method: "POST", url: "/api/setup/restore", headers: { "content-type": "application/json" }, payload: "{not json" });
+    expect(busy.json().error.code).toBe("already_set_up");
     const oldSeed = fs.readFileSync(seedPath(oldDir), "utf8");
     await old.app.close();
     old.db.close();

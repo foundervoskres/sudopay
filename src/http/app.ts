@@ -30,6 +30,7 @@ import fastifyStatic from "@fastify/static";
 import { getSetting } from "../db/settings.js";
 import { createInvoice } from "../invoices/service.js";
 import { DEMO_PRODUCTS } from "../demo.js";
+import { langFromHeader } from "../lang.js";
 
 export const SESSION_COOKIE = "sudopay_session";
 
@@ -119,12 +120,13 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       return { ok: true };
     });
     // A new invoice for each visitor, so nobody lands on someone else's half-paid one.
-    app.get("/demo/pay", async (_req, reply) => {
-      const lang = getSetting<{ language?: string }>(ctx.db, "shop")?.language === "ru" ? "ru" : "en";
+    app.get("/demo/pay", async (req, reply) => {
+      const asked = (req.query as { lang?: unknown }).lang;
+      const lang = asked === "ru" || asked === "en" ? asked : langFromHeader(req.headers["accept-language"]);
       const list = DEMO_PRODUCTS[lang];
       const [description, amountCents] = list[Math.floor(Math.random() * list.length)]!;
       const inv = createInvoice(ctx.db, { amountCents, description, expiresInSec: 30 * 60 }, ctx.now?.() ?? Date.now());
-      return reply.redirect(`/pay/${inv.id}`);
+      return reply.redirect(`/pay/${inv.id}?lang=${lang}`);
     });
     app.addHook("preHandler", async (req) => {
       if (req.method === "GET" || req.method === "HEAD") return;
@@ -159,7 +161,11 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
 
   // Restore from a downloaded backup instead of setting up from scratch (moving to a new server).
   const RestoreBody = z.object({ code: z.string().min(1), password: z.string().min(1).max(256), file: z.string().min(1) });
-  app.post("/api/setup/restore", { bodyLimit: 512 * 1024 * 1024 }, async (req) => {
+  // Refused before the body is read: on a working shop nobody may fill the memory with a huge "backup".
+  const onlyFresh = async () => {
+    if (getOwner(ctx.db) || !ctx.setupCode) throw new ApiError(409, "already_set_up", "SudoPay is already set up");
+  };
+  app.post("/api/setup/restore", { bodyLimit: 512 * 1024 * 1024, onRequest: onlyFresh }, async (req) => {
     const body = RestoreBody.parse(req.body);
     if (getOwner(ctx.db) || !ctx.setupCode) throw new ApiError(409, "already_set_up", "SudoPay is already set up");
     if (limiter.blocked(req.ip)) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again later");

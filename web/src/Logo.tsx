@@ -2,6 +2,9 @@ import type { CSSProperties } from "react";
 import { CELL, STROKES } from "./mark";
 
 export const GITHUB = "https://github.com/foundervoskres/sudopay";
+export const SITE = "https://sudopay.app";
+/** Who makes SudoPay. Their site is in both languages. */
+export const makers = (lang: "ru" | "en") => `https://moway.dev/${lang}/`;
 
 // The wordmark: "sudopay" in Space Grotesk SemiBold, as outlines, so the page loads no extra font.
 const WORD =

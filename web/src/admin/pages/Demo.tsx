@@ -1,33 +1,27 @@
-import type { ReactNode } from "react";
 import { api } from "../api";
-import { IcCheck, IcCode, IcLock, IcServer } from "../icons";
+import { IcCheck } from "../icons";
 import { navigate } from "../router";
 import { FormError, Spinner, useAction, useI18n } from "../ui";
-import { GITHUB, Mark } from "../../Logo";
+import { GITHUB, makers, SITE } from "../../Logo";
 import { NetIcon } from "../../NetIcon";
 import { AuthFrame } from "./AuthFrame";
 
-/** The front page of the public live demo, instead of the password form: pay as a customer or look around as the owner. */
+/** The live demo opens with this instead of the password form: pay as a customer or look around as the owner. What SudoPay is, sudopay.app tells. */
 export function Demo({ target }: { target: string }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const d = t.demo;
   const act = useAction();
   return (
     <AuthFrame size="demo">
-      <div className="a-demo-hero">
-        <Mark size={128} />
-        <div>
-          <h1>{d.title}</h1>
-          <p>{d.sub}</p>
-        </div>
-      </div>
+      <h1>{d.title}</h1>
+      <p className="a-demo-sub">{d.sub}</p>
 
       <div className="a-demo-doors">
         <section className="a-demo-door">
           <CheckoutSketch />
           <h2>{d.payTitle}</h2>
           <p>{d.payText}</p>
-          <a className="a-btn a-demo-go" href="/demo/pay">
+          <a className="a-btn a-demo-go" href={`/demo/pay?lang=${lang}`}>
             {d.payGo}
           </a>
         </section>
@@ -50,33 +44,16 @@ export function Demo({ target }: { target: string }) {
         </section>
       </div>
 
-      <ul className="a-demo-facts">
-        <Fact icon={<IcLock size={18} />} title={d.keysTitle} text={d.keysText} />
-        <Fact icon={<IcServer />} title={d.hostTitle} text={d.hostText} />
-        <Fact icon={<IcCode />} title={d.codeTitle} text={d.codeText} />
-      </ul>
-
       <p className="a-demo-foot">
+        <a href={`${SITE}/?lang=${lang}`}>{d.open}</a>
         <a href={`${GITHUB}#install`} target="_blank" rel="noopener noreferrer">
           {d.install}
         </a>
-        <a href={GITHUB} target="_blank" rel="noopener noreferrer">
-          {d.code}
+        <a href={makers(lang)} target="_blank" rel="noopener noreferrer">
+          {t.madeBy} MOWAY
         </a>
       </p>
     </AuthFrame>
-  );
-}
-
-function Fact({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
-  return (
-    <li>
-      {icon}
-      <div>
-        <h2>{title}</h2>
-        <p>{text}</p>
-      </div>
-    </li>
   );
 }
 

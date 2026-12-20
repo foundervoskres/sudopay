@@ -400,6 +400,15 @@
   color: var(--mute);
   white-space: nowrap;
 }
+.a-made {
+  margin-top: 4px;
+  padding: 0 10px;
+  color: var(--mute);
+  text-decoration: none;
+}
+.a-made:hover {
+  text-decoration: underline;
+}
 /* too small for two colors */
 .a-version .mark-cell {
   display: none;
@@ -2492,6 +2501,9 @@
   color: var(--sec);
   line-height: 1.5;
 }
+.a-break {
+  overflow-wrap: anywhere;
+}
 .a-wfig {
   display: flex;
   flex-wrap: wrap;
@@ -2944,43 +2956,15 @@
   max-width: 880px;
   padding-top: 5vh;
 }
-/* The mark stands where a root prompt does: in front of the line. The same picture is on GitHub. */
-.a-demo-hero {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 40px;
-  padding: 48px;
-  border-radius: 20px;
-  background: #0d2b30;
-  color: #fff;
-}
-.a-demo-hero h1 {
-  font-size: clamp(32px, 5vw, 48px);
+.a-auth-main.is-demo h1 {
+  font-size: 28px;
   font-weight: 600;
-  letter-spacing: -0.035em;
-  line-height: 1.08;
-  text-wrap: balance;
+  letter-spacing: -0.02em;
 }
-.a-demo-hero p {
+.a-demo-sub {
+  margin: 8px 0 24px;
   font-size: 16px;
-  line-height: 1.5;
-  color: #a9c6c5;
-  text-wrap: pretty;
-}
-.a-demo-hero h1 + p {
-  margin-top: 16px;
-}
-@media (max-width: 640px) {
-  .a-demo-hero {
-    grid-template-columns: 1fr;
-    gap: 20px;
-    padding: 28px 24px;
-  }
-  .a-demo-hero .mark {
-    width: 64px;
-    height: 64px;
-  }
+  color: var(--sec);
 }
 .a-demo-doors {
   display: grid;
@@ -3084,32 +3068,6 @@
   fill: none;
   stroke: var(--accL);
   stroke-width: 2;
-}
-.a-demo-facts {
-  list-style: none;
-  padding: 0;
-  margin: 36px 0 0;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
-}
-.a-demo-facts li {
-  display: flex;
-  gap: 12px;
-}
-.a-demo-facts svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--accT);
-}
-.a-demo-facts h2 {
-  font-size: 14px;
-  font-weight: 600;
-}
-.a-demo-facts p {
-  margin-top: 4px;
-  color: var(--sec);
-  text-wrap: pretty;
 }
 .a-demo-foot {
   display: flex;
@@ -3649,10 +3607,6 @@
   .a-auth-main.is-demo {
     padding: 20px 16px 40px;
   }
-  .a-demo-facts {
-    grid-template-columns: 1fr;
-    gap: 18px;
-  }
   .a-wsteps {
     margin-bottom: 24px;
   }
@@ -3680,6 +3634,5 @@
 @media (max-width: 680px) {
   .a-demo-doors {
     grid-template-columns: 1fr;
-    margin-top: 28px;
   }
 }
