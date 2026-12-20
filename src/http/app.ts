@@ -135,7 +135,8 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     });
     app.addHook("preHandler", async (req) => {
       if (req.method === "GET" || req.method === "HEAD") return;
-      const url = req.url.split("?")[0]!;
+      // The route that will run, not the address as it was typed: "/api/%61dmin/shop" gets to the same one.
+      const url = req.routeOptions.url ?? "";
       if (!url.startsWith("/api/admin")) return;
       if (DEMO_ALLOWED.some((re) => re.test(`${req.method} ${url}`))) return;
       throw new ApiError(403, "demo_disabled", "Turned off in the demo");
