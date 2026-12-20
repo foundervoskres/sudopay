@@ -53,16 +53,19 @@ You need a Linux server (1 vCPU, 2 GB RAM is enough) and a domain.
 No domain yet? Run the same command without `--domain` and open `http://IP:8080`. Connect a domain later by running it again with `--domain`; the data stays.
 
 <details>
-<summary>On your own computer, with Docker</summary>
+<summary>With Docker, without the installer</summary>
+
+The image is `ghcr.io/foundervoskres/sudopay`, for amd64 and arm64. Tags: the release, like `1.3.0` or `1.3`, and `latest`.
 
 ```bash
-git clone https://github.com/foundervoskres/sudopay.git
-cd sudopay
-docker compose up -d
+docker run -d --name sudopay --restart unless-stopped -p 8080:8080 -v sudopay-data:/data \
+  -e SUDOPAY_PUBLIC_URL=http://localhost:8080 ghcr.io/foundervoskres/sudopay
 docker logs sudopay   # the install code
 ```
 
-Open http://localhost:8080.
+Open http://localhost:8080. Everything is kept in the `/data` volume: to update, pull the new image, remove the container and run the same command.
+
+Behind your own HTTPS proxy (Caddy, Traefik, Dokploy, Coolify), set `SUDOPAY_PUBLIC_URL` to the public address, like `https://pay.example.com`, and add `-e SUDOPAY_TRUST_PROXY=1`.
 </details>
 
 Want to try it without real money? Turn on test networks in the wizard.
