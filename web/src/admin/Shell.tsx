@@ -8,14 +8,15 @@ import { SessionContext, useSession } from "./session";
 import { SkipTwoFa } from "./SkipTwoFa";
 import { ExtLink, Modal, Segmented, useI18n, useT } from "./ui";
 import { dt } from "./fmt";
-import { useCloud } from "./hosting";
-import { IcAuto, IcBack, IcHealth, IcInvoices, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSun, IcTopups, IcWallet, IcWarn } from "./icons";
+import { daysLeft, payUrl, useClosed, useCloud } from "./hosting";
+import { IcAuto, IcBack, IcHealth, IcInvoices, IcMoon, IcMore, IcOverview, IcPlus, IcSettings, IcSubscription, IcSun, IcTopups, IcWallet, IcWarn } from "./icons";
 import { CreateInvoiceModal } from "./pages/CreateInvoice";
 import { OverviewPage } from "./pages/Overview";
 import { InvoicesPage } from "./pages/Invoices";
 import { InvoicePage } from "./pages/Invoice";
 import { HealthPage } from "./pages/Health";
 import { TopupsPage } from "./pages/Topups";
+import { SubscriptionPage } from "./pages/Subscription";
 import { WalletPage } from "./pages/Wallet";
 import { SettingsPage } from "./settings/Settings";
 
@@ -25,6 +26,7 @@ const OLD_WALLET = ["/admin/settings/wallet", "/admin/settings/networks", "/admi
 
 export function AdminShell({ loc }: { loc: Loc }) {
   const t = useT();
+  const cloud = useCloud();
   const [username, setUsername] = useState<string | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [networks, setNetworks] = useState<Networks | null>(null);
@@ -98,6 +100,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
   else if (loc.path === "/admin/wallet") page = <WalletPage loc={loc} />;
   else if (OLD_WALLET.includes(loc.path)) page = null;
   else if (loc.path === "/admin/health") page = <HealthPage />;
+  else if (cloud && loc.path === "/admin/subscription") page = <SubscriptionPage />;
   else if (loc.path === "/admin/settings") page = <SettingsPage section="shop" loc={loc} />;
   else if ((m = match("/admin/settings/:section", loc.path))) page = <SettingsPage section={m.section!} loc={loc} />;
   else
@@ -117,7 +120,7 @@ export function AdminShell({ loc }: { loc: Loc }) {
       <div className="a-app">
         <Sidebar section={section} />
         <div className="a-main">
-          <Banners />
+          <Banners overviewPage={section === ""} />
           {page}
         </div>
         <TabBar section={section} />
@@ -182,6 +185,7 @@ function needsDecision(o: { attention: { kind: string }[] } | null): number {
 function Sidebar({ section }: { section: string }) {
   const t = useT();
   const s = useSession();
+  const cloud = useCloud();
   const name = s.shopName ?? "SudoPay";
   return (
     <aside className="a-side">
@@ -201,6 +205,7 @@ function Sidebar({ section }: { section: string }) {
         <span className="a-nav-gap" aria-hidden="true" />
         <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
         <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
+        {cloud && <NavItem to="/admin/subscription" icon={<IcSubscription />} label={t.nav.subscription} active={section === "subscription"} />}
       </nav>
       <SideFooter />
     </aside>
@@ -260,6 +265,7 @@ function TabBar({ section }: { section: string }) {
   const t = useT();
   const s = useSession();
   const [more, setMore] = useState(false);
+  const cloud = useCloud();
   const badge = needsDecision(s.overview);
   const tab = (to: string, icon: ReactNode, label: string, active: boolean, b?: number) => (
     <Link to={to} className={`a-tab${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined}>
@@ -282,7 +288,7 @@ function TabBar({ section }: { section: string }) {
           <span>{t.nav.newInvoiceShort}</span>
         </button>
         {tab("/admin/wallet", <IcWallet />, t.nav.wallet, section === "wallet")}
-        <button type="button" className={`a-tab${["topups", "health", "settings"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
+        <button type="button" className={`a-tab${["topups", "health", "settings", "subscription"].includes(section) ? " is-active" : ""}`} onClick={() => setMore(true)}>
           <span className="a-tab-ic">
             <IcMore />
           </span>
@@ -296,6 +302,7 @@ function TabBar({ section }: { section: string }) {
             <span className="a-nav-gap" aria-hidden="true" />
             <NavItem to="/admin/health" icon={<IcHealth />} label={t.nav.health} active={section === "health"} />
             <NavItem to="/admin/settings" icon={<IcSettings />} label={t.nav.settings} active={section === "settings"} />
+            {cloud && <NavItem to="/admin/subscription" icon={<IcSubscription />} label={t.nav.subscription} active={section === "subscription"} />}
           </nav>
           <button type="button" className="a-nav-item a-logout" onClick={() => void logout()}>
             {t.logout}
@@ -307,15 +314,17 @@ function TabBar({ section }: { section: string }) {
   );
 }
 
-function Banners() {
+function Banners({ overviewPage }: { overviewPage: boolean }) {
   const { t, lang } = useI18n();
   const cloud = useCloud();
   const s = useSession();
+  const [freeClosed, closeFree] = useClosed("free-month");
+  const [remindClosed, closeRemind] = useClosed("pay", 86_400_000);
   if (!s.overview) return null;
   const http = window.location.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
   const items: ReactNode[] = [];
-  const { paused, pay_before } = s.overview;
-  if (paused || pay_before)
+  const { paused, pay_before, subscription: sub } = s.overview;
+  if (paused || (pay_before && !remindClosed))
     items.push(
       <Banner
         key="hosting"
@@ -323,10 +332,31 @@ function Banners() {
         text={paused ? t.cloud.pausedText : t.cloud.payText}
         action={
           cloud && (
-            <ExtLink href={`${cloud}/pay/${window.location.hostname.split(".")[0]}`} className="a-btn sm">
-              {t.cloud.pay}
-            </ExtLink>
+            <>
+              <ExtLink href={payUrl(cloud)} className="a-btn sm">
+                {t.cloud.pay}
+              </ExtLink>
+              {!paused && <CloseButton onClick={closeRemind} />}
+            </>
           )
+        }
+      />,
+    );
+  // The free month is running: said once on the main page, then it is in the menu.
+  else if (overviewPage && sub?.free && sub.paid_until && !pay_before && !freeClosed)
+    items.push(
+      <Banner
+        key="free"
+        calm
+        title={t.cloud.freeLeft(daysLeft(sub.paid_until))}
+        text={t.cloud.price(sub.month, sub.year)}
+        action={
+          <>
+            <Link to="/admin/subscription" className="a-btn sm">
+              {t.nav.subscription}
+            </Link>
+            <CloseButton onClick={closeFree} />
+          </>
         }
       />,
     );
@@ -355,12 +385,23 @@ function Banners() {
   return <div className="a-banners">{items}</div>;
 }
 
-function Banner({ title, text, action }: { title: string; text: string; action: ReactNode }) {
+function CloseButton({ onClick }: { onClick: () => void }) {
+  const t = useT();
   return (
-    <div className="a-banner">
-      <span className="a-banner-ic">
-        <IcWarn />
-      </span>
+    <button type="button" className="a-banner-x" onClick={onClick} aria-label={t.cloud.close} title={t.cloud.close}>
+      ×
+    </button>
+  );
+}
+
+function Banner({ title, text, action, calm }: { title: string; text: string; action: ReactNode; calm?: boolean }) {
+  return (
+    <div className={`a-banner${calm ? " is-calm" : ""}`}>
+      {!calm && (
+        <span className="a-banner-ic">
+          <IcWarn />
+        </span>
+      )}
       <p className="a-banner-text">
         <b>{title}</b> {text}
       </p>

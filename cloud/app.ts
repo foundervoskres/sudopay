@@ -235,6 +235,7 @@ export function buildCloud(d: Deps): FastifyInstance {
       reply,
       title,
       html`<h1>${title}</h1><p>${(everPaid(db, shop.id) ? t.paidUntil : t.freeUntil)(shop.paid_until)} ${t.pauseFrom(pauseAt(shop.paid_until))}</p>
+        <p>${t.payJoke}</p>
         <form method="post" action="/pay/${shop.name}"><button name="plan" value="month">${t.month}</button><button name="plan" value="year" class="second">${t.year}</button></form>
         <p class="note">${t.payNote}</p>`,
     );
@@ -246,7 +247,7 @@ export function buildCloud(d: Deps): FastifyInstance {
     const { plan } = form(req);
     if (!shop?.paid_until || !plan || !Object.hasOwn(PLANS, plan)) throw new Refused("shop");
     if (!cfg.cashier) throw new Error("CASHIER_URL is not set");
-    return reply.redirect(`${await createOrder(db, cfg, shop, plan as Plan, `${shopUrl(cfg, shop.name)}/admin`)}?lang=${langOf(req)}`, 303);
+    return reply.redirect(`${await createOrder(db, cfg, shop, plan as Plan, pages[langOf(req)].order(shop.name, plan as Plan), `${shopUrl(cfg, shop.name)}/admin`)}?lang=${langOf(req)}`, 303);
   });
 
   app.post("/webhook", async (req, reply) => {

@@ -6,7 +6,7 @@ import type { FastifyInstance } from "fastify";
 import type { HostedStatus } from "../src/hosted.js";
 import { sign, SIGNATURE_HEADER } from "../src/webhooks/outbox.js";
 import { buildCloud } from "../cloud/app.js";
-import { DAY, orderFor } from "../cloud/billing.js";
+import { DAY, orderFor, tellShop } from "../cloud/billing.js";
 import { loadCloudConfig } from "../cloud/config.js";
 import { allShops, openCloudDb, shopByName, updateShop, type CloudDB } from "../cloud/db.js";
 import type { Host } from "../cloud/docker.js";
@@ -161,6 +161,7 @@ it("free month from the first payment, a reminder, a pause, and payment turns it
   const mine = () => subjects("coffee@example.com").slice(1);
   await at(T0 + 300 * DAY);
   expect(told.at(-1)).toEqual({ paused: false, pay_before: null });
+  expect(tellShop(db, shopByName(db, "coffee")!, T0).subscription).toMatchObject({ paid_until: null, free: true });
 
   status = { ...OK, first_payment_at: T0 };
   await at(T0 + DAY);
@@ -184,6 +185,7 @@ it("free month from the first payment, a reminder, a pause, and payment turns it
   });
   expect((await post("/pay/coffee", { plan: "month" })).headers.location).toBe("https://cashier.example.com/pay/inv_1?lang=en");
   expect(order!.amount).toBe("29.00");
+  expect(order).toMatchObject({ description: "SudoPay hosting for a month, shop coffee" });
   expect(order!.order_id).toMatch(/^coffee_/); // what the cashier's bot shows us
 
   const body = JSON.stringify({ type: "invoice.paid", data: { invoice: { order_id: order!.order_id } } });
@@ -194,6 +196,7 @@ it("free month from the first payment, a reminder, a pause, and payment turns it
   expect(unpaid).toBe(T0 + 30 * DAY);
   await hook("whsec_test");
   const paid = shopByName(db, "coffee")!.paid_until!;
+  expect(tellShop(db, shopByName(db, "coffee")!, T0).subscription).toEqual({ paid_until: paid, free: false, month: "29", year: "290" });
   expect(paid).toBe(T0 + 60 * DAY); // the test's clock is still before the pause, so it follows the last period
   await hook("whsec_test");
   expect(shopByName(db, "coffee")!.paid_until).toBe(paid);

@@ -75,6 +75,9 @@ export function dt(v: string | number | null, lang: Lang): string {
   return `${EN[d.getMonth()]} ${d.getDate()}${year ? `, ${d.getFullYear()}` : ""}, ${time}`;
 }
 
+/** "24 января" / "January 24", the same day the letters name. */
+export const day = (ms: number, lang: Lang): string => new Date(ms).toLocaleDateString(lang, { day: "numeric", month: "long", timeZone: "UTC" });
+
 export function timeOnly(v: string | number): string {
   const d = new Date(v);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;

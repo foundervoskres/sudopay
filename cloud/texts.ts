@@ -99,6 +99,8 @@ export const pages = {
     freeNow: "Пока бесплатно: месяц начнётся с первого настоящего платежа.",
     month: "Месяц — $29",
     year: "Год — $290",
+    payJoke: "Да, SudoPay оплачивают через SudoPay :) Откроется такая же страница, как у ваших клиентов, только платите вы нам, за хостинг.",
+    order: (shop: string, plan: "month" | "year") => `Хостинг SudoPay на ${plan === "year" ? "год" : "месяц"}, магазин ${shop}`,
     payNote: "Оплата криптовалютой. Магазин продлится сам, как только платёж подтвердится.",
     err: {
       email: "Проверьте почту: похоже, в ней опечатка.",
@@ -169,6 +171,8 @@ export const pages = {
     freeNow: "Free for now: the month starts with the first real payment.",
     month: "Month — $29",
     year: "Year — $290",
+    payJoke: "Yes, you pay for SudoPay with SudoPay :) The next page is like the one your customers see, only this time you are paying us, for the hosting.",
+    order: (shop: string, plan: "month" | "year") => `SudoPay hosting for a ${plan}, shop ${shop}`,
     payNote: "Paid in crypto. The shop is extended by itself once the payment is confirmed.",
     err: {
       email: "Check the email: there seems to be a typo.",

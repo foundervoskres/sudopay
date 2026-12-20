@@ -36,6 +36,7 @@ import { backupFileName, getAutoBackup, getR2Backup, MAX_FILE_BYTES, R2_KEEP_DAY
 import { R2_URL } from "../notify/r2.js";
 import { getXpubText, setXpub } from "../chain/merchant-xpub.js";
 import { XpubError } from "../chain/xpub.js";
+import type { Subscription } from "../hosted.js";
 import { ENERGY_PROVIDERS, energyProvider, getEnergy, providerAvailable, providerOf, saveEnergy, type EnergySettings } from "../sweep/energy.js";
 import type { ChainGap } from "../chain/watcher.js";
 
@@ -52,6 +53,7 @@ interface AdminCtx {
   publicUrl: string;
   now?: () => number;
   demo?: boolean;
+  cloudUrl?: string | null;
   /** Starts "withdraw everything" in the background (set by main). */
   withdrawAll?: () => Promise<void>;
 }
@@ -117,6 +119,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       paused: getSetting<boolean>(db, "paused") ?? false,
       /** The hosting has to be paid by this time; null when there is nothing to remind of. */
       pay_before: getSetting<number>(db, "pay_before") ?? null,
+      subscription: ctx.cloudUrl ? (getSetting<Subscription>(db, "subscription") ?? null) : null,
       checklist,
       backup_daily: getAutoBackup(db) ? "telegram" : getR2Backup(db) ? "r2" : null,
       two_fa_skipped: getSetting<boolean>(db, "two_fa_skipped") ?? false,

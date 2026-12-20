@@ -43,7 +43,10 @@ it("hosted: own defaults on the first start only, and the hosting's word lasts o
   hostedDefaults(db);
   expect(getRules(db).enabledNetworks).toEqual(["usdt_trc20"]);
 
-  expect(applyHosting(db, { paused: true, pay_before: 5 })).toMatchObject({ set_up: true, first_payment_at: null, stuck: [], gas: null });
+  const subscription = { paid_until: 7, free: true, month: "29", year: "290" };
+  expect(applyHosting(db, { paused: true, pay_before: 5, subscription })).toMatchObject({ set_up: true, first_payment_at: null, stuck: [], gas: null });
+  applyHosting(db, {}); // says nothing new: the last word stays
+  expect(getSetting(db, "subscription")).toEqual(subscription);
   expect(getSetting(db, "paused")).toBe(true);
   // The free month counts from real money: not from test coins, not from dust.
   db.prepare("INSERT INTO deposit_addresses (id, customer_id, network, family, address, derivation_index, created_at) VALUES ('d', 'u', 'usdt_bep20', 'evm', '0xA', 0, 1)").run();

@@ -480,6 +480,32 @@
   padding: 6px;
   white-space: nowrap;
 }
+.a-banner.is-calm {
+  background: var(--surf);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--sec);
+}
+.a-banner.is-calm .a-banner-text b {
+  color: var(--ink);
+}
+.a-banner.is-calm .a-btn {
+  background: var(--inset);
+  color: var(--ink);
+}
+.a-banner-x {
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.a-banner-x:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
 .a-banner-skip:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -3344,6 +3370,9 @@
     width: 100%;
     justify-content: space-between;
     padding-left: 28px;
+  }
+  .a-banner.is-calm .a-banner-actions {
+    padding-left: 0;
   }
   .a-card {
     padding: 16px;

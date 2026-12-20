@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { HostedStatus } from "../src/hosted.js";
 import type { CloudConfig } from "./config.js";
-import { orderFor } from "./billing.js";
+import { tellShop } from "./billing.js";
 import { allShops, type CloudDB, type Shop } from "./db.js";
 
 const run = promisify(execFile);
@@ -95,7 +95,7 @@ export function dockerHost(db: CloudDB, cfg: CloudConfig): Host {
     },
 
     async tell(shop, now) {
-      const out = await docker(["exec", box(shop), "node", "dist/cli.js", "hosted", JSON.stringify(orderFor(shop, now))]);
+      const out = await docker(["exec", box(shop), "node", "dist/cli.js", "hosted", JSON.stringify(tellShop(db, shop, now))]);
       return JSON.parse(out.split("\n").at(-1)!) as HostedStatus;
     },
 

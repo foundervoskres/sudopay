@@ -40,3 +40,33 @@ export function ForgotPassword({ text }: { text: string }) {
     </>
   );
 }
+
+/** The page where this shop is paid for. */
+export const payUrl = (cloud: string): string => `${cloud}/pay/${window.location.hostname.split(".")[0]}`;
+
+/** By the calendar, so it agrees with the date beside it; the last day is one, not zero. */
+export function daysLeft(until: number, now = Date.now()): number {
+  const date = (ms: number) => Math.floor(ms / 86_400_000);
+  return until <= now ? 0 : Math.max(1, date(until) - date(now));
+}
+
+/** A notice the owner can close in this browser: for good, or until `again` ms later. */
+export function useClosed(key: string, again = Infinity): [closed: boolean, close: () => void] {
+  const id = `sudopay:closed:${key}`;
+  const [at, setAt] = useState<number | null>(() => {
+    try {
+      return Number(localStorage.getItem(id)) || null;
+    } catch {
+      return null; // private mode
+    }
+  });
+  const close = () => {
+    setAt(Date.now());
+    try {
+      localStorage.setItem(id, String(Date.now()));
+    } catch {
+      /* closed until the page is reloaded */
+    }
+  };
+  return [at !== null && Date.now() - at < again, close];
+}

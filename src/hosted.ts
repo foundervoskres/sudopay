@@ -21,7 +21,19 @@ export interface HostedStatus {
   gas: { address: string; balance: string | null } | null;
 }
 
-export function applyHosting(db: DB, order: { paused?: boolean; pay_before?: number | null }): HostedStatus {
+/** What the owner sees on the Subscription page. */
+export interface Subscription {
+  /** Null until the first real payment: nothing is counted yet. */
+  paid_until: number | null;
+  /** The free month: never paid for the hosting so far. */
+  free: boolean;
+  /** Prices in USD: "29". */
+  month: string;
+  year: string;
+}
+
+export function applyHosting(db: DB, order: { paused?: boolean; pay_before?: number | null; subscription?: Subscription }): HostedStatus {
+  if (order.subscription) setSetting(db, "subscription", order.subscription);
   if (order.paused !== undefined) setSetting(db, "paused", order.paused);
   if (order.pay_before !== undefined) setSetting(db, "pay_before", order.pay_before);
   const first = db.prepare("SELECT MIN(seen_at) FROM payments WHERE status = 'confirmed' AND testnet = 0 AND usd_cents >= 100").pluck().get() as number | null;
