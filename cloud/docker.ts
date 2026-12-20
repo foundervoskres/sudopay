@@ -118,7 +118,8 @@ export function dockerHost(db: CloudDB, cfg: CloudConfig): Host {
       const res = await fetch(`${cfg.caddyAdmin}/load`, {
         method: "POST",
         headers: { "content-type": "text/caddyfile", origin: cfg.caddyAdmin }, // Caddy checks it, and fetch leaves it out
-        body: sites.map(([site, port]) => `${site} {\n\treverse_proxy 127.0.0.1:${port}\n}\n`).join(""),
+        // While a container restarts, visitors wait for it instead of seeing an error.
+        body: sites.map(([site, port]) => `${site} {\n\treverse_proxy 127.0.0.1:${port} {\n\t\tlb_try_duration 40s\n\t}\n}\n`).join(""),
         signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) throw new Error(`Caddy refused the sites: ${(await res.text()).slice(0, 300)}`);
