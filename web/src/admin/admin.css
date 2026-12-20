@@ -2145,6 +2145,18 @@
 .a-cmd .a-btn {
   font-family: var(--a-font);
 }
+/* On a phone the button goes under the command, not beside it. */
+@media (max-width: 640px) {
+  .a-cmd {
+    flex-direction: column;
+    padding: 10px 14px 12px;
+  }
+  .a-cmd code {
+    flex: none;
+    width: 100%;
+    padding-top: 0;
+  }
+}
 .a-cmd-dollar {
   opacity: 0.5;
   user-select: none;

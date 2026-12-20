@@ -16,7 +16,7 @@ import { getRules, saveRules, sweepThresholdCents, type Rules } from "../invoice
 import { gasSpentSince, networkFee } from "../invoices/network-fee.js";
 import { receivedOver, receivedTotals } from "../invoices/received.js";
 import { acceptInvoice, cancelInvoice, createInvoice, invoiceToApi, listInvoiceRows, markRefunded } from "../invoices/service.js";
-import { listRates } from "../rates/rates.js";
+import { listRates, neededAssets } from "../rates/rates.js";
 import { getCollectAddress, recheckSweep, setCollectAddress } from "../sweep/common.js";
 import { gasBalances, hostPaysGas, lowGas, transferCosts } from "../sweep/gas.js";
 import { depositAddress, depositAddressToApi, listDeposits, ORPHAN_SQL, resolvePayment, type DepositAddress } from "../invoices/deposits.js";
@@ -316,7 +316,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
           updated_at: number;
         }[]).map((c) => [c.network, { block_time: c.block_time, updated_at: c.updated_at }]),
       ),
-      rates: listRates(db),
+      /** Only what the networks in use need: a coin that was turned off keeps its last rate, and nobody has to see it go stale. */
+      rates: listRates(db).filter((r) => (neededAssets(db) as string[]).includes(r.asset)),
       /** USDT contract per network in the current mode (testnet ones can be overridden by env). */
       tokens,
       /** Explorer prefix for a transaction hash, per network in the current mode. */
