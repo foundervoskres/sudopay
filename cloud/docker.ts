@@ -48,6 +48,8 @@ export interface Host {
   ensure(shop: Shop): Promise<void>;
   tell(shop: Shop, now: number): Promise<HostedStatus>;
   resetPassword(shop: Shop): Promise<{ username: string; password: string }>;
+  /** Until the cloud starts again. Nothing is deleted. */
+  stop(shop: Shop): Promise<void>;
   /** The container and everything in it. Only for a shop nobody has set up. */
   remove(shop: Shop): Promise<void>;
   route(): Promise<void>;
@@ -105,6 +107,10 @@ export function dockerHost(db: CloudDB, cfg: CloudConfig): Host {
       const password = /^New password: (\S+)$/m.exec(out)?.[1];
       if (!username || !password) throw new Error(`reset-password in ${box(shop)} gave no password`);
       return { username, password };
+    },
+
+    async stop(shop) {
+      await docker(["stop", box(shop)]);
     },
 
     async remove(shop) {

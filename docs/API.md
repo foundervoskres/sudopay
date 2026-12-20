@@ -24,7 +24,7 @@ curl https://pay.example.com/v1/invoices \
 | `amount` | required | USD, like `"149.00"` |
 | `order_id` | | your order number, up to 128 characters |
 | `description` | | shown to the customer, up to 500 characters |
-| `metadata` | | any JSON object, returned as is |
+| `metadata` | | any JSON object up to 16,000 characters, returned as is |
 | `networks` | | limits the choice: `usdt_trc20`, `usdt_bep20`, `btc`, `ltc` |
 | `expires_in` | | seconds to pay, from 300 to 604800; default is the timer from the payment rules (30 minutes) |
 | `success_url`, `cancel_url` | | where the "Back to the shop" button leads: the first after payment, the second from an expired or cancelled invoice. The customer presses it, there is no automatic redirect |

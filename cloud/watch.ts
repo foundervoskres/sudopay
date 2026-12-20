@@ -1,6 +1,7 @@
+import fs from "node:fs";
 import { fromUnits } from "../src/money/decimal.js";
 import { NETWORKS } from "../src/money/networks.js";
-import { DAY, FREE_DAYS, orderFor } from "./billing.js";
+import { DAY, everPaid, FREE_DAYS, orderFor } from "./billing.js";
 import type { CloudConfig } from "./config.js";
 import { allShops, shopById, updateShop, type CloudDB, type Shop } from "./db.js";
 import { shopUrl, type Host } from "./docker.js";
@@ -11,6 +12,8 @@ import { letters } from "./texts.js";
 const DOWN_MS = 15 * 60_000;
 /** The link in the letter works for a day; a wizard nobody finished by then is an empty shop that holds a place. */
 const UNFINISHED_MS = 2 * DAY;
+/** Half a million invoices. The disk is shared, and a flood from one shop would stop them all. */
+const MAX_SHOP_BYTES = 1024 ** 3;
 
 export interface Deps {
   db: CloudDB;
@@ -68,6 +71,12 @@ export async function checkShop(d: Deps, id: number, now = Date.now()): Promise<
     d.log(`${shop.name} was never set up, removed`);
     return host.route();
   }
+  if (status.bytes > MAX_SHOP_BYTES) {
+    const paying = everPaid(db, id);
+    if (!paying) await host.stop(shop);
+    await alertAdmin(d, `${shop.name}: the database is over 1 GB`, paying ? "It pays us, so it still runs. Look at what fills it." : "It never paid us, so it is stopped.", now);
+    if (!paying) return;
+  }
   updateShop(db, id, { seen_at: now, set_up: status.set_up ? 1 : 0 });
   if (status.first_payment_at && !shop.first_payment_at) {
     // The date is the shop's word. A shop moved here has old payments, and an owner can make one up in the future.
@@ -95,6 +104,7 @@ async function fillGas(d: Deps, shop: Shop, gas: { address: string; balance: str
     const r = await topUp(d.db, shop, gas.address, d.sendBnb, now);
     d.log(`${shop.name}: gas is low (${gas.balance} BNB), top-up: ${r}`);
     if (r === "limit") await alertAdmin(d, `${shop.name}: gas limit`, `All top-ups for 30 days are used, look at what it spends. ${gas.address}`, now);
+    if (r === "free limit") await alertAdmin(d, "BNB for free shops", "The day's top-ups for shops that never paid us are used up, look for shops made only to take the BNB", now);
   } catch (err) {
     await alertAdmin(d, `${shop.name}: BNB was not sent`, (err as Error).message.slice(0, 500), now);
   }
@@ -120,6 +130,8 @@ export async function checkAll(d: Deps, now?: number): Promise<void> {
 
 /** A lost backup is found out on the day it was lost. */
 export async function backupAll(d: Deps): Promise<void> {
+  const { bavail, blocks } = fs.statfsSync(d.cfg.dataDir);
+  if (bavail < blocks / 5) await alertAdmin(d, "disk is filling up", `${Math.round((bavail / blocks) * 100)}% free`);
   try {
     await d.host.backup();
     d.log("backup sent off the server");

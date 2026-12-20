@@ -18,7 +18,7 @@ import { weeklyReport } from "../cloud/report.js";
 import { checkAll, type Deps } from "../cloud/watch.js";
 
 const T0 = Date.parse("2027-01-01T00:00:00Z");
-const OK: HostedStatus = { set_up: true, first_payment_at: null, stuck: [], gas: null };
+const OK: HostedStatus = { set_up: true, first_payment_at: null, stuck: [], bytes: 400_000, gas: null };
 let db: CloudDB;
 let app: FastifyInstance;
 let deps: Deps;
@@ -29,15 +29,17 @@ let started: string[];
 let opened: string[];
 let bnb: string[];
 let removed: string[];
+let stopped: string[];
 
 beforeEach(() => {
   db = openCloudDb(":memory:");
-  [mails, told, started, opened, bnb, removed, status] = [[], [], [], [], [], [], OK];
+  [mails, told, started, opened, bnb, removed, stopped, status] = [[], [], [], [], [], [], [], OK];
   const host: Host = {
     prepare: async () => undefined,
     ensure: async (s) => void started.push(s.name),
     tell: async (s, now) => (told.push(orderFor(s, now)), status),
     resetPassword: async () => ({ username: "boss", password: "new-password" }),
+    stop: async (s) => void stopped.push(s.name),
     remove: async (s) => void removed.push(s.name),
     route: async () => undefined,
     opened: async (s) => void opened.push(s.name),
@@ -124,6 +126,7 @@ it("refuses bad, reserved and taken names, a full server, dead links and floods"
   await newShop();
   const say = async (name: string, email = `${name.replace(/\W/g, "")}-new@example.com`) => (await post("/signup", { email, name }, `ip-${name}`)).body;
   expect(await say("-a")).toContain("This address won");
+  expect(await say("xn--999")).toContain("This address won"); // Caddy would refuse every site because of it
   expect(await say("<script>")).not.toContain("<script>");
   expect(await say("admin")).toContain("taken");
   expect(await say("coffee")).toContain("taken");
@@ -392,4 +395,50 @@ it("the BNB transfer it signs is for BNB Chain, to the shop, of the right size",
   expect(await send(to, "0.001")).toBe(`0x${"ab".repeat(32)}`);
   expect(parseTransaction(raw as `0x${string}`)).toMatchObject({ chainId: 56, to, value: parseEther("0.001") });
   node.close();
+});
+
+it("one visitor can't take all the places or all the letters", async () => {
+  deps.cfg.maxShops = 100;
+  const open = async (i: number) => {
+    await post("/signup", { email: `me${i}@example.com`, name: `shop${i}` }, `ip-${i}`);
+    return post("/open", { t: tokenFrom(mails.findLast((m) => m.to !== "us")!) }, "bot");
+  };
+  for (let i = 0; i < 3; i++) expect((await open(i)).statusCode).toBe(303);
+  expect((await open(3)).body).toContain("Too many");
+  expect(allShops(db)).toHaveLength(3);
+  // Another address with a "+" is the same mailbox, so the same shop.
+  await post("/signup", { email: "me0+2@example.com", name: "another" }, "plus");
+  expect(mails.at(-1)!.to).toBe("me0@example.com");
+  expect((await post("/open", { t: tokenFrom(mails.at(-1)!) }, "bot")).headers.location).toContain("https://shop0.");
+
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const before = mails.length;
+  for (let i = 0; i < 40; i++) {
+    vi.advanceTimersByTime(5 * 60_000);
+    await post("/signup", { email: `victim${i}@example.com`, name: `name${i}` }, "flood");
+  }
+  expect(mails.length - before).toBe(10);
+  vi.useRealTimers();
+});
+
+it("free shops together can't empty the BNB wallet, and a shop that pays still gets its own", async () => {
+  deps.cfg.maxShops = 100;
+  for (let i = 0; i < 3; i++) await newShop(`shop${i}`);
+  status = { ...OK, first_payment_at: T0, gas: { address: "0xabc", balance: "0" } };
+  for (let h = 0; h < 12; h++) await at(T0 + h * 3_600_000);
+  expect(bnb).toHaveLength(10);
+  expect(subjects("us")).toContain("SudoPay cloud: BNB for free shops");
+  db.prepare("INSERT INTO orders (id, shop_id, days, paid_at, created_at) VALUES ('a', 3, 30, 1, 1)").run();
+  await at(T0 + 13 * 3_600_000);
+  expect(bnb.length).toBeGreaterThan(10);
+});
+
+it("a free shop that floods the shared disk is stopped, a paying one is only reported", async () => {
+  await newShop();
+  await newShop("tea");
+  db.prepare("INSERT INTO orders (id, shop_id, days, paid_at, created_at) VALUES ('a', 2, 30, 1, 1)").run();
+  status = { ...OK, bytes: 2 * 1024 ** 3 };
+  await at(T0);
+  expect(stopped).toEqual(["coffee"]);
+  expect(subjects("us")).toEqual(["SudoPay cloud: coffee: the database is over 1 GB", "SudoPay cloud: tea: the database is over 1 GB"]);
 });

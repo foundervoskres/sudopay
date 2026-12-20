@@ -28,7 +28,7 @@ const CreateInvoice = z
     amount: z.string(),
     order_id: z.string().max(128).optional(),
     description: z.string().max(500).optional(),
-    metadata: z.record(z.string(), z.unknown()).optional(),
+    metadata: z.record(z.string(), z.unknown()).refine((m) => JSON.stringify(m).length <= 16_000, "metadata can hold up to 16,000 characters of JSON").optional(),
     networks: z.array(NetworkEnum).min(1).optional(),
     expires_in: z.number().int().min(300).max(7 * 24 * 3600).optional(),
     success_url: Url.optional(),

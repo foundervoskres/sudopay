@@ -17,6 +17,8 @@ export interface HostedStatus {
   /** First real payment worth a dollar or more: the free month counts from it. */
   first_payment_at: number | null;
   stuck: Stuck[];
+  /** Size of the database. */
+  bytes: number;
   /** The BNB gas wallet, when it is running low. */
   gas: { address: string; balance: string | null } | null;
 }
@@ -38,7 +40,7 @@ export function applyHosting(db: DB, order: { paused?: boolean; pay_before?: num
   if (order.pay_before !== undefined) setSetting(db, "pay_before", order.pay_before);
   const first = db.prepare("SELECT MIN(seen_at) FROM payments WHERE status = 'confirmed' AND testnet = 0 AND usd_cents >= 100").pluck().get() as number | null;
   const gas = isTestnet(db) ? undefined : lowGas(db).find((g) => g.network === "usdt_bep20");
-  return { set_up: !!getOwner(db), first_payment_at: first, stuck: isTestnet(db) ? [] : stuck(db), gas: gas ? { address: gas.address, balance: gas.balance } : null };
+  return { set_up: !!getOwner(db), first_payment_at: first, stuck: isTestnet(db) ? [] : stuck(db), bytes: (db.pragma("page_count", { simple: true }) as number) * (db.pragma("page_size", { simple: true }) as number), gas: gas ? { address: gas.address, balance: gas.balance } : null };
 }
 
 /**

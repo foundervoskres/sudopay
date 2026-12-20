@@ -14,8 +14,10 @@ import { letters, pages, type Lang, type PageError } from "./texts.js";
 import { alertAdmin, checkShop, news, type Deps } from "./watch.js";
 
 const HOUR = 3_600_000;
-const Email = z.string().trim().toLowerCase().max(200).pipe(z.email());
-const Name = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/);
+/** me+1@ and me+2@ are one mailbox, and one mailbox has one shop. */
+const Email = z.string().trim().toLowerCase().max(200).pipe(z.email()).transform((e) => e.replace(/(?<=.)\+[^@]*@/, "@"));
+/** No "--": Caddy takes "xn--..." for an encoded name, and one it can't read makes it refuse every site. */
+const Name = z.string().trim().toLowerCase().regex(/^(?!.*--)[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/);
 /** Files the pages show; nothing else is served. */
 const FILES: Record<string, [file: string, type: string]> = {
   "/favicon.svg": ["web/public/favicon.svg", "image/svg+xml"],
@@ -45,6 +47,9 @@ export function buildCloud(d: Deps): FastifyInstance {
   const app = Fastify({ trustProxy: "127.0.0.1", bodyLimit: 1024 * 1024 });
   const limiter = new LoginLimiter();
   const letterLimiter = new LoginLimiter(3);
+  // Places and letters run out for everybody, so one visitor gets only a few a day.
+  const lettersADay = new LoginLimiter(10, 24 * HOUR);
+  const shopsADay = new LoginLimiter(3, 24 * HOUR);
 
   app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(String(body)))));
   // The webhook's signature covers the exact bytes.
@@ -91,9 +96,10 @@ export function buildCloud(d: Deps): FastifyInstance {
     limiter.fail(req.ip);
   };
   /** Letters to one address, so nobody floods someone else's inbox from many places. */
-  const limitLetters = (email: string) => {
-    if (letterLimiter.blocked(email)) throw new Refused("many");
+  const limitLetters = (req: FastifyRequest, email: string) => {
+    if (letterLimiter.blocked(email) || lettersADay.blocked(req.ip)) throw new Refused("many");
     letterLimiter.fail(email);
+    lettersADay.fail(req.ip);
   };
   const makeLink = (link: Link, ttl: number): string => {
     const token = randomToken(24);
@@ -136,7 +142,7 @@ export function buildCloud(d: Deps): FastifyInstance {
     if (!email.success) throw new Refused("email");
     const name = Name.safeParse(body.name);
     if (!name.success) throw new Refused("name");
-    limitLetters(email.data);
+    limitLetters(req, email.data);
     const existing = shopByEmail(db, email.data);
     // The page says the same either way, so nobody learns who is registered here.
     if (existing?.set_up) await d.mail(email.data, letters[langOf(req)].already(`${shopUrl(cfg, existing.name)}/login`, `${cfg.url}/reset`));
@@ -169,7 +175,7 @@ export function buildCloud(d: Deps): FastifyInstance {
     const token = form(req).t;
     const link = findLink(token);
     if (link.kind === "signup") {
-      const shop = await openShop(link);
+      const shop = await openShop(link, req.ip);
       return reply.redirect(`${shopUrl(cfg, shop.name)}/setup?lang=${link.lang}#code=${shop.setup_code}`, 303);
     }
     const shop = shopByEmail(db, link.email);
@@ -181,7 +187,7 @@ export function buildCloud(d: Deps): FastifyInstance {
 
   /** The link works again while the wizard isn't finished: the shop is the same, only made once. */
   const opening = new Map<string, Promise<Shop>>();
-  const openShop = (link: Link): Promise<Shop> => {
+  const openShop = (link: Link, ip: string): Promise<Shop> => {
     const running = opening.get(link.email);
     if (running) return running;
     const p = (async () => {
@@ -189,6 +195,8 @@ export function buildCloud(d: Deps): FastifyInstance {
       if (!shop) {
         if (shopByName(db, link.name)) throw new Refused("taken");
         if (allShops(db).length >= cfg.maxShops) throw new Refused("full");
+        if (shopsADay.blocked(ip)) throw new Refused("many");
+        shopsADay.fail(ip);
         const now = Date.now();
         const { lastInsertRowid } = db
           .prepare("INSERT INTO shops (name, email, lang, setup_code, seen_at, created_at) VALUES (?, ?, ?, ?, ?, ?)")
@@ -218,7 +226,7 @@ export function buildCloud(d: Deps): FastifyInstance {
     const t = pages[langOf(req)];
     const email = Email.safeParse(form(req).email);
     if (!email.success) throw new Refused("email");
-    limitLetters(email.data);
+    limitLetters(req, email.data);
     const shop = shopByEmail(db, email.data);
     const lang = langOf(req);
     // Before the wizard is finished there is no password yet: the link to the wizard again.
