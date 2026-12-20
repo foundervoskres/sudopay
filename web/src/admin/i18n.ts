@@ -233,7 +233,6 @@ const ru = {
 
   ck: {
     title: (done: number, all: number) => `Настройка · ${done} из ${all}`,
-    allDone: "Всё готово, ура!",
     twoFaSkipped: "вы решили обойтись без неё",
     doneLabel: "готово",
     todoLabel: "не сделано",
@@ -972,6 +971,7 @@ const ru = {
 
   /** Only when someone hosts the shop for the owner. */
   cloud: {
+    cashier: "Касса: оплата подписок",
     forgot: "Если забыли пароль, пришлём ссылку на почту магазина:",
     reset: "сбросить пароль",
     payTitle: (date: string) => `Оплатите SudoPay до ${date}.`,
@@ -1306,7 +1306,6 @@ const en: ADict = {
 
   ck: {
     title: (done, all) => `Setup · ${done} of ${all}`,
-    allDone: "All set, hooray!",
     twoFaSkipped: "you chose to go without it",
     doneLabel: "done",
     todoLabel: "not done",
@@ -2043,6 +2042,7 @@ const en: ADict = {
   },
 
   cloud: {
+    cashier: "Cashier: subscriptions",
     forgot: "If you forgot the password, we will send a link to the shop's email:",
     reset: "reset the password",
     payTitle: (date) => `Pay for SudoPay by ${date}.`,

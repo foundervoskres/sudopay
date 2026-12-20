@@ -58,6 +58,8 @@ export interface AppContext {
   cloudUrl?: string | null;
   /** The shop is copied off the server without the owner. */
   backedUp?: boolean;
+  /** The shop where the hosted ones pay. */
+  cashier?: boolean;
   version?: string;
 }
 

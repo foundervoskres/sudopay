@@ -16,6 +16,8 @@ export interface Config {
   cloudUrl: string | null;
   /** Whoever runs the server copies this shop elsewhere by itself, so the owner is not asked to. */
   backedUp: boolean;
+  /** The hosting's own shop, where the others pay for it: the admin says so, not to be taken for a customer's. */
+  cashier: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -34,6 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     demo: env.SUDOPAY_DEMO === "1",
     setupCode: env.SUDOPAY_SETUP_CODE?.trim() || null,
     cloudUrl: env.SUDOPAY_CLOUD_URL?.replace(/\/+$/, "") || null,
-    backedUp: !!env.SUDOPAY_CLOUD_URL || env.SUDOPAY_BACKED_UP === "1",
+    backedUp: !!env.SUDOPAY_CLOUD_URL || env.SUDOPAY_CASHIER === "1",
+    cashier: env.SUDOPAY_CASHIER === "1",
   };
 }

@@ -56,6 +56,7 @@ interface AdminCtx {
   demo?: boolean;
   cloudUrl?: string | null;
   backedUp?: boolean;
+  cashier?: boolean;
   /** This server's version, to say when a newer one is out. */
   version?: string;
   /** Starts "withdraw everything" in the background (set by main). */
@@ -127,6 +128,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       /** A newer release. The hosting updates its shops itself. */
       update: ctx.version && !ctx.cloudUrl && !ctx.demo ? getUpdate(db, ctx.version) : null,
       checklist,
+      ...(ctx.cashier ? { cashier: true } : {}),
       backed_up: !!ctx.backedUp,
       backup_daily: getAutoBackup(db) ? "telegram" : getR2Backup(db) ? "r2" : null,
       two_fa_skipped: getSetting<boolean>(db, "two_fa_skipped") ?? false,

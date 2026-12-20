@@ -153,6 +153,8 @@ export interface Overview {
   checklist: Checklist;
   /** Where the backup goes every day. */
   backup_daily: "telegram" | "r2" | null;
+  /** The hosting's own shop, where the others pay for it. */
+  cashier?: boolean;
   /** The shop is copied off the server by itself: nothing to set up. */
   backed_up: boolean;
   /** The owner chose to go without 2FA. */

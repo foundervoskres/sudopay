@@ -5,7 +5,7 @@ import { Link } from "../router";
 import { CreateButton, Page } from "../Shell";
 import { useSession } from "../session";
 import { SkipTwoFa } from "../SkipTwoFa";
-import { Badge, Card, Cmd, Empty, ErrorState, FormError, Loading, type Loaded, Money, useLoad, useT } from "../ui";
+import { Card, Cmd, Empty, ErrorState, FormError, Loading, type Loaded, Money, useLoad, useT } from "../ui";
 import { IcCheck } from "../icons";
 import { AttentionDecision, GapNotice, InvoiceDecision } from "./Decisions";
 import { InvoiceTable } from "./InvoiceTable";
@@ -58,6 +58,7 @@ export function OverviewPage() {
   return (
     <Page
       title={t.nav.overview}
+      sub={o.cashier && <span className="phone-only">{t.cloud.cashier}</span>}
       actions={
         <>
           <CreateButton />
@@ -293,8 +294,9 @@ function SetupChecklist({ o }: { o: Overview }) {
     },
   ];
   const done = items.filter((i) => i.done).length;
+  if (done === items.length) return null;
   return (
-    <Card title={t.ck.title(done, items.length)} aside={done === items.length && <Badge tone="green">{t.ck.allDone}</Badge>} id="domain">
+    <Card title={t.ck.title(done, items.length)} id="domain">
       <div className="a-checklist is-wide">
         {items.map((i) => (
           <div key={i.key} className="a-chk">

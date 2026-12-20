@@ -83,6 +83,7 @@ async function main() {
     demo: cfg.demo,
     cloudUrl: cfg.cloudUrl,
     backedUp: cfg.backedUp,
+    cashier: cfg.cashier,
     version,
   });
   await app.listen({ port: cfg.port, host: cfg.host });

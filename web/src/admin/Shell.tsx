@@ -202,6 +202,7 @@ function Sidebar({ section }: { section: string }) {
         </span>
         <span className="a-brand-text">
           <span className="a-brand-name">{name}</span>
+          {s.overview?.cashier && <span className="a-hint">{t.cloud.cashier}</span>}
         </span>
       </div>
       <nav className="a-nav" aria-label={t.nav.label}>
