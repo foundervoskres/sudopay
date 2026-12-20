@@ -244,6 +244,19 @@ export const MIGRATIONS: Migration[] = [
       UPDATE payments SET testnet = 1 WHERE (SELECT value FROM settings WHERE key = 'testnet') = 'true';
     `,
   },
+  {
+    version: 7,
+    name: "prices in other currencies",
+    sql: `
+      -- The price as the shop set it, when it isn't in USD. amount_cents stays the USD value.
+      ALTER TABLE invoices ADD COLUMN price TEXT;
+      ALTER TABLE invoices ADD COLUMN currency TEXT;
+      ALTER TABLE invoices ADD COLUMN price_rate TEXT; -- USD for one unit, fixed when the invoice was made
+      -- A link's price is converted for each customer. currency without a price: the customer types it.
+      ALTER TABLE links ADD COLUMN price TEXT;
+      ALTER TABLE links ADD COLUMN currency TEXT;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

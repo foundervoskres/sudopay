@@ -35,6 +35,14 @@ export const dec = {
 
 export const usd = (v: string) => `$${dec.norm(v)}`;
 
+/** "1 249.00 EUR": a code, not a sign, so that ten kinds of "$" are never mixed up. */
+export const money = (amount: string, currency: string) => {
+  const [int, frac] = amount.split(".");
+  return `${int!.replace(/\B(?=(\d{3})+(?!\d))/g, "\u2009")}${frac ? `.${frac}` : ""} ${currency}`;
+};
+/** What the shop asked for: in its own currency, or in dollars. */
+export const priceText = (inv: { amount: string; price: { amount: string; currency: string } | null }) => (inv.price ? money(inv.price.amount, inv.price.currency) : usd(inv.amount));
+
 // ---- address ---------------------------------------------------------------
 
 /** First and last 4 highlighted, the middle in groups of 4; a short tail joins the group before it. */

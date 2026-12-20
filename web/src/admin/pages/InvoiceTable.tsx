@@ -1,5 +1,5 @@
 import type { Invoice } from "../api";
-import { assetOf, coin, coinOf, dt, statusBadge, usd } from "../fmt";
+import { assetOf, coin, coinOf, dt, priceOf, statusBadge, usd } from "../fmt";
 import { navigate } from "../router";
 import { Badge, Money, Tag, useI18n } from "../ui";
 import { NetIcon } from "../../NetIcon";
@@ -83,8 +83,8 @@ export function InvoiceTable({ rows }: { rows: Invoice[] }) {
             <span className="c-status" role="cell">
               <StatusCell inv={inv} />
             </span>
-            <span className="r c-price" role="cell">
-              <Money value={inv.amount} />
+            <span className="r c-price" role="cell" title={inv.price ? usd(inv.amount) : undefined}>
+              {inv.price ? <span className="a-num">{priceOf(inv)}</span> : <Money value={inv.amount} />}
             </span>
           </div>
         );

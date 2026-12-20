@@ -1,7 +1,7 @@
 import { saveBlob, type InvoiceStatus, type NetworkId } from "./api";
 import type { ADict, Lang } from "./i18n";
 import type { Tone } from "./ui";
-import { dec } from "../format";
+import { dec, money } from "../format";
 
 export const NET: Record<NetworkId, { asset: string; short: string; decimals: number; gasAsset: string | null }> = {
   usdt_trc20: { asset: "USDT", short: "TRC20", decimals: 6, gasAsset: "TRX" },
@@ -30,6 +30,10 @@ export function usd(v: string | number): string {
   const grouped = i!.replace("-", "").replace(/\B(?=(\d{3})+(?!\d))/g, " ");
   return `${neg ? "−" : ""}$${grouped}.${f}`;
 }
+
+/** What the shop asked for: "19.99 EUR", or "$149.00". */
+export const sum = (amount: string, currency: string) => (currency === "USD" ? usd(amount) : money(amount, currency));
+export const priceOf = (inv: { amount: string; price: { amount: string; currency: string } | null }) => (inv.price ? money(inv.price.amount, inv.price.currency) : usd(inv.amount));
 
 export const cents = (c: number) => (c / 100).toFixed(2);
 /** "12.50" → 1250; null when it is not a money amount. */

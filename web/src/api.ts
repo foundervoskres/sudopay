@@ -62,6 +62,8 @@ export interface Invoice {
   status: Status;
   amount: string;
   currency: string;
+  /** What the shop asked for, when it isn't in USD. */
+  price: { amount: string; currency: string } | null;
   received: string;
   overpaid_amount: string;
   late: boolean;
@@ -110,6 +112,7 @@ export interface PayLink {
   title: string;
   /** null: the customer types the amount. */
   amount: string | null;
+  currency: string;
   min_amount: string;
 }
 

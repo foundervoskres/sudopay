@@ -3,19 +3,7 @@ import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, Drawer
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { ApiError, chooseNetwork, getInvoice, type Invoice, type Payment } from "./api";
 import { browserLang, dicts, type Dict, type Lang } from "./i18n";
-import {
-  addressChunks,
-  clock,
-  dec,
-  explorerName,
-  safeUrl,
-  shortAddress,
-  shortHash,
-  stamp,
-  supportHref,
-  usd,
-  when,
-} from "./format";
+import { addressChunks, clock, dec, explorerName, priceText, safeUrl, shortAddress, shortHash, stamp, supportHref, usd, when } from "./format";
 import { Foot, Loading, ShopLogo, TestnetNote } from "./Frame";
 import { setTabIcon } from "./mark";
 import { writeClipboard } from "./clipboard";
@@ -309,7 +297,7 @@ export function App({ sample }: { sample?: Invoice }) {
                   <span className="mono-amt">{amt}</span>
                   {!dec.isZero(fee) && (
                     <span className="muted12">
-                      {usd(inv.amount)} + {t.networkFee(usd(fee))}
+                      {priceText(inv)} + {t.networkFee(usd(fee))}
                     </span>
                   )}
                 </span>
@@ -667,6 +655,8 @@ function derive(inv: Invoice, o: { now: number; chosen: string | null; picking: 
     return { int: i ?? v, frac: f };
   };
 
+  const price = inv.price ? { ...split(inv.price.amount), unit: inv.price.currency } : { ...split(inv.amount), unit: inv.currency };
+
   let hero: Model["hero"];
   let eq: Model["eq"] = null;
   let sub: Model["sub"] = null;
@@ -675,15 +665,16 @@ function derive(inv: Invoice, o: { now: number; chosen: string | null; picking: 
 
   switch (mode) {
     case "net": {
-      hero = { label: t.toPay, ...split(inv.amount), unit: inv.currency, tone: "muted" };
-      if (anyFee(inv)) eq = { a: t.feeDepends };
+      hero = { label: t.toPay, ...price, tone: "muted" };
+      if (inv.price) eq = { a: `≈ ${usd(inv.amount)}${anyFee(inv) ? ` ${t.feeDepends}` : ""}` };
+      else if (anyFee(inv)) eq = { a: t.feeDepends };
       break;
     }
     case "pay":
       hero = { label: t.mustArrive, ...split(due), unit: asset, tone: "muted" };
-      // BTC/LTC: the amount in coins says little on its own, so the price in dollars goes under it.
-      if (feeZero) eq = meta?.usdPegged ? null : { b: usd(inv.amount) };
-      else eq = { a: `${usd(inv.amount)} + `, b: t.networkFee(usd(addr!.network_fee)) };
+      // BTC/LTC: the amount in coins says little on its own, so the price goes under it. So does a price that isn't in dollars.
+      if (feeZero) eq = meta?.usdPegged && !inv.price ? null : { b: priceText(inv) };
+      else eq = { a: `${priceText(inv)} + `, b: t.networkFee(usd(addr!.network_fee)) };
       copyAmount = dec.norm(due);
       break;
     case "under":
@@ -709,7 +700,7 @@ function derive(inv: Invoice, o: { now: number; chosen: string | null; picking: 
       break;
     default: {
       // expired, cancelled, refunded: the amount struck through in gray
-      hero = { label: t.invoice, ...split(addr ? due : inv.amount), unit: addr ? asset : inv.currency, tone: "gray", struck: mode !== "refunded" };
+      hero = { label: t.invoice, ...(addr ? { ...split(due), unit: asset } : price), tone: "gray", struck: mode !== "refunded" };
       const text =
         mode === "expired" ? t.subExpired(when(inv.expires_at, l, true)) : mode === "cancelled" ? t.subCancelled : t.subRefunded;
       sub = { text, tone: "muted" };
@@ -964,7 +955,7 @@ function Details({ inv, m, t, l }: { inv: Invoice; m: Model; t: Dict; l: Lang })
           )}
           <div className="drow">
             <span className="muted">{t.price}</span>
-            <span className="mono12">{usd(inv.amount)}</span>
+            <span className="mono12">{inv.price ? `${priceText(inv)} ≈ ${usd(inv.amount)}` : usd(inv.amount)}</span>
           </div>
           {fee && (
             <div className="drow">

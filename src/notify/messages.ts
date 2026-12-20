@@ -55,11 +55,12 @@ export function linked(l: Lang): Message {
   };
 }
 
-export function paid(l: Lang, d: { invoice: InvoiceRef; amountCents: number; late: boolean; payments: Coins[]; txUrl: string | null }): Message {
+export function paid(l: Lang, d: { invoice: InvoiceRef; amountCents: number; price?: { amount: string; currency: string } | null; late: boolean; payments: Coins[]; txUrl: string | null }): Message {
   const t = pick(l);
+  const sum = d.price ? `${d.price.amount.replace(/\B(?=(\d{3})+(?!\d))(?<!\.\d*)/g, ",")} ${d.price.currency} (${usd(d.amountCents)})` : usd(d.amountCents);
   return {
     dot: "green",
-    title: t(`Paid ${usd(d.amountCents)}`, `Оплачено ${usd(d.amountCents)}`),
+    title: t(`Paid ${sum}`, `Оплачено ${sum}`),
     lines: [invoiceName(l, d.invoice), ...d.payments.map(coins), ...(d.late ? [t("Paid after the invoice expired", "Оплата пришла после срока счёта")] : [])],
     buttons: [{ text: t("Open invoice", "Открыть счёт"), to: `/admin/invoices/${d.invoice.id}` }, ...tx(l, d.txUrl)],
   };

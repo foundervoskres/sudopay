@@ -106,6 +106,7 @@ export interface PayLink {
   title: string;
   /** null: the customer types the amount. */
   amount: string | null;
+  currency: string;
   success_url: string | null;
   active: boolean;
   paid_count: number;
@@ -199,6 +200,8 @@ export interface Invoice {
   status: InvoiceStatus;
   amount: string;
   currency: string;
+  /** What was asked for, when it isn't in USD; `rate` is USD for one unit. */
+  price: { amount: string; currency: string; rate: string } | null;
   received: string;
   overpaid_amount: string;
   late: boolean;
@@ -417,7 +420,8 @@ export const api = {
 
   invoices: (q: { status?: string; order_id?: string; limit?: number; before?: string }) => getPage<Invoice>("/api/admin/invoices", q),
   invoice: (id: string) => get<Invoice>(`/api/admin/invoices/${encodeURIComponent(id)}`),
-  createInvoice: (b: { amount: string; description?: string; order_id?: string; expires_in?: number }) =>
+  currencies: () => get<{ data: { currency: string; usd_rate: string }[] }>("/api/admin/currencies"),
+  createInvoice: (b: { amount: string; currency: string; description?: string; order_id?: string; expires_in?: number }) =>
     post<Invoice>("/api/admin/invoices", b),
   refund: (id: string, tx_hash: string) => post<Invoice>(`/api/admin/invoices/${encodeURIComponent(id)}/refund`, { tx_hash }),
   accept: (id: string) => post<Invoice>(`/api/admin/invoices/${encodeURIComponent(id)}/accept`),
@@ -427,7 +431,7 @@ export const api = {
   paymentHandled: (id: string) => post<{ ok: true }>(`/api/admin/payments/${encodeURIComponent(id)}/handled`),
 
   links: () => get<{ data: PayLink[] }>("/api/admin/links"),
-  createLink: (b: { title: string; amount?: string; slug?: string; success_url?: string }) => post<PayLink>("/api/admin/links", b),
+  createLink: (b: { title: string; amount?: string; currency: string; slug?: string; success_url?: string }) => post<PayLink>("/api/admin/links", b),
   setLinkActive: (id: string, active: boolean) => put<PayLink>(`/api/admin/links/${encodeURIComponent(id)}`, { active }),
 
   deposits: (q: { customer_id?: string; before?: string }) => getPage<Deposit>("/api/admin/deposits", q),

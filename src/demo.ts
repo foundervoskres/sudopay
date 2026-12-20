@@ -168,9 +168,9 @@ export function seedDemo(
   // Payment links: a fixed price, a donation and one switched off. Invoices made through them are paid.
   {
     const title = (en: string, ru: string) => (lang === "ru" ? ru : en);
-    const consult = createLink(db, { title: title("Consultation, 1 hour", "Консультация, 1 час"), amountCents: 6000, slug: "consultation" }, NOW - 9 * DAY);
+    const consult = createLink(db, { title: title("Consultation, 1 hour", "Консультация, 1 час"), amount: "60.00", slug: "consultation" }, NOW - 9 * DAY);
     const tips = createLink(db, { title: title("Support the project", "Поддержать проект"), slug: "support" }, NOW - 8 * DAY);
-    const old = createLink(db, { title: title("Early-bird webinar", "Вебинар, ранняя цена"), amountCents: 2500, slug: "webinar" }, NOW - 10 * DAY);
+    const old = createLink(db, { title: title("Early-bird webinar", "Вебинар, ранняя цена"), amount: "25.00", slug: "webinar" }, NOW - 10 * DAY);
     setLinkActive(db, old.id, false);
     for (const [i, l] of [consult, tips, consult, old].entries()) {
       const at = NOW - (i + 1) * 1.3 * DAY;

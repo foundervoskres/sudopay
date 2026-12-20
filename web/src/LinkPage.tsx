@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, getLink, payLink, type PayLink } from "./api";
-import { dec, supportHref, usd } from "./format";
+import { dec, money, supportHref, usd } from "./format";
 import { Foot, Loading, ShopLogo, TestnetNote } from "./Frame";
 import { browserLang, dicts, type Lang } from "./i18n";
 
 const slugOf = () => decodeURIComponent(window.location.pathname.match(/\/l\/([^/?#]+)/)?.[1] ?? "");
-/** "1 200,5" -> "1200.5"; null when it isn't a dollar amount. */
+/** "1 200,5" -> "1200.5"; null when it isn't an amount. */
 const parseAmount = (v: string) => {
   const s = v.replace(/[\s$]/g, "").replace(",", ".");
-  return /^\d{1,7}(\.\d{1,2})?$/.test(s) && !dec.isZero(s) ? s : null;
+  return /^\d{1,12}(\.\d{1,2})?$/.test(s) && !dec.isZero(s) ? s : null;
 };
 
 /** A payment link: what it's for and how much; "Pay" opens a fresh invoice. */
@@ -19,7 +19,7 @@ export function LinkPage() {
   const [failures, setFailures] = useState(0);
   const [lang, setLang] = useState<Lang | null>(null);
   const [amount, setAmount] = useState("");
-  const [error, setError] = useState<"min" | "other" | "many" | null>(null);
+  const [error, setError] = useState<"min" | "other" | "many" | "rate" | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -86,7 +86,8 @@ export function LinkPage() {
     } catch (err) {
       setBusy(false);
       if (err instanceof ApiError && err.status === 404) setGone(true);
-      else setError(err instanceof ApiError && err.status === 429 ? "many" : "other");
+      else if (err instanceof ApiError && err.status === 429) setError("many");
+      else setError(err instanceof ApiError && err.code === "rate_unavailable" ? "rate" : "other");
     }
   };
 
@@ -116,7 +117,7 @@ export function LinkPage() {
                   <span className="hero-dot">.</span>
                   {frac}
                 </span>
-                <span className="hero-unit">USD</span>
+                <span className="hero-unit">{link.currency}</span>
               </span>
             </div>
           )}
@@ -132,18 +133,18 @@ export function LinkPage() {
           >
             {!link.amount && (
               <label className="amt-field">
-                <span className="muted12">{t.linkAmount}</span>
+                <span className="muted12">{t.linkAmount(link.currency === "USD" ? "$" : link.currency)}</span>
                 <input className="amt-input" inputMode="decimal" autoComplete="off" autoFocus placeholder={dec.norm(link.min_amount)} value={amount} onChange={(e) => (setAmount(e.target.value), setError(null))} aria-invalid={error === "min"} />
-                <span className={error === "min" ? "muted12 tone-amber" : "muted12"}>{t.linkMin(usd(link.min_amount))}</span>
+                <span className={error === "min" ? "muted12 tone-amber" : "muted12"}>{t.linkMin(link.currency === "USD" ? usd(link.min_amount) : money(link.min_amount, link.currency))}</span>
               </label>
             )}
             <button type="submit" className="btn-primary btn-48 full" disabled={busy}>
               {busy && <span className="spinner" aria-hidden="true" />}
               {t.linkPay}
             </button>
-            {(error === "other" || error === "many") && (
+            {error && error !== "min" && (
               <p className="error-line" role="alert">
-                {error === "many" ? t.linkTooMany : t.linkFailed}
+                {error === "many" ? t.linkTooMany : error === "rate" ? t.linkNoRate : t.linkFailed}
               </p>
             )}
             <span className="muted12">{t.linkNote}</span>

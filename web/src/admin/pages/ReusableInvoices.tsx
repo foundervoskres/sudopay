@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type PayLink } from "../api";
-import { usd } from "../fmt";
+import { sum, usd } from "../fmt";
 import { useSession } from "../session";
 import { Async, Card, CopyButton, Empty, ErrorState, Switch, useLoad, useT } from "../ui";
 
@@ -46,7 +46,7 @@ export function ReusableInvoices() {
                       <span title={l.title}>
                         <span className="a-ellipsis">{l.title}</span>
                       </span>
-                      <span className="r">{l.amount ? <span className="a-num">{usd(l.amount)}</span> : <span className="a-sec">{t.reusable.anyAmount}</span>}</span>
+                      <span className="r">{l.amount ? <span className="a-num">{sum(l.amount, l.currency)}</span> : <span className="a-sec">{t.reusable.anyAmount}</span>}</span>
                       <span>
                         <a className="a-link a-mono a-ellipsis" href={l.url} target="_blank" rel="noopener noreferrer">
                           /l/{l.slug}

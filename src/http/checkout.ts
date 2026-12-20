@@ -15,7 +15,6 @@ import { getRules } from "../invoices/rules.js";
 import { getSetting } from "../db/settings.js";
 import { payLink, publicLink } from "../invoices/links.js";
 import { depositAddressToApi, getDepositAddress, listDeposits } from "../invoices/deposits.js";
-import { UsdAmount } from "./schemas.js";
 
 interface ShopSettings {
   name?: string;
@@ -51,7 +50,7 @@ export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: K
   // ---- payment links (/l/:slug) -----------------------------------------------
 
   app.get("/api/link/:slug", async (req) => {
-    const link = publicLink(db, (req.params as { slug: string }).slug);
+    const link = publicLink(db, (req.params as { slug: string }).slug, now());
     if (!link) throw new ApiError(404, "not_found", "Link not found");
     return { shop: shopView(db, ctx.publicUrl), ...link };
   });
@@ -59,7 +58,7 @@ export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: K
   // Every "Pay" makes an invoice, so one visitor can't make thousands of them.
   const limit = new RateLimit(20, 10 * 60_000);
   app.post("/api/link/:slug", async (req) => {
-    const b = z.object({ amount: UsdAmount.optional() }).strict().parse(req.body ?? {});
+    const b = z.object({ amount: z.string().optional() }).strict().parse(req.body ?? {});
     if (!limit.take(req.ip, now())) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again in a few minutes");
     return { invoice_id: payLink(db, (req.params as { slug: string }).slug, b.amount, now()).id };
   });
@@ -126,6 +125,7 @@ function publicView(db: DB, publicUrl: string, id: string) {
     status: api.status,
     amount: api.amount,
     currency: api.currency,
+    price: api.price && { amount: api.price.amount, currency: api.price.currency },
     received: api.received,
     overpaid_amount: api.overpaid_amount,
     late: api.late,

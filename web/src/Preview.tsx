@@ -32,6 +32,7 @@ function sample({ shop, networks, screen }: PreviewState, now: number): Invoice 
     status: screen === "net" ? "new" : screen === "pay" ? "pending" : "paid",
     amount: "60.00",
     currency: "USD",
+    price: null,
     received: screen === "paid" ? "60.00" : "0.00",
     overpaid_amount: "0.00",
     late: false,

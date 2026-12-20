@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { api, type Invoice, type PayLink } from "../api";
-import { usd, toCents } from "../fmt";
+import { priceOf, sum, toCents, usd } from "../fmt";
 import { navigate } from "../router";
 import { useSession } from "../session";
-import { CopyButton, Field, FormError, Modal, QrCode, Segmented, Spinner, useAction, useT } from "../ui";
+import { CopyButton, Field, FormError, Modal, QrCode, Segmented, Spinner, useAction, useI18n, useT } from "../ui";
 
 const TTL = { "30m": 1800, "1h": 3600, "24h": 86400 } as const;
 type Ttl = keyof typeof TTL;
+/** The currency of the last invoice: most shops price everything in one. */
+const CURRENCY_KEY = "sudopay.currency";
 
 /**
  * "New invoice" → "Invoice created": the main flow for merchants without an integration.
@@ -15,8 +17,11 @@ type Ttl = keyof typeof TTL;
 export function CreateInvoiceModal({ open, reusable, onClose }: { open: boolean; reusable: boolean; onClose: () => void }) {
   const t = useT();
   const s = useSession();
+  const { lang } = useI18n();
   const [times, setTimes] = useState<"once" | "many">("once");
   const [amount, setAmount] = useState("");
+  const [rates, setRates] = useState<{ currency: string; usd_rate: string }[]>([{ currency: "USD", usd_rate: "1" }]);
+  const [wanted, setWanted] = useState(() => localStorage.getItem(CURRENCY_KEY) ?? "USD");
   const [description, setDescription] = useState("");
   const [order, setOrder] = useState("");
   const [ttl, setTtl] = useState<Ttl>("30m");
@@ -40,14 +45,23 @@ export function CreateInvoiceModal({ open, reusable, onClose }: { open: boolean;
     setCreatedMany(null);
     setTouched(false);
     act.setError(null);
+    api.currencies().then(
+      (r) => setRates(r.data),
+      () => undefined, // USD always works
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // A currency without a rate today is not offered.
+  const { currency, usd_rate } = rates.find((r) => r.currency === wanted) ?? rates[0]!;
+  const names = new Intl.DisplayNames([lang], { type: "currency" });
   const amountCents = toCents(amount);
   const many = times === "many";
   // A reusable invoice without an amount lets the customer type it.
   const amountOk = (amountCents !== null && amountCents > 0) || (many && !amount.trim());
   const amountError = touched && !amountOk ? t.newInvoice.amountInvalid : null;
+  const inUsd = currency !== "USD" && amountCents ? usd(((amountCents / 100) * Number(usd_rate)).toFixed(2)) : null;
+  const amountHint = inUsd ? (many ? t.newInvoice.rateEach(inUsd) : t.newInvoice.rateNow(inUsd)) : many ? t.reusable.amountHint : undefined;
   const slugOk = !slug || /^[a-z0-9-]{3,40}$/.test(slug);
 
   const submitMany = async () => {
@@ -56,6 +70,7 @@ export function CreateInvoiceModal({ open, reusable, onClose }: { open: boolean;
       api.createLink({
         title: description.trim(),
         amount: amountCents ? (amountCents / 100).toFixed(2) : undefined,
+        currency,
         slug: slug || undefined,
         success_url: successUrl.trim() || undefined,
       }),
@@ -74,6 +89,7 @@ export function CreateInvoiceModal({ open, reusable, onClose }: { open: boolean;
     const inv = await act.run(() =>
       api.createInvoice({
         amount: (amountCents / 100).toFixed(2),
+        currency,
         description: description.trim() || undefined,
         order_id: order.trim() || undefined,
         expires_in: TTL[ttl],
@@ -88,9 +104,10 @@ export function CreateInvoiceModal({ open, reusable, onClose }: { open: boolean;
 
   const done = created ?? createdMany;
   if (done) {
+    const shown = created ? priceOf(created) : createdMany!.amount && sum(createdMany!.amount, createdMany!.currency);
     const url = created ? created.checkout_url : createdMany!.url;
     return (
-      <Modal open={open} onClose={onClose} title={t.newInvoice.createdTitle(done.amount ? usd(done.amount) : t.reusable.anyAmount)}>
+      <Modal open={open} onClose={onClose} title={t.newInvoice.createdTitle(shown || t.reusable.anyAmount)}>
         <div className="a-stack">
           <p className="a-text">{created ? t.newInvoice.sendLink : t.reusable.sendLink}</p>
           <div className="a-linkbox">
@@ -145,7 +162,8 @@ export function CreateInvoiceModal({ open, reusable, onClose }: { open: boolean;
           />
           <span className="a-hint">{many ? t.newInvoice.manyHint : t.newInvoice.onceHint}</span>
         </div>
-        <Field label={t.newInvoice.amount} error={amountError} hint={many ? t.reusable.amountHint : undefined}>
+        <Field label={t.newInvoice.amount} error={amountError} hint={amountHint}>
+          <div className="a-row a-sum-row">
           <input
             className="a-input a-mono"
             inputMode="decimal"
@@ -155,6 +173,22 @@ export function CreateInvoiceModal({ open, reusable, onClose }: { open: boolean;
             autoFocus
             aria-invalid={!!amountError}
           />
+          <select
+            className="a-select"
+            aria-label={t.newInvoice.currency}
+            value={currency}
+            onChange={(e) => {
+              setWanted(e.target.value);
+              localStorage.setItem(CURRENCY_KEY, e.target.value);
+            }}
+          >
+            {rates.map((r) => (
+              <option key={r.currency} value={r.currency}>
+                {r.currency} — {names.of(r.currency)}
+              </option>
+            ))}
+          </select>
+          </div>
         </Field>
         <Field label={t.newInvoice.description} hint={t.newInvoice.descriptionHint} error={many && touched && !description.trim() ? t.reusable.titleNeeded : null}>
           <input

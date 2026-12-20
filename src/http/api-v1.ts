@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { checkApiKey } from "../auth/owner.js";
 import type { DB } from "../db/index.js";
-import { formatCents, parseUsdCents } from "../money/decimal.js";
+import { formatCents } from "../money/decimal.js";
 import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
 import { getRules } from "../invoices/rules.js";
 import { customerFeeCents } from "../invoices/network-fee.js";
@@ -17,7 +17,8 @@ import {
 import { ApiError } from "./errors.js";
 import type { AppContext } from "./app.js";
 import { networkAvailable } from "../chain/available.js";
-import { CustomerId, LinkBody, Url } from "./schemas.js";
+import { currencies, priceToCents } from "../rates/fiat.js";
+import { Currency, CustomerId, LinkBody, Url } from "./schemas.js";
 import { createLink, linkToApi, listLinks } from "../invoices/links.js";
 import { depositAddress, depositAddressToApi } from "../invoices/deposits.js";
 
@@ -26,6 +27,7 @@ const NetworkEnum = z.enum(NETWORK_IDS as [NetworkId, ...NetworkId[]]);
 const CreateInvoice = z
   .object({
     amount: z.string(),
+    currency: Currency.optional(),
     order_id: z.string().max(128).optional(),
     description: z.string().max(500).optional(),
     metadata: z.record(z.string(), z.unknown()).refine((m) => JSON.stringify(m).length <= 16_000, "metadata can hold up to 16,000 characters of JSON").optional(),
@@ -56,17 +58,11 @@ export async function registerApiV1(api: FastifyInstance, ctx: AppContext): Prom
   api.post("/invoices", async (req, reply) =>
     idempotent(db, req, reply, now(), () => {
       const body = CreateInvoice.parse(req.body);
-      let amountCents: number;
-      try {
-        amountCents = parseUsdCents(body.amount);
-      } catch (err) {
-        throw new ApiError(400, "invalid_amount", (err as Error).message);
-      }
       const inv = wrap(() =>
         createInvoice(
           db,
           {
-            amountCents,
+            ...priceToCents(db, body.amount, body.currency, now()),
             orderId: body.order_id,
             description: body.description,
             metadata: body.metadata,
@@ -126,6 +122,9 @@ export async function registerApiV1(api: FastifyInstance, ctx: AppContext): Prom
     const d = wrap(() => depositAddress(db, ctx.keyring, b.customer_id, b.network, now()));
     return depositAddressToApi(db, d, ctx.publicUrl);
   });
+
+  /** What `currency` can be right now. */
+  api.get("/currencies", async () => ({ data: currencies(db, now()) }));
 
   api.get("/networks", async () => {
     const rules = getRules(db);

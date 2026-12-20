@@ -705,7 +705,7 @@ function DoneStep({ selected, twoFa, onBack, onFinish }: { selected: NetworkId[]
     const inv = await see.run(async () => {
       const { rules } = await api.rules();
       const mins = rules.enabledNetworks.map((n) => rules.minAmountCents[n]);
-      return api.createInvoice({ amount: cents(Math.max(100, Math.min(...mins))), description: t.setup.testInvoice });
+      return api.createInvoice({ amount: cents(Math.max(100, Math.min(...mins))), currency: "USD", description: t.setup.testInvoice });
     });
     if (!inv) return tab?.close();
     setCheckout(inv.checkout_url);

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { api, type Invoice, type Sweep, type WebhookEvent } from "../api";
-import { addressUrl, assetOf, chainOf, coin, dt, explorerName, shortHash, statusBadge, txUrl, usd } from "../fmt";
+import { addressUrl, assetOf, chainOf, coin, dt, explorerName, priceOf, shortHash, statusBadge, txUrl, usd } from "../fmt";
 import { NetLabel } from "../NetworkMode";
 import { Link } from "../router";
 import { Page } from "../Shell";
@@ -96,9 +96,17 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
         )}
 
         <Card title={t.card.sum}>
-          <div className="a-huge">{usd(inv.amount)}</div>
+          <div className="a-huge">{priceOf(inv)}</div>
           <div className="a-kvs">
-            <KV k={t.card.price} v={<span className="a-num">{usd(inv.amount)}</span>} />
+            <KV
+              k={t.card.price}
+              v={
+                <span>
+                  <span className="a-num">{usd(inv.amount)}</span>
+                  {inv.price && <span className="a-sec"> · 1 {inv.price.currency} = ${inv.price.rate.replace(/^(\d+\.0*\d{1,4}).*/, "$1")}</span>}
+                </span>
+              }
+            />
             {addr && (
               <KV
                 k={t.card.networkFee(chainOf(addr.network))}

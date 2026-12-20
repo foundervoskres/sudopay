@@ -10,7 +10,7 @@ import { getOwner, setPassword, setTotpSecret, validatePassword } from "../auth/
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "../auth/totp.js";
 import { isTronAddress, seedPath, tronAddressFromEvmBytes, type Keyring } from "../chain/keys.js";
 import { isTestnet, tokenChain, TOKEN_NETWORKS } from "../chain/chains.js";
-import { formatCents, fromUnits, parseUsdCents } from "../money/decimal.js";
+import { formatCents, fromUnits } from "../money/decimal.js";
 import { NETWORK_IDS, NETWORKS, type NetworkId } from "../money/networks.js";
 import { getRules, saveRules, sweepThresholdCents, type Rules } from "../invoices/rules.js";
 import { gasSpentSince, networkFee } from "../invoices/network-fee.js";
@@ -22,7 +22,8 @@ import { gasBalances, hostPaysGas, lowGas, transferCosts } from "../sweep/gas.js
 import { depositAddress, depositAddressToApi, listDeposits, ORPHAN_SQL, resolvePayment, type DepositAddress } from "../invoices/deposits.js";
 import { createLink, linkToApi, listLinks, setLinkActive } from "../invoices/links.js";
 import { networkAvailable, networkReadable } from "../chain/available.js";
-import { CustomerId, LinkBody } from "./schemas.js";
+import { currencies, priceToCents } from "../rates/fiat.js";
+import { Currency, CustomerId, LinkBody } from "./schemas.js";
 import { connectBot, disconnectBot, getTelegram, notify, setTelegramLang, telegramLang } from "../notify/telegram.js";
 import { getUpdate } from "../notify/updates.js";
 import { collectAddressChanged, walletKeyChanged } from "../notify/messages.js";
@@ -169,26 +170,23 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
 
   app.get("/invoices/:id", async (req) => invoiceToApi(db, (req.params as { id: string }).id, ctx.publicUrl));
 
+  app.get("/currencies", async () => ({ data: currencies(db, now()) }));
+
   /** "Create invoice" in the admin: the main scenario for merchants without an integration. */
   app.post("/invoices", async (req) => {
     const b = z
       .object({
         amount: z.string(),
+        currency: Currency.optional(),
         description: z.string().trim().max(500).optional(),
         order_id: z.string().trim().max(128).optional(),
         /** Time to pay, seconds; the rules' timer when absent. */
         expires_in: z.number().int().min(300).max(7 * 24 * 3600).optional(),
       })
       .parse(req.body);
-    let amountCents: number;
-    try {
-      amountCents = parseUsdCents(b.amount);
-    } catch (err) {
-      throw new ApiError(400, "invalid_amount", (err as Error).message);
-    }
     const inv = createInvoice(
       db,
-      { amountCents, description: b.description || undefined, orderId: b.order_id || undefined, expiresInSec: b.expires_in },
+      { ...priceToCents(db, b.amount, b.currency, now()), description: b.description || undefined, orderId: b.order_id || undefined, expiresInSec: b.expires_in },
       now(),
     );
     return invoiceToApi(db, inv.id, ctx.publicUrl);

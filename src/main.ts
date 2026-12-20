@@ -8,6 +8,7 @@ import { hostedDefaults, releaseFromHosting } from "./hosted.js";
 import { seedDemo } from "./demo.js";
 import { randomToken } from "./auth/tokens.js";
 import { buildApp } from "./http/app.js";
+import { refreshFiat } from "./rates/fiat.js";
 import { refreshRates } from "./rates/rates.js";
 import { deliverDue } from "./webhooks/outbox.js";
 import { Keyring, loadOrCreateMnemonic } from "./chain/keys.js";
@@ -94,6 +95,7 @@ async function main() {
   const stopBackups = cfg.demo ? () => undefined : scheduleBackups(db, cfg.backupDir, log);
   const loops = [
     every(60_000, () => refreshRates(db, { log })),
+    every(10 * 60_000, () => refreshFiat(db, { log })),
     every(2_000, () => deliverDue(db)),
     ...WATCHED_NETWORKS.map((network) =>
       every(5_000, async () => {

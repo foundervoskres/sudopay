@@ -3,7 +3,7 @@
 Base URL: your SudoPay address, for example `https://pay.example.com/v1`.
 
 - **Key:** `Authorization: Bearer sk_...`. Create it in the admin: API in the menu. There is one key; a new one replaces the old one.
-- **Money** is sent and returned as strings: `"149.00"`. Amounts are in USD; payments also carry the amount in the coin.
+- **Money** is sent and returned as strings: `"149.00"`. Amounts are in USD; payments also carry the amount in the coin. Prices can be [in other currencies](#other-currencies).
 - **Errors:** `{ "error": { "code": "amount_too_small", "message": "Minimum amount is $5.00" } }`.
 - **Retries:** send an `Idempotency-Key` header (any unique string, such as your order id) when you create something. The same key with the same body returns the first answer instead of creating a second invoice. Keys live for 24 hours.
 
@@ -21,7 +21,8 @@ curl https://pay.example.com/v1/invoices \
 
 | Field | | |
 |---|---|---|
-| `amount` | required | USD, like `"149.00"` |
+| `amount` | required | like `"149.00"` |
+| `currency` | | what `amount` is in, like `"EUR"`; default is `"USD"` |
 | `order_id` | | your order number, up to 128 characters |
 | `description` | | shown to the customer, up to 500 characters |
 | `metadata` | | any JSON object up to 16,000 characters, returned as is |
@@ -37,6 +38,7 @@ Send the customer to `checkout_url` from the answer:
   "status": "new",
   "amount": "149.00",
   "currency": "USD",
+  "price": null,
   "received": "0.00",
   "overpaid_amount": "0.00",
   "late": false,
@@ -72,6 +74,20 @@ Send the customer to `checkout_url` from the answer:
 }
 ```
 
+### Other currencies
+
+Send the price as your shop shows it: `"amount": "19.99", "currency": "EUR"`. SudoPay converts it once, when the invoice is made, and counts everything in USD. So in the answer and in webhooks `amount`, `received` and the rest are in USD, and what you sent is in `price`:
+
+```json
+{
+  "amount": "21.33",
+  "currency": "USD",
+  "price": { "amount": "19.99", "currency": "EUR", "rate": "1.06690196716" }
+}
+```
+
+The customer sees the price in your currency. `GET /v1/currencies` lists about 150 currencies that can be used right now, with `usd_rate` (USD for one unit). Rates update every hour from two independent sources; a currency they don't agree on is left out, and asking for it is `rate_unavailable`.
+
 ### Read: `GET /v1/invoices/:id`, `GET /v1/invoices`
 
 The list takes `status` (several with commas), `order_id`, `limit` (up to 100, default 20) and `before`. It answers `{ "data": [...], "next": "inv_..." }`: pass `next` as `before` to get the following page; `null` means there is nothing more.
@@ -104,7 +120,7 @@ An `expired` invoice can still become `paid`: transfers that arrive within 24 ho
 { "title": "Consultation, 1 hour", "amount": "60.00", "slug": "consultation" }
 ```
 
-Only `title` is required. Without `amount` the customer types it; without `slug` you get a random one. `success_url` is optional. `GET /v1/links` returns them all with `paid_count` and `paid_total`. In the admin they are in Invoices → Reusable, with a switch for each.
+Only `title` is required. Without `amount` the customer types it; with `currency` the price is in that currency, converted at a fresh rate for every payment; without `slug` you get a random one. `success_url` is optional. `GET /v1/links` returns them all with `paid_count` and `paid_total`. In the admin they are in Invoices → Reusable, with a switch for each.
 
 ## Deposits
 
@@ -176,6 +192,7 @@ Ready receivers without dependencies: [Node](../examples/webhook.mjs), [Python](
 | `not_found` (404) | no such invoice |
 | `invalid_request`, `invalid_amount` | the body doesn't match this page; `message` says where |
 | `amount_too_small` | below the minimum of every network |
+| `rate_unavailable` | there is no reliable exchange rate for this `currency` right now |
 | `network_disabled`, `network_unavailable` | the network is off in the admin, or not set up |
 | `not_cancellable` | money has already arrived |
 | `paused` | hosted shops only: the hosting is not paid for, so no new invoices or addresses |

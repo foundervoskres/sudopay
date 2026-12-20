@@ -31,6 +31,10 @@ export interface InvoiceRow {
   accepted_manually: number;
   /** The payment link it was made from. */
   link_id: string | null;
+  /** The price in the shop's currency; null when it is in USD. */
+  price: string | null;
+  currency: string | null;
+  price_rate: string | null;
   updated_at: number;
 }
 
@@ -60,6 +64,8 @@ interface PaymentRow {
 
 export interface CreateInvoiceInput {
   amountCents: number;
+  /** From priceToCents(), when the price isn't in USD. */
+  price?: { amount: string; currency: string; rate: string };
   orderId?: string;
   description?: string;
   metadata?: Record<string, unknown>;
@@ -121,13 +127,16 @@ export function createInvoice(db: DB, input: CreateInvoiceInput, now = Date.now(
     refund_tx: null,
     accepted_manually: 0,
     link_id: input.linkId ?? null,
+    price: input.price?.amount ?? null,
+    currency: input.price?.currency ?? null,
+    price_rate: input.price?.rate ?? null,
     updated_at: now,
   };
   db.prepare(
     `INSERT INTO invoices (id, status, amount_cents, order_id, description, metadata, networks, success_url,
-       cancel_url, created_at, expires_at, late_until, paid_at, late, received_cents, link_id, updated_at)
+       cancel_url, created_at, expires_at, late_until, paid_at, late, received_cents, link_id, price, currency, price_rate, updated_at)
      VALUES (@id, @status, @amount_cents, @order_id, @description, @metadata, @networks, @success_url,
-       @cancel_url, @created_at, @expires_at, @late_until, @paid_at, @late, @received_cents, @link_id, @updated_at)`,
+       @cancel_url, @created_at, @expires_at, @late_until, @paid_at, @late, @received_cents, @link_id, @price, @currency, @price_rate, @updated_at)`,
   ).run(row);
   return row;
 }
@@ -277,7 +286,7 @@ function notifyStatus(db: DB, inv: InvoiceRow, r: { status: InvoiceStatus; recei
   const payments = paymentsOf(db, inv.id).filter((p) => p.status !== "dropped");
   if (r.status === "paid") {
     const only = payments.length === 1 ? payments[0]! : null;
-    notify(db, paid, { invoice: inv, amountCents: inv.amount_cents, late: r.late, payments, txUrl: only && explorerUrl(db, only.network, only.tx_hash) });
+    notify(db, paid, { invoice: inv, amountCents: inv.amount_cents, price: priceOf(inv), late: r.late, payments, txUrl: only && explorerUrl(db, only.network, only.tx_hash) });
   } else if (r.status === "underpaid") {
     const totalCents = dueAddress(addressesOf(db, inv.id), payments)?.total_cents ?? inv.amount_cents;
     notify(db, underpaid, { invoice: inv, receivedCents: r.receivedCents, totalCents });
@@ -302,6 +311,9 @@ function paymentsOf(db: DB, id: string): PaymentRow[] {
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
+/** What the shop asked for, when it isn't in USD. */
+export const priceOf = (inv: InvoiceRow) => (inv.price && inv.currency && inv.price_rate ? { amount: inv.price, currency: inv.currency, rate: inv.price_rate } : null);
+
 /** Public API shape. Amounts are strings; coin amounts use the coin's own decimals. */
 export function invoiceToApi(db: DB, id: string, checkoutBase?: string) {
   const inv = getInvoiceRow(db, id);
@@ -315,6 +327,7 @@ export function invoiceToApi(db: DB, id: string, checkoutBase?: string) {
     status: inv.status,
     amount: formatCents(inv.amount_cents),
     currency: "USD",
+    price: priceOf(inv),
     received: formatCents(inv.received_cents),
     overpaid_amount: formatCents(overpaidCents),
     late: inv.late === 1,

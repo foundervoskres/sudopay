@@ -186,6 +186,12 @@
   gap: 12px;
   min-width: 0;
 }
+.a-sum-row {
+  gap: 8px;
+}
+.a-sum-row .a-select {
+  flex: 0 1 46%;
+}
 .a-row.a-wrap {
   flex-wrap: wrap;
 }
@@ -2030,7 +2036,7 @@
   box-shadow: -12px 0 0 var(--inset), 12px 0 0 var(--inset);
 }
 .a-inv-table .a-tr {
-  grid-template-columns: 100px 96px minmax(120px, 1fr) 160px 200px 90px;
+  grid-template-columns: 100px 96px minmax(120px, 1fr) 160px 190px 116px;
 }
 .a-link-table .a-tr {
   grid-template-columns: minmax(120px, 1.3fr) 110px minmax(150px, 1.2fr) 130px 60px;
@@ -3260,7 +3266,7 @@
     gap: 10px;
   }
   .a-inv-table .a-tr {
-    grid-template-columns: 88px 72px minmax(80px, 1fr) 136px 170px 80px;
+    grid-template-columns: 88px 72px minmax(80px, 1fr) 132px 156px 108px;
   }
   .a-addr-table .a-tr {
     grid-template-columns: minmax(80px, 1fr) 110px 200px 240px;
@@ -3278,7 +3284,7 @@
 }
 @media (min-width: 861px) and (max-width: 980px) {
   .a-inv-table .a-tr {
-    grid-template-columns: 84px 88px 130px minmax(150px, 1fr) 76px;
+    grid-template-columns: 84px 88px 126px minmax(140px, 1fr) 104px;
   }
   .a-hook-table .a-tr {
     grid-template-columns: 84px minmax(130px, 1fr) 80px 118px 130px;
