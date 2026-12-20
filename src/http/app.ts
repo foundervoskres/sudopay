@@ -98,7 +98,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     const csp = (frames: "'none'" | "'self'") =>
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
       `connect-src 'self'; font-src 'self'; frame-ancestors ${frames}; base-uri 'none'; form-action 'self'`;
-    // Only the example checkout may be framed, and only by the admin itself (Settings → Shop).
+    // Only the example checkout may be framed, and only by the admin itself (Settings → Payment page).
     const page = (req: FastifyRequest, reply: FastifyReply) =>
       reply
         .header("cache-control", "no-store")

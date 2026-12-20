@@ -58,7 +58,7 @@ const ru = {
   },
 
   settings: {
-    shop: "Магазин",
+    shop: "Страница оплаты",
     rules: "Правила оплаты",
     telegram: "Telegram",
     access: "Доступ",
@@ -249,7 +249,7 @@ const ru = {
     wallet: "Адреса для сбора",
     walletSub: "куда собирать USDT после оплаты",
     walletDone: "заданы",
-    shop: "Магазин",
+    shop: "Страница оплаты",
     shopSub: "название, логотип, цвет",
     payment: "Первый платёж",
     paymentSub: "создайте счёт на $1 и оплатите сами: проверите весь путь",
@@ -529,7 +529,7 @@ const ru = {
   },
 
   shop: {
-    how: "Название, логотип и цвет видит клиент на странице оплаты. Контакт поддержки показывается в каждом состоянии счёта.",
+    how: "Название, логотип и цвет, которые видит клиент, когда платит. Контакт поддержки показывается в каждом состоянии счёта.",
     preview: "Так видит клиент. Счёт для примера.",
     screenNet: "Выбор сети",
     screenPay: "Оплата",
@@ -1119,7 +1119,7 @@ const en: ADict = {
   },
 
   settings: {
-    shop: "Shop",
+    shop: "Payment page",
     rules: "Payment rules",
     telegram: "Telegram",
     access: "Access",
@@ -1310,7 +1310,7 @@ const en: ADict = {
     wallet: "Collection addresses",
     walletSub: "where USDT is collected after payment",
     walletDone: "set",
-    shop: "Shop",
+    shop: "Payment page",
     shopSub: "name, logo, color",
     payment: "First payment",
     paymentSub: "create a $1 invoice and pay it yourself to check the whole way",
@@ -1589,7 +1589,7 @@ const en: ADict = {
   },
 
   shop: {
-    how: "The customer sees the name, logo and color on the payment page. The support contact is shown in every invoice state.",
+    how: "The name, logo and color the customer sees when paying. The support contact is shown in every invoice state.",
     preview: "What the customer sees. The invoice is an example.",
     screenNet: "Network",
     screenPay: "Payment",

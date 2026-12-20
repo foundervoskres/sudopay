@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Invoice, Shop } from "./api";
 import { App } from "./App";
 
-// /pay/preview: the real checkout with a made-up invoice, shown in a frame in Settings → Shop.
+// /pay/preview: the real checkout with a made-up invoice, shown in a frame in Settings → Payment page.
 // The admin sends the form as it is being filled; nothing is read from or written to the server.
 
 export interface PreviewState {
