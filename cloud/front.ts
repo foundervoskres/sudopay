@@ -2,6 +2,7 @@ import { shopUrl } from "./docker.js";
 import type { CloudConfig } from "./config.js";
 import { Html, html, MARK } from "./html.js";
 import { pages, type Lang } from "./texts.js";
+import { legal, LEGAL_PAGES, type LegalPage } from "./legal.js";
 
 export const GITHUB = "https://github.com/foundervoskres/sudopay";
 
@@ -36,9 +37,15 @@ export function front(cfg: CloudConfig, lang: Lang): Html {
 
 const CURRENT = new Html(' aria-current="true"');
 
+/** The terms or the privacy page. */
+export function legalPage(name: LegalPage, lang: Lang): Html {
+  const { title, parts } = legal[lang][name];
+  return html`<article><h1>${title}</h1><p class="note">${legal[lang].updated}</p>${parts.map(([h, ...text]) => html`<h2>${h}</h2>${text.map((p) => html`<p>${p}</p>`)}`)}</article>`;
+}
+
 /** Under every page of the cloud. */
 export const foot = (lang: Lang): Html =>
-  html`<footer><a href="${GITHUB}">GitHub</a><a href="${GITHUB}/blob/main/docs/API.md">API</a><a href="mailto:hello@sudopay.app">hello@sudopay.app</a><span>${pages[lang].madeBy} <a href="https://moway.dev/${lang}/">MOWAY</a></span></footer>`;
+  html`<footer><a href="${GITHUB}">GitHub</a><a href="${GITHUB}/blob/main/docs/API.md">API</a>${LEGAL_PAGES.map((p) => html`<a href="/${p}?lang=${lang}">${legal[lang][p].link}</a>`)}<a href="mailto:hello@sudopay.app">hello@sudopay.app</a><span>${pages[lang].madeBy} <a href="https://moway.dev/${lang}/">MOWAY</a></span></footer>`;
 
-export const head = (lang: Lang): Html =>
-  html`<header><a class="logo" href="/?lang=${lang}">${MARK}sudopay</a><nav>${(["en", "ru"] as const).map((l) => html`<a href="/?lang=${l}" lang="${l}"${l === lang ? CURRENT : ""}>${l.toUpperCase()}</a>`)}</nav></header>`;
+export const head = (lang: Lang, path = "/"): Html =>
+  html`<header><a class="logo" href="/?lang=${lang}">${MARK}sudopay</a><nav>${(["en", "ru"] as const).map((l) => html`<a href="${path}?lang=${l}" lang="${l}"${l === lang ? CURRENT : ""}>${l.toUpperCase()}</a>`)}</nav></header>`;

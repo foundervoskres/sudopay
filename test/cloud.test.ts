@@ -92,6 +92,17 @@ it("sign-up: a letter, a button, then the shop's own wizard with the code in the
   expect(new Set(opened)).toEqual(new Set(["coffee"])); // the browser is sent there only once HTTPS works
 });
 
+it("the terms and the privacy page are under every page, in both languages", async () => {
+  const front = (await app.inject("/?lang=en")).body;
+  for (const [page, en, ru] of [["terms", "$29 a month", "$29 в месяц"], ["privacy", "seed phrase is never asked for", "Сид-фразу"]] as const) {
+    expect(front).toContain(`href="/${page}?lang=en"`);
+    expect((await app.inject(`/${page}?lang=en`)).body).toContain(en);
+    const body = (await app.inject(`/${page}?lang=ru`)).body;
+    expect(body).toContain(ru);
+    expect(body).toContain(`href="/${page}?lang=en"`); // the language switch stays on the page
+  }
+});
+
 it("front page: the form, the demo, both languages, its own files", async () => {
   const ru = (await app.inject("/?lang=ru")).body;
   expect(ru).toContain('action="/signup?lang=ru"');

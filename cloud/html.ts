@@ -52,6 +52,7 @@ const CARD = `
 body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:var(--side)}
 main{width:calc(100% - 32px);max-width:440px;margin:auto;padding:32px;background:var(--page);border:1px solid var(--bord);border-radius:20px}
 main>:last-child{margin-bottom:0}
+main:has(article){max-width:720px;margin:20px auto auto}h2{font-size:17px;margin:28px 0 6px}article p{margin-bottom:10px}
 h1{font-size:24px;letter-spacing:-.015em}p{overflow-wrap:anywhere;text-wrap:pretty}p b{color:var(--ink);font-weight:600}
 form{margin:24px 0 16px}
 .ic{display:grid;place-items:center;width:48px;height:48px;margin-bottom:20px;border-radius:14px;background:var(--inset);color:var(--accT)}.ic svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
