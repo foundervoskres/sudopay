@@ -38,7 +38,7 @@ Four ways to get paid: an invoice over the API, an invoice made by hand in the a
 
 ## Install
 
-You need a Linux server (1 vCPU, 1 GB RAM is enough) and a domain.
+You need a Linux server (1 vCPU, 2 GB RAM is enough) and a domain.
 
 1. Add an A record for a subdomain, like `pay.example.com`, pointing to the server's IP.
 2. Run on the server as root:
