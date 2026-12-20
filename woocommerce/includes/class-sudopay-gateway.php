@@ -62,16 +62,6 @@ class SudoPay_Gateway extends WC_Payment_Gateway {
 				'default' => __( 'You will choose the coin on the next page.', 'sudopay-crypto-payments-for-woocommerce' ),
 			),
 		);
-		if ( 'USD' !== get_woocommerce_currency() ) {
-			$this->form_fields['usd_rate'] = array(
-				/* translators: %s: the shop's currency, like EUR */
-				'title'       => sprintf( __( '1 %s in USD', 'sudopay-crypto-payments-for-woocommerce' ), get_woocommerce_currency() ),
-				'type'        => 'text',
-				'placeholder' => '1.08',
-				'description' => __( 'SudoPay invoices are in USD, and your shop is not. Prices are converted at this rate. It does not update by itself.', 'sudopay-crypto-payments-for-woocommerce' ),
-				'default'     => '',
-			);
-		}
 	}
 
 	private function webhook_hint() {
@@ -88,10 +78,15 @@ class SudoPay_Gateway extends WC_Payment_Gateway {
 	public function process_admin_options() {
 		$saved = parent::process_admin_options();
 		if ( '' !== $this->get_option( 'url' ) && '' !== $this->get_option( 'api_key' ) ) {
-			$answer = $this->api( 'GET', '/v1/networks' );
+			delete_transient( 'sudopay_currencies' );
+			$answer   = $this->api( 'GET', '/v1/networks' );
+			$currency = get_woocommerce_currency();
 			if ( is_wp_error( $answer ) ) {
 				/* translators: %s: the reason */
 				WC_Admin_Settings::add_error( sprintf( __( "Can't connect to SudoPay: %s", 'sudopay-crypto-payments-for-woocommerce' ), $answer->get_error_message() ) );
+			} elseif ( ! $this->converts( $currency ) ) {
+				/* translators: %s: the shop's currency, like EUR */
+				WC_Admin_Settings::add_error( sprintf( __( 'Connected, but SudoPay has no exchange rate for %s, so crypto is hidden at checkout. Other currencies than USD need SudoPay 1.3.0 or newer.', 'sudopay-crypto-payments-for-woocommerce' ), $currency ) );
 			} else {
 				WC_Admin_Settings::add_message( __( 'Connected to SudoPay.', 'sudopay-crypto-payments-for-woocommerce' ) );
 			}
@@ -100,35 +95,54 @@ class SudoPay_Gateway extends WC_Payment_Gateway {
 	}
 
 	public function is_available() {
-		return parent::is_available() && '' !== $this->get_option( 'url' ) && '' !== $this->get_option( 'api_key' ) && $this->rate( get_woocommerce_currency() ) > 0;
+		return parent::is_available() && '' !== $this->get_option( 'url' ) && '' !== $this->get_option( 'api_key' ) && $this->converts( get_woocommerce_currency() );
 	}
 
-	private function rate( $currency ) {
-		return 'USD' === $currency ? 1.0 : (float) str_replace( ',', '.', $this->get_option( 'usd_rate', '' ) );
+	/**
+	 * Whether SudoPay can convert prices in this currency: it keeps the rates, the plugin only sends the price.
+	 * Asked once an hour; a server that didn't answer is asked again in a minute.
+	 */
+	private function converts( $currency ) {
+		if ( 'USD' === $currency ) {
+			return true;
+		}
+		$list = get_transient( 'sudopay_currencies' );
+		if ( ! is_array( $list ) ) {
+			$answer = $this->api( 'GET', '/v1/currencies' );
+			$list   = is_wp_error( $answer ) ? array() : wp_list_pluck( $answer['data'], 'currency' );
+			set_transient( 'sudopay_currencies', $list, $list ? HOUR_IN_SECONDS : MINUTE_IN_SECONDS );
+		}
+		return in_array( $currency, $list, true );
 	}
 
 	public function process_payment( $order_id ) {
-		$order  = wc_get_order( $order_id );
-		$amount = number_format( $order->get_total() * $this->rate( $order->get_currency() ), 2, '.', '' );
-		$known  = $this->invoices( $order );
+		$order    = wc_get_order( $order_id );
+		$currency = $order->get_currency();
+		$amount   = number_format( $order->get_total(), 'USD' === $currency ? 2 : min( 3, wc_get_price_decimals() ), '.', '' );
+		$known    = $this->invoices( $order );
 
+		// A live invoice is used again, at the rate it was made with.
 		foreach ( $known as $inv ) {
-			if ( $inv['amount'] === $amount && $inv['total'] === $order->get_total() && in_array( $inv['status'], array( 'new', 'pending' ), true ) && $inv['expires'] > time() + 2 * MINUTE_IN_SECONDS ) {
+			if ( $inv['total'] === $order->get_total() && in_array( $inv['status'], array( 'new', 'pending' ), true ) && $inv['expires'] > time() + 2 * MINUTE_IN_SECONDS ) {
 				return $this->go( $inv['url'] );
 			}
 		}
 
+		$body = array(
+			'amount'      => $amount,
+			'order_id'    => (string) $order->get_order_number(),
+			'description' => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
+			'metadata'    => array( 'woocommerce_order' => $order->get_id() ),
+			'success_url' => $this->get_return_url( $order ),
+			'cancel_url'  => $order->get_checkout_payment_url(),
+		);
+		if ( 'USD' !== $currency ) {
+			$body['currency'] = $currency;
+		}
 		$inv = $this->api(
 			'POST',
 			'/v1/invoices',
-			array(
-				'amount'      => $amount,
-				'order_id'    => (string) $order->get_order_number(),
-				'description' => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
-				'metadata'    => array( 'woocommerce_order' => $order->get_id() ),
-				'success_url' => $this->get_return_url( $order ),
-				'cancel_url'  => $order->get_checkout_payment_url(),
-			),
+			$body,
 			// A lost answer must not make a second invoice.
 			$order->get_order_key() . '-' . count( $known ) . '-' . $amount
 		);
@@ -144,7 +158,6 @@ class SudoPay_Gateway extends WC_Payment_Gateway {
 
 		$known[ $inv['id'] ] = array(
 			'status'  => $inv['status'],
-			'amount'  => $amount,
 			'total'   => $order->get_total(),
 			'url'     => $inv['checkout_url'],
 			'expires' => strtotime( $inv['expires_at'] ),

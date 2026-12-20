@@ -9,17 +9,18 @@
 $sudopay = array();  // invoices by id, as SudoPay would return them
 $asked   = array();  // requests the plugin made
 $down    = false;
+$converts = null;    // currencies SudoPay has rates for; null: it doesn't know the question
 
 update_option( 'woocommerce_currency', 'USD' );
 $gateway = WC()->payment_gateways()->payment_gateways()['sudopay'];
-$gateway->settings = array_merge( $gateway->settings, array( 'enabled' => 'yes', 'url' => 'https://pay.test/', 'api_key' => 'sk_test', 'usd_rate' => '' ) );
+$gateway->settings = array_merge( $gateway->settings, array( 'enabled' => 'yes', 'url' => 'https://pay.test/', 'api_key' => 'sk_test' ) );
 $gateway->enabled  = 'yes';
 
 add_filter( 'pre_wp_mail', '__return_true' );
 add_filter( 'woocommerce_payment_complete_order_status', fn() => 'processing' ); // an order without goods would be "completed"
 add_filter(
 	'pre_http_request',
-	function ( $pre, $args, $url ) use ( &$sudopay, &$asked, &$down ) {
+	function ( $pre, $args, $url ) use ( &$sudopay, &$asked, &$down, &$converts ) {
 		if ( 0 !== strpos( $url, 'https://pay.test/v1/' ) ) {
 			return $pre;
 		}
@@ -28,6 +29,9 @@ add_filter(
 			return new WP_Error( 'http_request_failed', 'timeout' );
 		}
 		$reply = fn( $code, $data ) => array( 'response' => array( 'code' => $code, 'message' => '' ), 'headers' => array(), 'cookies' => array(), 'body' => wp_json_encode( $data ) );
+		if ( strpos( $url, '/v1/currencies' ) && null !== $converts ) {
+			return $reply( 200, array( 'data' => array_map( fn( $c ) => array( 'currency' => $c, 'usd_rate' => '1.1' ), $converts ) ) );
+		}
 		if ( 'POST' === $args['method'] ) {
 			$b = json_decode( $args['body'], true );
 			if ( (float) $b['amount'] < 1 ) {
@@ -151,10 +155,24 @@ $is( 'too small: the customer sees why', wc_get_notices( 'error' )[0]['notice'],
 wc_clear_notices();
 
 update_option( 'woocommerce_currency', 'EUR' );
-$is( 'EUR without a rate: not offered', $gateway->is_available(), false );
-$gateway->settings['usd_rate'] = '1,10';
-$is( 'EUR with a rate: offered', $gateway->is_available(), true );
-$is( 'and converted', $sudopay[ $invoice( $order( '19.99' ) ) ]['amount'], '21.99' );
+$offered = function ( $list ) use ( $gateway, &$converts ) {
+	delete_transient( 'sudopay_currencies' );
+	$converts = $list;
+	return $gateway->is_available();
+};
+$is( 'EUR, SudoPay is older than 1.3.0: not offered', $offered( null ), false );
+$is( 'EUR, no rate for it: not offered', $offered( array( 'USD', 'UAH' ) ), false );
+$is( 'EUR, there is a rate: offered', $offered( array( 'USD', 'EUR' ) ), true );
+$n = count( $asked );
+$gateway->is_available();
+$is( 'and not asked again on every page', count( $asked ), $n );
+$o = $order( '19.99' );
+$i = $invoice( $o );
+$is( 'the price goes as it is, with its currency', array( $sudopay[ $i ]['amount'], $sudopay[ $i ]['currency'] ), array( '19.99', 'EUR' ) );
+$is( 'pressing Pay again gives the same invoice', $invoice( $o ), $i );
+$hook( $i, 'paid' );
+$is( 'paid', $status( $o ), 'processing' );
+delete_transient( 'sudopay_currencies' );
 update_option( 'woocommerce_currency', 'USD' );
 
 echo $failed ? "$failed failed\n" : "all passed\n";

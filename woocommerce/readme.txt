@@ -36,7 +36,7 @@ SudoPay is an open-source payment gateway. This plugin connects your shop to it.
 
 = Good to know =
 
-* Invoices are in USD. If your shop uses another currency, you set the exchange rate in the settings, and it does not update by itself.
+* Invoices are in USD. If your shop uses another currency, SudoPay converts the price at a fresh rate (needs SudoPay 1.3.0 or newer). When it has no reliable rate for the currency, crypto is hidden at checkout.
 * Refunds are sent by you from your own wallet. The plugin can't return money.
 * Works with both the block checkout and the classic one.
 
@@ -57,7 +57,7 @@ Look at the webhook line in the plugin settings: it shows when SudoPay last call
 
 = The payment method isn't shown at checkout =
 
-It is hidden until the address and the key are filled in and, if the shop's currency is not USD, the exchange rate too.
+It is hidden until the address and the key are filled in. If the shop's currency is not USD, it is also hidden while SudoPay has no exchange rate for that currency: save the plugin settings to see whether it does.
 
 == External services ==
 
@@ -66,8 +66,9 @@ The plugin talks to one service: the SudoPay server whose address you enter in t
 * When a customer places an order with this payment method, the plugin sends the amount in USD, the order number, the shop's name and the links back to the shop (they contain the order key).
 * When SudoPay reports a change, and when the customer comes back from paying, the plugin asks for the status of that invoice.
 * When you save the settings, it asks for the list of networks to check the key.
+* If your shop's currency is not USD, it asks once an hour which currencies SudoPay can convert.
 
-The customer's name, email and address are not sent. The customer pays on a page of that SudoPay server. Code and documentation: [github.com/foundervoskres/sudopay](https://github.com/foundervoskres/sudopay).
+The customer's name, email and address are not sent. The customer pays on a page of that SudoPay server. Code and documentation: [github.com/foundervoskres/sudopay](https://github.com/foundervoskres/sudopay). For the hosted version: [terms](https://sudopay.app/terms), [privacy](https://sudopay.app/privacy).
 
 == Changelog ==
 
