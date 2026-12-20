@@ -9,7 +9,7 @@ import { createOrder, everPaid, orderPaid, pauseAt, PLANS, type Plan } from "./b
 import { allShops, shopByEmail, shopById, shopByName, type Shop } from "./db.js";
 import { shopUrl } from "./docker.js";
 import { foot, front, head } from "./front.js";
-import { html, page, type Html } from "./html.js";
+import { html, LETTER, LOCK, OOPS, page, SHOP, type Html } from "./html.js";
 import { letters, pages, type Lang, type PageError } from "./texts.js";
 import { alertAdmin, checkShop, news, type Deps } from "./watch.js";
 
@@ -81,7 +81,7 @@ export function buildCloud(d: Deps): FastifyInstance {
       d.log(`${req.method} ${req.routeOptions.url}: ${(err as Error).message}`);
       await alertAdmin(d, `${req.method} ${req.routeOptions.url} failed`, (err as Error).message).catch(() => undefined);
     }
-    return show(req, reply, t.err[code], html`<h1>${t.err[code]}</h1><p><a href="/">${cfg.url.replace(/^https?:\/\//, "")}</a></p>`, code === "broken" ? 500 : 400);
+    return show(req, reply, t.err[code], html`${OOPS}<h1>${t.err[code]}</h1><p><a class="button second" href="/">${t.toFront}</a></p>`, code === "broken" ? 500 : 400);
   });
 
   /** Form fields; anything else sent by a bot is an empty form. */
@@ -105,6 +105,12 @@ export function buildCloud(d: Deps): FastifyInstance {
     const link = db.prepare("SELECT * FROM links WHERE hash = ? AND expires_at > ?").get(sha256(String(token ?? "")), Date.now()) as Link | undefined;
     if (!link) throw new Refused("link");
     return link;
+  };
+
+  /** `to` is what was typed in: the page says the same whether such a shop exists or not. */
+  const sent = (req: FastifyRequest, reply: FastifyReply, text: string[], to: string, again: string) => {
+    const t = pages[langOf(req)];
+    return show(req, reply, t.sentTitle, html`${LETTER}<h1>${t.sentTitle}</h1><p>${text[0]!}<b>${to}</b>${text[1]!}</p><p class="note">${t.notThere} <a href="${again}">${t.otherEmail}</a>.</p>`);
   };
 
   // ---- sign-up ----------------------------------------------------------------
@@ -139,20 +145,20 @@ export function buildCloud(d: Deps): FastifyInstance {
       if (!existing && allShops(db).length >= cfg.maxShops) throw new Refused("full");
       await d.mail(email.data, letters[langOf(req)].signup(makeLink({ kind: "signup", email: email.data, name: existing?.name ?? name.data, lang: langOf(req) }, 24 * HOUR)));
     }
-    return show(req, reply, t.sentTitle, html`<h1>${t.sentTitle}</h1><p>${t.sent}</p>`);
+    return sent(req, reply, pages[langOf(req)].sentTo, email.data, "/");
   });
 
   // Mail scanners open links by themselves: opening shows a button, only the button does something.
   app.get("/open", (req, reply) => {
     const t = pages[langOf(req)];
     const token = (req.query as { t?: string }).t;
-    const { kind } = findLink(token);
+    const { kind, name } = findLink(token);
     const title = kind === "signup" ? t.openTitle : t.resetTitle;
     return show(
       req,
       reply,
       title,
-      html`<h1>${title}</h1>
+      html`${kind === "signup" ? SHOP : LOCK}<h1>${title}</h1>${kind === "signup" ? html`<p>${t.openText[0]!}<b>${new URL(shopUrl(cfg, name)).host}</b>${t.openText[1]!}</p>` : ""}
         <form method="post" action="/open"><input type="hidden" name="t" value="${token!}"><button>${kind === "signup" ? t.open : t.resetGo}</button></form>
         ${kind === "signup" ? html`<p class="note">${t.openNote}</p>` : ""}`,
     );
@@ -170,7 +176,7 @@ export function buildCloud(d: Deps): FastifyInstance {
     if (!shop) throw new Refused("link");
     db.prepare("DELETE FROM links WHERE hash = ?").run(sha256(token!)); // once
     const { username, password } = await host.resetPassword(shop);
-    return show(req, reply, t.resetTitle, html`<h1>${t.resetTitle}</h1><p>${t.username}: <b>${username}</b></p><p class="secret">${password}</p><p>${t.resetDone}</p><p class="note">${t.lost2fa}</p><p><a class="button" href="${shopUrl(cfg, shop.name)}/login">${t.login}</a></p>`);
+    return show(req, reply, t.resetTitle, html`${LOCK}<h1>${t.resetTitle}</h1><p>${t.username}: <b>${username}</b></p><p class="secret">${password}</p><p>${t.resetDone}</p><p class="note">${t.lost2fa}</p><p><a class="button" href="${shopUrl(cfg, shop.name)}/login">${t.login}</a></p>`);
   });
 
   /** The link works again while the wizard isn't finished: the shop is the same, only made once. */
@@ -204,7 +210,7 @@ export function buildCloud(d: Deps): FastifyInstance {
 
   app.get("/reset", (req, reply) => {
     const t = pages[langOf(req)];
-    return show(req, reply, t.resetTitle, html`<h1>${t.resetTitle}</h1><p>${t.resetText}</p><form method="post" action="/reset"><label>${t.email}<input name="email" type="email" required autocomplete="email" autofocus></label><button>${t.resetSend}</button></form>`);
+    return show(req, reply, t.resetTitle, html`${LOCK}<h1>${t.resetTitle}</h1><p>${t.resetText}</p><form method="post" action="/reset"><label>${t.email}<input name="email" type="email" required autocomplete="email" autofocus></label><button>${t.resetSend}</button></form>`);
   });
 
   app.post("/reset", async (req, reply) => {
@@ -218,8 +224,10 @@ export function buildCloud(d: Deps): FastifyInstance {
     // Before the wizard is finished there is no password yet: the link to the wizard again.
     if (shop && !shop.set_up) await d.mail(shop.email, letters[lang].signup(makeLink({ kind: "signup", email: shop.email, name: shop.name, lang }, 24 * HOUR)));
     else if (shop) await d.mail(shop.email, letters[lang].reset(makeLink({ kind: "reset", email: shop.email, name: shop.name, lang }, HOUR)));
-    return show(req, reply, t.sentTitle, html`<h1>${t.sentTitle}</h1><p>${t.sent}</p>`);
+    return sent(req, reply, pages[langOf(req)].sentReset, email.data, "/reset");
   });
+
+  const plan = ([name, note, price]: string[]) => html`${name!}${note ? html` <i>${note}</i>` : ""}<b>${price!}</b>`;
 
   // ---- paying for the hosting -------------------------------------------------
 
@@ -235,8 +243,8 @@ export function buildCloud(d: Deps): FastifyInstance {
       reply,
       title,
       html`<h1>${title}</h1><p>${(everPaid(db, shop.id) ? t.paidUntil : t.freeUntil)(shop.paid_until)} ${t.pauseFrom(pauseAt(shop.paid_until))}</p>
-        <p>${t.payJoke}</p>
-        <form method="post" action="/pay/${shop.name}"><button name="plan" value="month">${t.month}</button><button name="plan" value="year" class="second">${t.year}</button></form>
+        <form class="plans" method="post" action="/pay/${shop.name}"><button name="plan" value="month">${plan(t.month)}</button><button name="plan" value="year" class="second">${plan(t.year)}</button></form>
+        <p class="aside">${t.payJoke}</p>
         <p class="note">${t.payNote}</p>`,
     );
   });

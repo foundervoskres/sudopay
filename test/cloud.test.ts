@@ -142,13 +142,16 @@ it("doesn't tell who is registered, and resets the password once per link", asyn
   updateShop(db, 1, { set_up: 1 });
   const known = await post("/signup", { email: "coffee@example.com", name: "other" }, "a");
   const unknown = await post("/signup", { email: "b@example.com", name: "other" }, "b");
-  expect(known.body).toBe(unknown.body);
+  // Only the address they typed in differs.
+  expect(known.body).toContain("coffee@example.com");
+  expect(known.body.replace("coffee@example.com", "b@example.com")).toBe(unknown.body);
   expect(mails.at(-2)!.subject).toBe("You already have a SudoPay shop");
 
   const before = mails.length;
-  await post("/reset", { email: "nobody@example.com" });
+  const nobody = await post("/reset", { email: "nobody@example.com" });
   expect(mails).toHaveLength(before);
-  await post("/reset", { email: "coffee@example.com" });
+  const somebody = await post("/reset", { email: "coffee@example.com" });
+  expect(somebody.body.replace("coffee@example.com", "nobody@example.com")).toBe(nobody.body);
   const t = tokenFrom(mails.at(-1)!);
   const reset = (await post("/open", { t })).body;
   expect(reset).toContain("new-password");

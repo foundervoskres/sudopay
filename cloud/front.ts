@@ -1,6 +1,6 @@
 import { shopUrl } from "./docker.js";
 import type { CloudConfig } from "./config.js";
-import { html, MARK, type Html } from "./html.js";
+import { Html, html, MARK } from "./html.js";
 import { pages, type Lang } from "./texts.js";
 
 export const GITHUB = "https://github.com/foundervoskres/sudopay";
@@ -34,9 +34,11 @@ export function front(cfg: CloudConfig, lang: Lang): Html {
 <section class="own"><h2>${f.selfTitle}</h2><p>${f.selfText}</p><a href="${GITHUB}#install">${f.selfGo}</a></section>`;
 }
 
+const CURRENT = new Html(' aria-current="true"');
+
 /** Under every page of the cloud. */
 export const foot = (lang: Lang): Html =>
   html`<footer><a href="${GITHUB}">GitHub</a><a href="${GITHUB}/blob/main/docs/API.md">API</a><span>${pages[lang].madeBy} <a href="https://moway.dev/${lang}/">MOWAY</a></span></footer>`;
 
 export const head = (lang: Lang): Html =>
-  html`<header><a class="logo" href="/?lang=${lang}">${MARK}sudopay</a><nav><a href="/?lang=en" lang="en">EN</a><a href="/?lang=ru" lang="ru">RU</a></nav></header>`;
+  html`<header><a class="logo" href="/?lang=${lang}">${MARK}sudopay</a><nav>${(["en", "ru"] as const).map((l) => html`<a href="/?lang=${l}" lang="${l}"${l === lang ? CURRENT : ""}>${l.toUpperCase()}</a>`)}</nav></header>`;

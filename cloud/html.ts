@@ -9,6 +9,12 @@ type Piece = string | Html | Html[];
 const put = (v: Piece): string => (v instanceof Html ? v.text : Array.isArray(v) ? v.map(put).join("") : esc(v));
 export const html = (parts: TemplateStringsArray, ...values: Piece[]) => new Html(parts.reduce((out, p, i) => out + p + (i < values.length ? put(values[i]!) : ""), ""));
 
+const icon = (path: string) => new Html(`<span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg></span>`);
+export const LETTER = icon('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7.5 8 6 8-6"/>');
+export const SHOP = icon('<path d="M4 10v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M3 9l2-5h14l2 5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM10 20v-5h4v5"/>');
+export const LOCK = icon('<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>');
+export const OOPS = icon('<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16.2v.1"/>');
+
 /** "#", the same drawing as web/src/mark.ts. */
 export const MARK = new Html('<svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#4fc3c0" d="M24 24H41.5L40.5 41H23.5Z"/><path fill="currentColor" d="M19 5H29L24 59H14ZM7 18H60L58 28H5ZM41 5H51L46 59H36ZM6 37H59L57 47H4Z"/></svg>');
 
@@ -17,15 +23,14 @@ const face = (weight: number, set: string, range: string) =>
 const FONT = [400, 600].map((w) => face(w, "latin", "U+0-FF,U+2000-206F,U+2190-21FF") + face(w, "cyrillic", "U+400-45F,U+490-491,U+2116")).join("");
 
 const STYLE = `${FONT}
-:root{--page:#fff;--ink:#12272b;--sec:#5a6b6e;--bord:#d6dfdf;--inset:#f5f8f8;--acc:#4fc3c0;--accInk:#0d2b30;--accT:#0a6c74;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--page:#0f1b1e;--ink:#e9f2f1;--sec:#98aeae;--bord:#35494e;--inset:#15262a;--accT:#6fd3d0}}
+:root{--page:#fff;--ink:#12272b;--sec:#5a6b6e;--bord:#d6dfdf;--inset:#f5f8f8;--side:#fafbfb;--acc:#4fc3c0;--accInk:#0d2b30;--accT:#0a6c74;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--page:#0f1b1e;--ink:#e9f2f1;--sec:#98aeae;--bord:#35494e;--inset:#15262a;--side:#0b1517;--accT:#6fd3d0}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:440px;margin:0 auto;padding:10vh 20px 64px}
-header,footer{max-width:1040px;margin:0 auto;padding:20px;display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap}
+header,footer{width:100%;max-width:1040px;margin:0 auto;padding:20px;display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap}
 header{justify-content:space-between}
 .logo{display:flex;align-items:center;gap:7px;font-size:18px;font-weight:600;letter-spacing:-.02em;color:inherit;text-decoration:none}.logo svg{width:20px;height:20px}
-nav{display:flex;gap:4px;font-size:14px}nav a{padding:8px;color:var(--sec);text-decoration:none}
+nav{display:flex;gap:4px;font-size:14px}nav a{padding:8px;color:var(--sec);text-decoration:none}nav [aria-current]{color:var(--ink);font-weight:600}
 footer{font-size:14px;color:var(--sec);padding-bottom:40px}footer span{margin-left:auto}footer a{color:inherit}
 h1{font-size:28px;line-height:1.2;margin:0 0 12px;font-weight:600;text-wrap:balance}
 p{color:var(--sec);margin:0 0 20px}
@@ -36,14 +41,28 @@ input{width:100%;min-width:0;font:inherit;color:inherit;background:var(--page);b
 .addr{display:flex;align-items:center;border:1px solid var(--bord);border-radius:10px}
 .addr input{border:0}.addr i{font-style:normal;font-weight:400;color:var(--sec);padding-right:14px;white-space:nowrap}
 button,.button{display:block;width:100%;text-align:center;text-decoration:none;font:inherit;font-weight:500;cursor:pointer;color:var(--accInk);background:var(--acc);border:1px solid var(--acc);border-radius:999px;padding:12px 20px}
-.second{color:var(--ink);background:none;border-color:var(--bord)}
 input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accT);outline-offset:2px}
 a{color:var(--accT)}a.button{color:var(--accInk)}
+.second,a.second{color:var(--ink);background:none;border-color:var(--bord)}
 .secret{font:600 18px/1.4 ui-monospace,monospace;color:var(--ink);background:var(--inset);border-radius:10px;padding:14px;overflow-wrap:anywhere;user-select:all}
 `;
 
+/** Every page but the front one: a card in the middle, like the login of a shop. */
+const CARD = `
+body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:var(--side)}
+main{width:calc(100% - 32px);max-width:440px;margin:auto;padding:32px;background:var(--page);border:1px solid var(--bord);border-radius:20px}
+main>:last-child{margin-bottom:0}
+h1{font-size:24px;letter-spacing:-.015em}p{overflow-wrap:anywhere;text-wrap:pretty}p b{color:var(--ink);font-weight:600}
+form{margin:24px 0 16px}
+.ic{display:grid;place-items:center;width:48px;height:48px;margin-bottom:20px;border-radius:14px;background:var(--inset);color:var(--accT)}.ic svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.plans{gap:10px}.plans button{display:flex;align-items:center;gap:8px;text-align:left;padding:14px 18px;border-radius:14px}.plans b{margin-left:auto;font-size:18px;font-weight:600}.plans i{font-style:normal;font-size:13px;font-weight:400;opacity:.75}
+.aside{padding:14px 16px;border-radius:12px;background:var(--inset);font-size:14px}
+p .button{margin-top:24px}
+@media(max-width:480px){main{padding:24px 20px}}
+`;
+
 const FRONT = `
-main{max-width:1040px;padding:8px 20px 40px}
+main{max-width:1040px;margin:0 auto;padding:8px 20px 40px}
 h1{font-size:clamp(34px,5.2vw,54px);line-height:1.06;letter-spacing:-.035em;margin-bottom:18px}
 h2{font-size:clamp(24px,3vw,30px);line-height:1.2;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance}
 h3{font-size:17px;line-height:1.35;margin:0 0 6px}
@@ -93,4 +112,4 @@ export const page = (lang: Lang, title: string, body: Html, { head, foot, front 
     front
       ? html`<meta name="description" content="${front.text}"><link rel="canonical" href="${front.url}/${lang === "en" ? "" : `?lang=${lang}`}"><meta property="og:title" content="${front.tab}"><meta property="og:description" content="${front.text}"><meta property="og:image" content="${front.url}/social.png"><meta name="twitter:card" content="summary_large_image"><link rel="alternate" hreflang="en" href="${front.url}/"><link rel="alternate" hreflang="ru" href="${front.url}/?lang=ru"><link rel="alternate" hreflang="x-default" href="${front.url}/"><script type="application/ld+json">${new Html(JSON.stringify(about(front.url, front.text)))}</script>`
       : html`<meta name="robots" content="noindex">`
-  }<style>${new Html(STYLE + (front ? FRONT : ""))}</style></head><body>${head}<main>${body}</main>${foot}</body></html>`.text;
+  }<style>${new Html(STYLE + (front ? FRONT : CARD))}</style></head><body>${head}<main>${body}</main>${foot}</body></html>`.text;
