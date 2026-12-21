@@ -89,6 +89,8 @@ customer ───────────────────────�
 
 **WHMCS:** [a payment gateway module](whmcs/README.md) lets clients pay their invoices in crypto. Unpack it into the WHMCS folder and activate SudoPay in Payment Gateways.
 
+**Paymenter:** [an extension](paymenter/README.md) does the same for Paymenter. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/paymenter-v1.0.0) and upload it in the Paymenter admin: Extensions → Upload Extension.
+
 **With code:** create an invoice and redirect the customer to `checkout_url`.
 
 ```bash
