@@ -64,7 +64,7 @@ ${c.parts.map(part)}
   <p>Look first: <a href="${demo}">the live demo</a> takes test coins, with no sign-up. The code is <a href="${GITHUB}">on GitHub</a>.</p>
 </section>
 <section><h2>Read next</h2><ul class="dots">${COMPARE.filter((o) => o !== c).map((o) => html`<li><a href="${o.path}">${o.h1}</a></li>`)}</ul></section>
-<section class="src"><p class="note">Checked on ${CHECKED}, on their own pages:</p><ul>${c.sources.map(([name, url]) => html`<li><a href="${url}" rel="nofollow">${name}</a></li>`)}</ul></section>`;
+<section class="src"><p class="note">Checked on ${CHECKED}. Sources:</p><ul>${c.sources.map(([name, url]) => html`<li><a href="${url}" rel="nofollow">${name}</a></li>`)}</ul></section>`;
 }
 
 const CURRENT = new Html(' aria-current="true"');

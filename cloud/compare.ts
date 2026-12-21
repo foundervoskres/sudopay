@@ -47,6 +47,8 @@ const BTCPAY = "/btcpay-server-alternative";
 const NOWPAYMENTS = "/nowpayments-alternative";
 const SELF = "/self-hosted-crypto-payment-gateway";
 const USDT = "/how-to-accept-usdt-payments";
+const CRYPTOMUS = "/cryptomus-alternative";
+const API = "https://github.com/foundervoskres/sudopay/blob/main/docs/API.md";
 const CONNECT = "https://github.com/foundervoskres/sudopay#connect-your-shop";
 
 const btcpay: Compare = {
@@ -356,4 +358,71 @@ const usdt: Compare = {
   ],
 };
 
-export const COMPARE: Compare[] = [usdt, self, btcpay, nowpayments];
+const cryptomus: Compare = {
+  path: CRYPTOMUS,
+  link: "vs Cryptomus",
+  tab: "Cryptomus and Heleket alternative after the sanctions",
+  text: "Cryptomus and Heleket are under UK and EU sanctions. SudoPay is an open-source gateway for USDT, BTC and LTC on your own server: no account, no KYC, 0% fee.",
+  h1: "A Cryptomus and Heleket alternative",
+  lead: "In October 2026 the UK sanctioned the company behind Cryptomus and Heleket, and in December the EU followed. If you took payments through them, you need another way to get paid. SudoPay is open-source software you run on your own server: the money goes to your wallet, and no company stands in between.",
+  table: {
+    head: ["", "SudoPay", "Cryptomus", "Heleket"],
+    rows: [
+      ["What it is", "An open-source program (MIT) on your server, or on our hosting", "A managed service with closed code", "A managed service with closed code, listed by the UK under the same company as Cryptomus"],
+      ["Sanctions", "None", "UK since October 8, 2026; EU from December 18, 2026", "UK since October 8, 2026; EU from December 18, 2026"],
+      ["Fee", `0% on your own server; $${month} a month on our hosting`, "2% for new users, down to 0.4% by agreement", "From 0.4%, depending on the plan and volume"],
+      ["KYC", "None on your own server; an email on our hosting", "Mandatory for all users", "Not stated on its site"],
+      ["Where the money waits", "Nowhere: Bitcoin and Litecoin go straight to your wallet, USDT is sent on right after the payment", "Your balance at Cryptomus; automatic withdrawal to your address can be turned on", "Your Heleket balance, then withdrawn to your wallet"],
+      ["Code", "Open, MIT", "Closed", "Closed"],
+    ],
+  },
+  parts: [
+    {
+      title: "What happened",
+      text: [
+        "On October 8, 2026 the UK designated Xeltox Enterprises Ltd under its Russia sanctions, with Cryptomus and Heleket listed as its names. The measures include an asset freeze, and UK banks may not process payments to, from or via the company.",
+        "On December 17, 2026 the EU adopted its 22nd sanctions package. According to Cointelegraph and crypto.news, it bans transactions with Cryptomus and Heleket from December 18.",
+        "In November the heleket.com domain was put on hold by its registrar, and in December Heleket started to rename itself Enigmoss, as Krebs on Security reported.",
+        "This page is not legal advice. If your business is in the UK or the EU, ask a lawyer what to do with money still held there.",
+      ],
+    },
+    {
+      title: "Moving to SudoPay",
+      steps: [
+        html`Pick where it runs: ${a("#try", "your own server")} for free, or our hosting.`,
+        "In the setup wizard, paste the addresses of your wallet: for USDT on TRON and BNB Chain, and a public key (xpub) for Bitcoin and Litecoin. It never asks for your seed phrase.",
+        html`Swap the plugin: turn off the Cryptomus or Heleket gateway and turn on ${a(CONNECT, "the SudoPay plugin for WooCommerce or the module for WHMCS")}.`,
+        html`Used their API? Create an invoice with ${a(API, "POST /v1/invoices")} (amount, currency, order_id) and send the customer to <code>checkout_url</code>. When the money arrives, SudoPay calls your webhook with <code>invoice.paid</code>, signed with HMAC-SHA256.`,
+        "Try it with free test coins first, then pay yourself a couple of dollars and see them arrive in your wallet.",
+      ],
+    },
+    {
+      title: "What changes for you",
+      list: [
+        "No balance to withdraw: nothing is held for you, so there is nothing to freeze.",
+        "Fewer coins: USDT on TRON and BNB Chain, Bitcoin and Litecoin. No conversion, no payouts, no fiat: you get the coin the customer paid with.",
+        "No percentage. On your own server it is free; you pay the network gas to forward USDT, less than $0.01 on BNB Chain and about 7.5 TRX on TRON.",
+        "On your own server the legal duties are yours, as with any software you run. On our hosting we don’t serve people and companies under sanctions.",
+      ],
+    },
+    {
+      title: "No server? We host it",
+      text: [
+        `The same program, run by us. ${HOSTED} Sign-up takes an email.`,
+        html`On our hosting the server is ours: USDT passes through your shop’s receiving wallet on our server before it is sent on to yours. More about running it yourself: ${a(SELF, "self-hosted crypto payment gateway")}.`,
+      ],
+    },
+  ],
+  sources: [
+    ["UK sanctions notice, October 8, 2026", "https://assets.publishing.service.gov.uk/media/6ac767c6e8ef5609e7c93369/Sanctions_Notice__Russia__8_October_2026.pdf"],
+    ["EU 22nd package: Cointelegraph", "https://cointelegraph.com/news/eu-22-russia-sanctions-package-crypto-firms"],
+    ["EU 22nd package: crypto.news", "https://crypto.news/eu-russia-crypto-sanctions-kyrgyzstan-a7/"],
+    ["Krebs on Security", "https://krebsonsecurity.com/2026/12/sanctioned-exchange-cryptomus-rebrands-embraces-botnet-model/"],
+    ["Cryptomus fees", "https://cryptomus.com/fees/payment"],
+    ["Cryptomus KYC", "https://cryptomus.com/faq/do-i-have-to-go-through-kyc"],
+    ["Cryptomus automatic withdrawal", "https://cryptomus.com/faq/how-does-the-auto-withdrawal-feature-work"],
+    ["Heleket", "https://heleket.hk/"],
+  ],
+};
+
+export const COMPARE: Compare[] = [usdt, self, btcpay, nowpayments, cryptomus];
