@@ -17,6 +17,8 @@ export interface Part {
   title: string;
   text?: Text[];
   list?: Text[];
+  /** A numbered list. */
+  steps?: Text[];
   table?: Table;
   /** Under the table. */
   note?: Text;
@@ -44,6 +46,8 @@ const a = (path: string, text: string) => html`<a href="${path}">${text}</a>`;
 const BTCPAY = "/btcpay-server-alternative";
 const NOWPAYMENTS = "/nowpayments-alternative";
 const SELF = "/self-hosted-crypto-payment-gateway";
+const USDT = "/how-to-accept-usdt-payments";
+const CONNECT = "https://github.com/foundervoskres/sudopay#connect-your-shop";
 
 const btcpay: Compare = {
   path: BTCPAY,
@@ -273,4 +277,83 @@ const self: Compare = {
   ],
 };
 
-export const COMPARE: Compare[] = [self, btcpay, nowpayments];
+const usdt: Compare = {
+  path: USDT,
+  link: "Accept USDT",
+  tab: "How to accept USDT payments on your website without KYC",
+  text: "Three ways to take USDT (TRC20 and BEP20) on a website: your wallet address, a payment processor or your own gateway. Fees, KYC and setup, step by step.",
+  h1: "How to accept USDT payments on your website without KYC",
+  lead: "There are three ways to take USDT on a website: show your wallet address, sign up with a payment processor, or run a payment gateway on your own server. Only the last one is automatic, takes no percentage and needs no account with anyone. Here is how they compare and how to set it up.",
+  table: {
+    head: ["", "Your wallet address", "A payment processor", "Your own gateway"],
+    rows: [
+      ["What it is", "An address and a QR code on the page", "A service like NOWPayments or Cryptomus", "A program on your server, like SudoPay"],
+      ["Account and KYC", "None", "An account. NOWPayments asks for KYC when a transaction is marked as suspicious; Cryptomus asks all users", "None"],
+      ["Fee", "0%", "A percentage of each payment: 1–1.5% at NOWPayments, 2% for new users at Cryptomus", "0%. You pay the network gas to forward USDT"],
+      ["Who holds the money", "You", "Often a balance at the processor; sending it to your wallet can be turned on", "You"],
+      ["Which order was paid", "You match transfers to orders by hand", "Known: each payment has its own address", "Known: each payment has its own address"],
+      ["Wrong or late amounts", "You find them in the block explorer", "Handled by the processor", "The customer sees what is left to pay; late transfers count for 24 hours"],
+      ["Shop plugins and API", "None", "Yes", "SudoPay: WooCommerce, WHMCS, an API with signed webhooks"],
+      ["What you run", "Nothing", "Nothing", "A small server, or our hosting"],
+    ],
+  },
+  parts: [
+    {
+      title: "Why a wallet address on the page is not enough",
+      text: [
+        "It works for donations. For a shop it breaks quickly: every customer sends to the same address, so you can’t tell which order a transfer is for, and nobody checks the amount. One customer sends $149 minus an exchange fee, another pays twice, a third pays a week later. You open the block explorer and sort it out by hand.",
+        "A gateway gives every payment its own address and a timer, watches the network and tells your site when the order is paid.",
+      ],
+    },
+    {
+      title: "What “no KYC” means here",
+      text: [
+        "With a payment processor, the processor checks you: it can ask for documents, hold a payment or close the account. With a gateway on your own server there is nobody in between: no account, no balance held for you, no checks by a middleman.",
+        "Your own duties stay yours: taxes and the law of your country. If you don’t want money from risky addresses, SudoPay can check each sender through Didit with your API key and hold risky payments until you decide. It is off by default.",
+      ],
+    },
+    {
+      title: "Step by step with SudoPay",
+      steps: [
+        "Get a Linux server with 1 vCPU and 2 GB RAM, and point a subdomain like pay.example.com to it.",
+        html`Run ${a("#try", "the install command")} on it as root. It installs Docker if it’s missing, downloads SudoPay and gets an HTTPS certificate.`,
+        "Open the domain, enter the install code the command printed and follow the wizard: a login, the networks (USDT on TRON, on BNB Chain, or both) and the addresses of your wallet. It never asks for your seed phrase.",
+        "Put a little TRX and BNB on the gas wallet: Wallet → Top up shows its address. It pays for sending each payment on to your wallet.",
+        html`Connect your site: <a href="${CONNECT}">the WooCommerce plugin, the WHMCS module</a>, a payment link made in the admin, or one API call that returns a checkout page.`,
+        "Try it with free test coins first: turn on test networks in the wizard. Then pay yourself a couple of dollars and see them arrive in your wallet.",
+      ],
+    },
+    {
+      title: "TRC20 or BEP20",
+      text: [
+        "USDT on TRON (TRC20) and USDT on BNB Chain (BEP20) are the same dollar on two networks. Offer both: the customer pays from whichever network their exchange or wallet uses. Each payment address works only for the network written above it.",
+        "The customer pays the network fee for their transfer. You pay gas once more when the server sends the money on to your wallet:",
+      ],
+      table: {
+        head: ["Network", "Sending one payment on", "Gas to keep"],
+        rows: [
+          ["TRON (TRC20)", "About 7.5 TRX, or about 3 TRX with rented energy", "TRX on the gas wallet"],
+          ["BNB Chain (BEP20)", "Less than $0.01", "0.01 BNB lasts for months"],
+        ],
+      },
+      note: "You can add this cost to the customer’s invoice as a network fee: Settings → Payment rules.",
+    },
+    {
+      title: "No server? We host it",
+      text: [
+        `The same program, run by us. ${HOSTED} Sign-up takes an email.`,
+        html`On our hosting the server is ours: USDT passes through your shop’s receiving wallet on our server before it is sent on to yours. More about running it yourself: ${a(SELF, "self-hosted crypto payment gateway")}.`,
+      ],
+    },
+  ],
+  sources: [
+    ["NOWPayments fees", "https://nowpayments.io/help/about-nowpayments/about/what-are-your-fees"],
+    ["NOWPayments KYC", "https://nowpayments.io/help/security/kyc-aml/kyc-aml-procedure"],
+    ["NOWPayments custody by default", "https://nowpayments.io/blog/getting-started-with-custody-balances-on-nowpayments"],
+    ["Cryptomus fees", "https://cryptomus.com/fees/payment"],
+    ["Cryptomus KYC", "https://cryptomus.com/faq/do-i-have-to-go-through-kyc"],
+    ["Cryptomus automatic withdrawal", "https://cryptomus.com/faq/how-does-the-auto-withdrawal-feature-work"],
+  ],
+};
+
+export const COMPARE: Compare[] = [usdt, self, btcpay, nowpayments];

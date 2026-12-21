@@ -46,8 +46,8 @@ const INSTALL = "curl -fsSL https://raw.githubusercontent.com/foundervoskres/sud
 
 const table = ({ head, rows }: Table) =>
   html`<div class="${head.length > 3 ? "table wide" : "table"}"><table><thead><tr>${head.map((h) => html`<th scope="col">${h}</th>`)}</tr></thead><tbody>${rows.map(([h, ...cells]) => html`<tr><th scope="row">${h}</th>${cells.map((x) => html`<td>${x}</td>`)}</tr>`)}</tbody></table></div>`;
-const part = ({ title, text = [], table: t, list, note }: Part) =>
-  html`<section><h2>${title}</h2>${text.map((p) => html`<p>${p}</p>`)}${t ? table(t) : ""}${list ? html`<ul class="dots">${list.map((l) => html`<li>${l}</li>`)}</ul>` : ""}${note ? html`<p class="note">${note}</p>` : ""}</section>`;
+const part = ({ title, text = [], table: t, list, steps, note }: Part) =>
+  html`<section><h2>${title}</h2>${text.map((p) => html`<p>${p}</p>`)}${t ? table(t) : ""}${list ? html`<ul class="dots">${list.map((l) => html`<li>${l}</li>`)}</ul>` : ""}${steps ? html`<ol class="dots">${steps.map((l) => html`<li>${l}</li>`)}</ol>` : ""}${note ? html`<p class="note">${note}</p>` : ""}</section>`;
 
 /** SudoPay next to another product: the table, where each one is better, then both ways to start. English only. */
 export function comparePage(cfg: CloudConfig, c: Compare): Html {
@@ -63,7 +63,7 @@ ${c.parts.map(part)}
   </div>
   <p>Look first: <a href="${demo}">the live demo</a> takes test coins, with no sign-up. The code is <a href="${GITHUB}">on GitHub</a>.</p>
 </section>
-<section><h2>More comparisons</h2><ul class="dots">${COMPARE.filter((o) => o !== c).map((o) => html`<li><a href="${o.path}">${o.h1}</a></li>`)}</ul></section>
+<section><h2>Read next</h2><ul class="dots">${COMPARE.filter((o) => o !== c).map((o) => html`<li><a href="${o.path}">${o.h1}</a></li>`)}</ul></section>
 <section class="src"><p class="note">Checked on ${CHECKED}, on their own pages:</p><ul>${c.sources.map(([name, url]) => html`<li><a href="${url}" rel="nofollow">${name}</a></li>`)}</ul></section>`;
 }
 

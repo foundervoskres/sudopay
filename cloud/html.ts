@@ -90,7 +90,7 @@ table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
 th,td{text-align:left;vertical-align:top;padding:12px 16px;border-top:1px solid var(--bord)}
 thead th{border-top:0;background:var(--inset);font-weight:600}tbody th{font-weight:400;color:var(--sec);min-width:9em}td{min-width:11em}
 .top~section>p,section>.note{max-width:64ch}section>.note{margin-top:16px}
-ul.dots{display:block;list-style:disc;padding-left:22px;margin:16px 0 0;max-width:64ch}.dots li{margin:0 0 10px;color:var(--sec);text-wrap:pretty}.dots li::marker{color:var(--accT)}
+ul.dots,ol.dots{display:block;list-style:disc;padding-left:22px;margin:16px 0 0;max-width:64ch}ol.dots{list-style:decimal}ol.dots li::before{content:none}.dots li{margin:0 0 10px;color:var(--sec);text-wrap:pretty}.dots li::marker{color:var(--accT)}
 pre{margin:0 0 16px;padding:14px 16px;border-radius:12px;background:var(--inset);white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,monospace;color:var(--ink);user-select:all}
 .doors>*{min-width:0}.try .card{display:flex;flex-direction:column;padding:24px}.try .card>p{margin-bottom:16px}.try .card .button{margin-top:auto}.try form{margin:0;gap:16px}.try h3{margin:0}.try>p{margin-top:20px}
 .src{margin-top:48px}.src p{margin:0}.src ul{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 0;font-size:13px}
