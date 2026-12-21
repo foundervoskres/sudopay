@@ -381,7 +381,7 @@ const cryptomus: Compare = {
       title: "What happened",
       text: [
         "On October 8, 2026 the UK designated Xeltox Enterprises Ltd under its Russia sanctions, with Cryptomus and Heleket listed as its names. The measures include an asset freeze, and UK banks may not process payments to, from or via the company.",
-        "On December 17, 2026 the EU adopted its 22nd sanctions package. According to Cointelegraph and crypto.news, it bans transactions with Cryptomus and Heleket from December 18.",
+        "On December 17, 2026 the EU adopted its 22nd sanctions package. Council Regulation (EU) 2026/2846 adds Cryptomus and Heleket to the list of crypto and payment services that no one in the EU may do business with, from December 18.",
         "In November the heleket.com domain was put on hold by its registrar, and in December Heleket started to rename itself Enigmoss, as Krebs on Security reported.",
         "This page is not legal advice. If your business is in the UK or the EU, ask a lawyer what to do with money still held there.",
       ],
@@ -415,8 +415,8 @@ const cryptomus: Compare = {
   ],
   sources: [
     ["UK sanctions notice, October 8, 2026", "https://assets.publishing.service.gov.uk/media/6ac767c6e8ef5609e7c93369/Sanctions_Notice__Russia__8_October_2026.pdf"],
-    ["EU 22nd package: Cointelegraph", "https://cointelegraph.com/news/eu-22-russia-sanctions-package-crypto-firms"],
-    ["EU 22nd package: crypto.news", "https://crypto.news/eu-russia-crypto-sanctions-kyrgyzstan-a7/"],
+    ["Council Regulation (EU) 2026/2846, Annex XLV", "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202602846"],
+    ["EU 22nd package, Council press release", "https://www.consilium.europa.eu/en/press/press-releases/2026/12/17/22nd-package-of-sanctions-eu-extends-sanctions-for-three-more-years-and-cuts-off-russia-s-financial-networks-revenue-streams-and-access-to-the-eu/"],
     ["Krebs on Security", "https://krebsonsecurity.com/2026/12/sanctioned-exchange-cryptomus-rebrands-embraces-botnet-model/"],
     ["Cryptomus fees", "https://cryptomus.com/fees/payment"],
     ["Cryptomus KYC", "https://cryptomus.com/faq/do-i-have-to-go-through-kyc"],
