@@ -21,12 +21,12 @@ for (const [what, on] of Object.entries({ mail: cfg.mail, "Telegram for us": cfg
 await host.prepare();
 const app = buildCloud(deps);
 await app.listen({ port: cfg.port, host: "127.0.0.1" });
-await host.route().catch((err: Error) => alertAdmin(deps, "Caddy refused the sites", err.message)); // the old ones still work
+await host.route().catch((err: Error) => alertAdmin(deps, "Caddy не принял сайты", err.message)); // the old ones still work
 log(`cloud is at ${cfg.url}, shops run ${cfg.image}`);
 
 // A new CLOUD_IMAGE reaches the shops here, one by one.
 for (const shop of allShops(db)) {
-  await host.ensure(shop).catch((err: Error) => alertAdmin(deps, `${shop.name} did not start`, err.message));
+  await host.ensure(shop).catch((err: Error) => alertAdmin(deps, `${shop.name} не запустился`, err.message));
 }
 
 const every = (ms: number, fn: () => Promise<void>) => {

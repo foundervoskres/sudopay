@@ -90,7 +90,7 @@ export function buildCloud(d: Deps): FastifyInstance {
     const code = err instanceof Refused ? err.code : "broken";
     if (code === "broken") {
       d.log(`${req.method} ${req.routeOptions.url}: ${(err as Error).message}`);
-      await alertAdmin(d, `${req.method} ${req.routeOptions.url} failed`, (err as Error).message).catch(() => undefined);
+      await alertAdmin(d, `Ошибка в ${req.method} ${req.routeOptions.url}`, (err as Error).message).catch(() => undefined);
     }
     return show(req, reply, t.err[code], html`${OOPS}<h1>${t.err[code]}</h1><p><a class="button second" href="/">${t.toFront}</a></p>`, code === "broken" ? 500 : 400);
   });
@@ -218,7 +218,7 @@ export function buildCloud(d: Deps): FastifyInstance {
           .run(link.name, link.email, link.lang, randomToken(18), now, now);
         shop = shopById(db, Number(lastInsertRowid));
         d.log(`new shop: ${shop.name}`);
-        void news(d, `Новый магазин: ${shop.name}`, `${shopUrl(cfg, shop.name)}\n${shop.email}\nВсего магазинов: ${allShops(db).length}`);
+        void news(d, { dot: "green", title: `Новый магазин: ${shop.name}`, lines: [shopUrl(cfg, shop.name), shop.email, `Всего магазинов: ${allShops(db).length}`] });
       }
       await host.ensure(shop);
       await host.route();

@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { DAY, orderFor, PLANS } from "./billing.js";
 import { allShops, type Shop } from "./db.js";
 import { TOPUP_BNB } from "./gas.js";
+import type { Message } from "../src/notify/messages.js";
 import type { Deps } from "./watch.js";
 
 const WEEK = 7 * DAY;
@@ -26,7 +27,7 @@ export async function weeklyReport(d: Deps, now = Date.now()): Promise<void> {
   d.log("weekly report sent");
 }
 
-export async function report(d: Deps, now: number): Promise<{ subject: string; text: string }> {
+export async function report(d: Deps, now: number): Promise<Message> {
   const { db, cfg, host } = d;
   const since = now - WEEK;
   const shops = allShops(db);
@@ -79,5 +80,5 @@ export async function report(d: Deps, now: number): Promise<{ subject: string; t
     alerts.length ? "Были проблемы:" : "Проблем не было",
     ...alerts.map((a) => `  ${day(a.sent_at)} – ${a.key}`),
   ].join("\n");
-  return { subject: `SudoPay за неделю: новых магазинов ${fresh.length}, оплат $${usd(weekPaid)}`, text };
+  return { dot: "blue", title: `За неделю: новых магазинов ${fresh.length}, оплат $${usd(weekPaid)}`, lines: text.split("\n") };
 }

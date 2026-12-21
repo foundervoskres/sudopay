@@ -53,7 +53,7 @@ beforeEach(() => {
     cfg: loadCloudConfig({ CLOUD_URL: "https://example.com", CLOUD_IMAGE: "sudopay:test", CLOUD_MAX_SHOPS: "2", CASHIER_URL: "https://cashier.example.com", CASHIER_KEY: "sk_test", CASHIER_SECRET: "whsec_test" }),
     host,
     mail: async (to, mail) => void mails.push({ to, ...mail }),
-    us: async (mail) => void mails.push({ to: "us", ...mail }),
+    us: async (m) => void mails.push({ to: "us", subject: m.title, text: m.lines.join("\n") }),
     sendBnb: async (to, amount) => (bnb.push(`${to} ${amount}`), "0xtx"),
     bnbLeft: async () => "0.0205",
     log: () => undefined,
@@ -275,7 +275,7 @@ it("reports stuck USDT to the owner and to us once a day", async () => {
   await at(T0);
   await at(T0 + DAY / 2);
   expect(subjects("coffee@example.com").slice(1)).toEqual(["49.00 USDT has not reached your wallet yet"]);
-  expect(subjects("us")).toEqual(["SudoPay cloud: coffee: usdt_bep20 stuck"]);
+  expect(subjects("us")).toEqual(["coffee: деньги застряли (usdt_bep20)"]);
   await at(T0 + DAY);
   expect(subjects("us")).toHaveLength(2);
 });
@@ -292,7 +292,7 @@ it("sends BNB only after a real payment, not twice in a row and not without end"
   expect(bnb).toEqual(["0xabc 0.0003"]);
   for (let h = 1; h < 24; h++) await at(T0 + h * 3_600_000);
   expect(bnb).toHaveLength(5);
-  expect(subjects("us")).toContain("SudoPay cloud: coffee: gas limit");
+  expect(subjects("us")).toContain("coffee: лимит пополнений BNB");
   // One is enough for a shop that has not collected anything yet: it would not ask again at once.
   expect(collectionsLeft(parseEther(TOPUP_BNB), parseEther(START_GAS.usdt_bep20))).toBeGreaterThanOrEqual(3);
   // Whoever paid us gets more, until the shop is paused.
@@ -309,7 +309,7 @@ it("an empty wallet of ours does not use up the shop's top-ups, and a dead mail 
   const { sendBnb, mail } = deps;
   deps.sendBnb = async () => Promise.reject(new Error("insufficient funds"));
   for (let h = 0; h < 24; h++) await at(T0 + h * 3_600_000);
-  expect(subjects("us")).toEqual(["Первый платёж: coffee", "SudoPay cloud: coffee: BNB was not sent"]);
+  expect(subjects("us")).toEqual(["Первый платёж: coffee", "coffee: BNB не отправлен"]);
   deps.sendBnb = sendBnb;
   deps.mail = async () => Promise.reject(new Error("mail is down"));
   const late = T0 + 26 * DAY; // the reminder is due too
@@ -386,7 +386,7 @@ it("a shop that stops answering is reported, the others are still checked", asyn
   expect(subjects("us")).toEqual([]);
   expect(told).toHaveLength(1);
   await at(now + 16 * 60_000);
-  expect(subjects("us")).toEqual(["SudoPay cloud: coffee is down"]);
+  expect(subjects("us")).toEqual(["coffee не отвечает"]);
 });
 
 it("the week in Telegram every Monday with the week in it, sent again if it failed", async () => {
@@ -396,7 +396,7 @@ it("the week in Telegram every Monday with the week in it, sent again if it fail
   updateShop(db, 1, { created_at: monday - 2 * DAY, set_up: 1, first_payment_at: monday - DAY, paid_until: monday + 3 * DAY });
   updateShop(db, 2, { created_at: monday - 90 * DAY, set_up: 1, paid_until: monday - 8 * DAY });
   db.prepare("INSERT INTO orders (id, shop_id, days, paid_at, created_at) VALUES ('a', 1, 30, ?, 0), ('b', 2, 365, ?, 0), ('c', 2, 30, NULL, 0)").run(monday - DAY, monday - 60 * DAY);
-  db.prepare("INSERT INTO alerts (key, sent_at) VALUES ('tea is down', ?), ('coffee: usdt_bep20 stuck (owner)', ?)").run(monday - DAY, monday - DAY);
+  db.prepare("INSERT INTO alerts (key, sent_at) VALUES ('tea не отвечает', ?), ('coffee: usdt_bep20 stuck (owner)', ?)").run(monday - DAY, monday - DAY);
   deps.cfg = { ...deps.cfg, backup: true };
   const letters = () => mails.filter((m) => m.to === "us");
 
@@ -408,7 +408,7 @@ it("the week in Telegram every Monday with the week in it, sent again if it fail
   await weeklyReport(deps, monday + 6.9 * DAY);
   expect(letters()).toHaveLength(1);
   const { subject, text } = letters()[0]!;
-  expect(subject).toBe("SudoPay за неделю: новых магазинов 1, оплат $29");
+  expect(subject).toBe("За неделю: новых магазинов 1, оплат $29");
   for (const line of [
     "Новых за неделю: 1, всего магазинов: 2",
     "  coffee – coffee@example.com",
@@ -417,7 +417,7 @@ it("the week in Telegram every Monday with the week in it, sent again if it fail
     "На паузе, не оплатили:\n  tea – tea@example.com",
     "Копии: в порядке, последняя 11 января в 01:30 UTC, занято 0.01 ГБ из 10 бесплатных",
     "0.0205 BNB, хватит на 68 пополнений",
-    "Были проблемы:\n  10 января – tea is down",
+    "Были проблемы:\n  10 января – tea не отвечает",
   ]) expect(text).toContain(line);
   expect(text).not.toContain("(owner)");
   await weeklyReport(deps, monday + 7 * DAY);
@@ -429,9 +429,10 @@ it("Telegram: to our chat, and a refusal never shows the bot's token", async () 
   let body = "";
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => ((body = String(init.body)), new Response('{"description":"chat not found"}', { status: body.includes("bad") ? 400 : 200 })));
   const us = telegramToUs({ token: "1:secret", chat: "7" });
-  await us({ subject: "Week", text: "x".repeat(9000) });
-  expect(JSON.parse(body)).toMatchObject({ chat_id: "7", text: expect.stringMatching(/^Week\n\nx{3994}$/) });
-  const err = await us({ subject: "bad", text: "" }).catch((e: Error) => e.message);
+  await us({ dot: "blue", title: "Week <1>", lines: Array(900).fill("x & y") });
+  expect(JSON.parse(body)).toMatchObject({ chat_id: "7", parse_mode: "HTML", text: expect.stringMatching(/^🔵 <b>Week &lt;1&gt;<\/b>\n(x &amp; y\n)+…$/) });
+  expect(JSON.parse(body).text.length).toBeLessThanOrEqual(4096);
+  const err = await us({ dot: "red", title: "bad", lines: [] }).catch((e: Error) => e.message);
   expect(err).toContain("chat not found");
   expect(err).not.toContain("secret");
 });
@@ -482,7 +483,7 @@ it("free shops together can't empty the BNB wallet, and a shop that pays still g
   status = { ...OK, first_payment_at: T0, gas: { address: "0xabc", balance: "0" } };
   for (let h = 0; h < 12; h++) await at(T0 + h * 3_600_000);
   expect(bnb).toHaveLength(10);
-  expect(subjects("us")).toContain("SudoPay cloud: BNB for free shops");
+  expect(subjects("us")).toContain("BNB для бесплатных магазинов");
   db.prepare("INSERT INTO orders (id, shop_id, days, paid_at, created_at) VALUES ('a', 3, 30, 1, 1)").run();
   await at(T0 + 13 * 3_600_000);
   expect(bnb.length).toBeGreaterThan(10);
@@ -495,5 +496,5 @@ it("a free shop that floods the shared disk is stopped, a paying one is only rep
   status = { ...OK, bytes: 2 * 1024 ** 3 };
   await at(T0);
   expect(stopped).toEqual(["coffee"]);
-  expect(subjects("us")).toEqual(["SudoPay cloud: coffee: the database is over 1 GB", "SudoPay cloud: tea: the database is over 1 GB"]);
+  expect(subjects("us")).toEqual(["coffee: база больше 1 ГБ", "tea: база больше 1 ГБ"]);
 });
