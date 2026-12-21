@@ -1,9 +1,10 @@
 import { shopUrl } from "./docker.js";
 import type { CloudConfig } from "./config.js";
 import { Html, html, MARK } from "./html.js";
-import { pages, type Lang } from "./texts.js";
+import { LANG_LABEL, LANGS, pages, type Lang } from "./texts.js";
 import { legal, LEGAL_PAGES, type LegalPage } from "./legal.js";
-import { CHECKED, COMPARE, type Compare, type Part, type Table } from "./compare.js";
+import { at, CHECKED, type Compare, type Part, type Table } from "./compare.js";
+import { COMPARE } from "./comparisons.js";
 
 export const GITHUB = "https://github.com/foundervoskres/sudopay";
 
@@ -49,22 +50,24 @@ const table = ({ head, rows }: Table) =>
 const part = ({ title, text = [], table: t, list, steps, note }: Part) =>
   html`<section><h2>${title}</h2>${text.map((p) => html`<p>${p}</p>`)}${t ? table(t) : ""}${list ? html`<ul class="dots">${list.map((l) => html`<li>${l}</li>`)}</ul>` : ""}${steps ? html`<ol class="dots">${steps.map((l) => html`<li>${l}</li>`)}</ol>` : ""}${note ? html`<p class="note">${note}</p>` : ""}</section>`;
 
-/** SudoPay next to another product: the table, where each one is better, then both ways to start. English only. */
-export function comparePage(cfg: CloudConfig, c: Compare): Html {
-  const demo = `${shopUrl(cfg, "demo")}/demo/pay?lang=en`;
+/** SudoPay next to another product, or a guide: the table, the parts, then both ways to start. */
+export function comparePage(cfg: CloudConfig, c: Compare, lang: Lang): Html {
+  const { ui, pages: all } = COMPARE[lang];
+  const demo = `${shopUrl(cfg, "demo")}/demo/pay?lang=${lang}`;
+  const date = new Date(CHECKED).toLocaleDateString(lang, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).replace(/\.$/, ""); // "21 декабря 2026 г." ends a sentence by itself
   return html`
-<section class="top"><h1>${c.h1}</h1><p class="lead">${c.lead}</p><p class="go"><a class="button" href="#try">Try it free</a><a class="button second" href="${demo}">See the live demo</a></p></section>
-<section><h2>At a glance</h2>${table(c.table)}</section>
+<section class="top"><h1>${c.h1}</h1><p class="lead">${c.lead}</p><p class="go"><a class="button" href="#try">${ui.tryFree}</a><a class="button second" href="${demo}">${ui.demo}</a></p></section>
+<section><h2>${ui.glance}</h2>${table(c.table)}</section>
 ${c.parts.map(part)}
-<section class="try" id="try"><h2>Try it</h2>
+<section class="try" id="try"><h2>${ui.tryIt}</h2>
   <div class="doors">
-    <div class="card"><h3>On your server</h3><p>Free, for good. On a Linux server, as root:</p><pre><code>${INSTALL}</code></pre><p>Or with Docker on your own computer: the README has both.</p><a class="button second" href="${GITHUB}#install">How to install</a></div>
-    ${signup(cfg, "en", html`<h3>On our hosting</h3>`)}
+    <div class="card"><h3>${ui.ownTitle}</h3><p>${ui.ownText}</p><pre><code>${INSTALL}</code></pre><p>${ui.ownMore}</p><a class="button second" href="${GITHUB}#install">${ui.install}</a></div>
+    ${signup(cfg, lang, html`<h3>${ui.hosted}</h3>`)}
   </div>
-  <p>Look first: <a href="${demo}">the live demo</a> takes test coins, with no sign-up. The code is <a href="${GITHUB}">on GitHub</a>.</p>
+  <p>${ui.look(demo, GITHUB)}</p>
 </section>
-<section><h2>Read next</h2><ul class="dots">${COMPARE.filter((o) => o !== c).map((o) => html`<li><a href="${o.path}">${o.h1}</a></li>`)}</ul></section>
-<section class="src"><p class="note">Checked on ${CHECKED}. Sources:</p><ul>${c.sources.map(([name, url]) => html`<li><a href="${url}" rel="nofollow">${name}</a></li>`)}</ul></section>`;
+<section><h2>${ui.next}</h2><ul class="dots">${all.filter((o) => o.path !== c.path).map((o) => html`<li><a href="${at(o.path, lang)}">${o.h1}</a></li>`)}</ul></section>
+<section class="src"><p class="note">${ui.checked(date)}</p><ul>${c.sources.map(([name, url]) => html`<li><a href="${url}" rel="nofollow">${name}</a></li>`)}</ul></section>`;
 }
 
 const CURRENT = new Html(' aria-current="true"');
@@ -77,10 +80,10 @@ export function legalPage(name: LegalPage, lang: Lang): Html {
 
 /** Under every page of the cloud. */
 export const foot = (lang: Lang): Html =>
-  html`<footer><a href="${GITHUB}">GitHub</a><a href="${GITHUB}/blob/main/docs/API.md">API</a>${COMPARE.map((c) => html`<a href="${c.path}">${c.link}</a>`)}${LEGAL_PAGES.map((p) => html`<a href="/${p}?lang=${lang}">${legal[lang][p].link}</a>`)}<a href="mailto:hello@sudopay.app">hello@sudopay.app</a><span>${pages[lang].madeBy} <a href="https://moway.dev/${lang}/">MOWAY</a></span></footer>`;
+  html`<footer><a href="${GITHUB}">GitHub</a><a href="${GITHUB}/blob/main/docs/API.md">API</a>${COMPARE[lang].pages.map((c) => html`<a href="${at(c.path, lang)}">${c.link}</a>`)}${LEGAL_PAGES.map((p) => html`<a href="/${p}?lang=${lang}">${legal[lang][p].link}</a>`)}<a href="mailto:hello@sudopay.app">hello@sudopay.app</a><span>${pages[lang].madeBy} <a href="https://moway.dev/${lang === "uk" ? "ua" : lang}/">MOWAY</a></span></footer>`;
 
 /** `path` null: the page is in one language, so there is nothing to switch. */
 export const head = (lang: Lang, path: string | null = "/"): Html =>
   html`<header><a class="logo" href="/?lang=${lang}">${MARK}sudopay</a>${
-    path === null ? "" : html`<nav>${(["en", "ru"] as const).map((l) => html`<a href="${path}?lang=${l}" lang="${l}"${l === lang ? CURRENT : ""}>${l.toUpperCase()}</a>`)}</nav>`
+    path === null ? "" : html`<nav>${LANGS.map((l) => html`<a href="${path}?lang=${l}" lang="${l}"${l === lang ? CURRENT : ""}>${LANG_LABEL[l]}</a>`)}</nav>`
   }</header>`;

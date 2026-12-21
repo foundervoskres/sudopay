@@ -9,7 +9,8 @@ import { collectionsLeft } from "../src/sweep/gas.js";
 import { sign, SIGNATURE_HEADER } from "../src/webhooks/outbox.js";
 import { buildCloud } from "../cloud/app.js";
 import { DAY, orderFor, tellShop } from "../cloud/billing.js";
-import { COMPARE } from "../cloud/compare.js";
+import { COMPARE } from "../cloud/comparisons.js";
+import { LANGS } from "../cloud/texts.js";
 import { loadCloudConfig } from "../cloud/config.js";
 import { allShops, openCloudDb, shopByName, updateShop, type CloudDB } from "../cloud/db.js";
 import type { Host } from "../cloud/docker.js";
@@ -93,7 +94,7 @@ it("sign-up: a letter, a button, then the shop's own wizard with the code in the
   expect(new Set(opened)).toEqual(new Set(["coffee"])); // the browser is sent there only once HTTPS works
 });
 
-it("the terms and the privacy page are under every page, in both languages", async () => {
+it("the terms and the privacy page are under every page, in every language", async () => {
   const front = (await app.inject("/?lang=en")).body;
   for (const [page, en, ru] of [["terms", "$29 a month", "$29 в месяц"], ["privacy", "seed phrase is never asked for", "Сид-фразу"]] as const) {
     expect(front).toContain(`href="/${page}?lang=en"`);
@@ -101,6 +102,10 @@ it("the terms and the privacy page are under every page, in both languages", asy
     const body = (await app.inject(`/${page}?lang=ru`)).body;
     expect(body).toContain(ru);
     expect(body).toContain(`href="/${page}?lang=en"`); // the language switch stays on the page
+    const uk = (await app.inject(`/${page}?lang=uk`)).body;
+    expect(uk).toContain('<html lang="uk">');
+    expect(uk).toContain(`href="/${page}?lang=uk"`);
+    expect(uk).not.toContain(en);
   }
 });
 
@@ -111,6 +116,11 @@ it("front page: the form, the demo, both languages, its own files", async () => 
   expect(ru).toContain("https://moway.dev/ru/");
   expect((await app.inject("/")).body).toContain("Take crypto straight to your wallet");
   expect(ru).toContain('<link rel="canonical" href="https://example.com/?lang=ru">');
+  for (const l of LANGS) expect(ru).toContain(`<link rel="alternate" hreflang="${l}" href="https://example.com/${l === "en" ? "" : `?lang=${l}`}">`);
+  const uk = (await app.inject("/?lang=uk")).body;
+  expect(uk).toContain("https://moway.dev/ua/");
+  expect(uk).toContain('action="/signup?lang=uk"');
+  expect(uk).toContain(">UA</a>");
   expect(JSON.parse(/ld\+json">(.*?)<\/script>/.exec(ru)![1]!)).toMatchObject({ name: "SudoPay", url: "https://example.com/" });
   expect((await app.inject("/sitemap.xml")).body).toContain("<loc>https://example.com/</loc>");
   expect((await app.inject("/reset")).body).toContain("noindex");
@@ -120,29 +130,43 @@ it("front page: the form, the demo, both languages, its own files", async () => 
   expect((await app.inject("/social.png")).headers["content-type"]).toBe("image/png");
 });
 
-it("comparison pages: English, for search engines, in the sitemap, linked from every page", async () => {
-  const front = (await app.inject("/?lang=ru")).body;
+it("comparison pages: in every language, for search engines, in the sitemap, linked from every page", async () => {
   const sitemap = (await app.inject("/sitemap.xml")).body;
-  for (const c of COMPARE) {
-    const res = await app.inject({ url: c.path, headers: { cookie: "lang=ru" } });
-    expect(res.statusCode).toBe(200);
-    expect(res.body).toContain('<html lang="en">');
-    expect(res.body).toContain(`<link rel="canonical" href="https://example.com${c.path}">`);
-    expect(res.body).not.toContain("noindex");
-    expect(res.body).not.toContain("hreflang"); // one language: no switch, no alternates
-    expect(res.body).toContain('action="/signup?lang=en"');
-    expect(res.body).toContain("https://demo.example.com/demo/pay?lang=en");
-    expect(c.tab.length).toBeLessThanOrEqual(62);
-    expect(c.text.length).toBeLessThanOrEqual(160);
-    expect(front).toContain(`href="${c.path}"`);
-    expect(sitemap).toContain(`<loc>https://example.com${c.path}</loc>`);
+  const paths = COMPARE.en.pages.map((c) => c.path);
+  for (const lang of LANGS) {
+    const { pages } = COMPARE[lang];
+    expect(pages.map((c) => c.path)).toEqual(paths); // the same pages, in the same order
+    const q = lang === "en" ? "" : `?lang=${lang}`;
+    const front = (await app.inject(`/?lang=${lang}`)).body;
+    for (const [i, c] of pages.entries()) {
+      const en = COMPARE.en.pages[i]!.table;
+      expect([c.table.head.length, c.table.rows.length, ...c.table.rows.map((row) => row.length)]).toEqual([en.head.length, en.rows.length, ...en.rows.map((row) => row.length)]);
+      const res = await app.inject(`${c.path}?lang=${lang}`);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain(`<html lang="${lang}">`);
+      expect(res.body).toContain(`<link rel="canonical" href="https://example.com${c.path}${q}">`);
+      expect(res.body).toContain(`<link rel="alternate" hreflang="x-default" href="https://example.com${c.path}">`);
+      for (const l of LANGS) expect(res.body).toContain(`<link rel="alternate" hreflang="${l}" href="https://example.com${c.path}${l === "en" ? "" : `?lang=${l}`}">`);
+      expect(res.body).not.toContain("noindex");
+      expect(res.body).toContain(`<h1>${c.h1}</h1>`);
+      expect(res.body).toContain(`action="/signup?lang=${lang}"`);
+      expect(res.body).toContain(`https://demo.example.com/demo/pay?lang=${lang}`);
+      expect(c.tab.length).toBeLessThanOrEqual(62);
+      expect(c.text.length).toBeLessThanOrEqual(160);
+      expect(front).toContain(`href="${c.path}${q}"`);
+      expect(sitemap).toContain(`<loc>https://example.com${c.path}${q}</loc>`);
+    }
   }
+  const before = await app.inject({ url: paths[0]!, headers: { cookie: "lang=uk" } });
+  expect(before.body).toContain('<html lang="uk">'); // the language chosen earlier holds here too
 });
 
 it("language: the link, then the choice made earlier, then the browser's own order, else English", async () => {
   const h1 = async (url: string, headers: Record<string, string> = {}) => /<html lang="(..)"/.exec((await app.inject({ url, headers })).body)![1];
   const browser = { "accept-language": "uk-UA,uk;q=0.9,ru;q=0.8,en;q=0.7" };
-  expect(await h1("/", browser)).toBe("ru");
+  expect(await h1("/", browser)).toBe("uk");
+  expect(await h1("/", { "accept-language": "ru-RU,ru;q=0.9,uk;q=0.8" })).toBe("ru");
+  expect(await h1("/?lang=ua")).toBe("uk"); // the way people write it
   expect(await h1("/", { "accept-language": "en-US,en;q=0.9,ru;q=0.8" })).toBe("en");
   expect(await h1("/", { "accept-language": "de,fr;q=0.9" })).toBe("en");
   expect(await h1("/")).toBe("en");

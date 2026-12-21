@@ -1,8 +1,9 @@
 import { FREE_DAYS, PLANS } from "./billing.js";
 import { html, type Html } from "./html.js";
+import type { Lang } from "./texts.js";
 
 /**
- * Pages that compare SudoPay with others, in English only: that is where people search for them.
+ * Pages that compare SudoPay with others, and guides. This is the English set; compare-ru.ts and compare-uk.ts say the same.
  * Every line about another product was checked on its own pages on the date below; the links are
  * at the bottom of each page. Check them again before changing a number.
  */
@@ -36,20 +37,43 @@ export interface Compare {
   parts: Part[];
   sources: (readonly [name: string, url: string])[];
 }
+/** The words around the pages, in one language. */
+export interface CompareUi {
+  tryFree: string;
+  demo: string;
+  glance: string;
+  tryIt: string;
+  ownTitle: string;
+  ownText: string;
+  ownMore: string;
+  install: string;
+  hosted: string;
+  look: (demo: string, code: string) => Html;
+  next: string;
+  checked: (date: string) => string;
+}
+/** All the pages in one language: the same paths in the same order as English. */
+export interface CompareSet {
+  ui: CompareUi;
+  pages: Compare[];
+}
 
-export const CHECKED = "December 21, 2026";
-const month = Number(PLANS.month.usd);
-const year = Number(PLANS.year.usd);
+/** The day every line about another product was checked. */
+export const CHECKED = Date.UTC(2026, 11, 21);
+export const month = Number(PLANS.month.usd);
+export const year = Number(PLANS.year.usd);
 const HOSTED = `Free until the first payment and for ${FREE_DAYS} days after it, then $${month} a month or $${year} a year.`;
-const a = (path: string, text: string) => html`<a href="${path}">${text}</a>`;
+export const a = (path: string, text: string) => html`<a href="${path}">${text}</a>`;
+/** A page of this site in a language: English has no `?lang`. */
+export const at = (path: string, lang: Lang) => (lang === "en" ? path : `${path}?lang=${lang}`);
 
-const BTCPAY = "/btcpay-server-alternative";
-const NOWPAYMENTS = "/nowpayments-alternative";
-const SELF = "/self-hosted-crypto-payment-gateway";
-const USDT = "/how-to-accept-usdt-payments";
-const CRYPTOMUS = "/cryptomus-alternative";
-const API = "https://github.com/foundervoskres/sudopay/blob/main/docs/API.md";
-const CONNECT = "https://github.com/foundervoskres/sudopay#connect-your-shop";
+export const BTCPAY = "/btcpay-server-alternative";
+export const NOWPAYMENTS = "/nowpayments-alternative";
+export const SELF = "/self-hosted-crypto-payment-gateway";
+export const USDT = "/how-to-accept-usdt-payments";
+export const CRYPTOMUS = "/cryptomus-alternative";
+export const API = "https://github.com/foundervoskres/sudopay/blob/main/docs/API.md";
+export const CONNECT = "https://github.com/foundervoskres/sudopay#connect-your-shop";
 
 const btcpay: Compare = {
   path: BTCPAY,
@@ -425,4 +449,20 @@ const cryptomus: Compare = {
   ],
 };
 
-export const COMPARE: Compare[] = [usdt, self, btcpay, nowpayments, cryptomus];
+export const en: CompareSet = {
+  ui: {
+    tryFree: "Try it free",
+    demo: "See the live demo",
+    glance: "At a glance",
+    tryIt: "Try it",
+    ownTitle: "On your server",
+    ownText: "Free, for good. On a Linux server, as root:",
+    ownMore: "Or with Docker on your own computer: the README has both.",
+    install: "How to install",
+    hosted: "On our hosting",
+    look: (demo, code) => html`Look first: <a href="${demo}">the live demo</a> takes test coins, with no sign-up. The code is <a href="${code}">on GitHub</a>.`,
+    next: "Read next",
+    checked: (date) => `Checked on ${date}. Sources:`,
+  },
+  pages: [usdt, self, btcpay, nowpayments, cryptomus],
+};

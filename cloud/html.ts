@@ -1,4 +1,4 @@
-import type { Lang } from "./texts.js";
+import { LANGS, type Lang } from "./texts.js";
 
 /** A piece of a page. Plain strings put into `html` are escaped, pieces are not. */
 export class Html {
@@ -102,7 +102,7 @@ pre{margin:0 0 16px;padding:14px 16px;border-radius:12px;background:var(--inset)
 interface Around {
   head: Html;
   foot: Html;
-  /** A page for search engines and link previews, wide like the front one. The front page is `path` "/", in both languages. */
+  /** A page for search engines and link previews, wide like the front one, in every language: `?lang` for all but English. */
   seo?: { url: string; path: string; tab: string; text: string };
 }
 /** For search engines: the name, this site and the code are one thing, and MOWAY makes it. moway.dev says the same. */
@@ -123,10 +123,10 @@ const about = (url: string, text: string) => ({
 export const page = (lang: Lang, title: string, body: Html, { head, foot, seo }: Around): string =>
   html`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${seo?.tab ?? `${title} — SudoPay`}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">${
     seo
-      ? html`<meta name="description" content="${seo.text}"><link rel="canonical" href="${seo.url}${seo.path}${seo.path === "/" && lang !== "en" ? `?lang=${lang}` : ""}"><meta property="og:title" content="${seo.tab}"><meta property="og:description" content="${seo.text}"><meta property="og:image" content="${seo.url}/social.png"><meta name="twitter:card" content="summary_large_image">${
-          seo.path === "/"
-            ? html`<link rel="alternate" hreflang="en" href="${seo.url}/"><link rel="alternate" hreflang="ru" href="${seo.url}/?lang=ru"><link rel="alternate" hreflang="x-default" href="${seo.url}/"><script type="application/ld+json">${new Html(JSON.stringify(about(seo.url, seo.text)))}</script>`
-            : ""
+      ? html`<meta name="description" content="${seo.text}"><link rel="canonical" href="${seo.url}${seo.path}${lang !== "en" ? `?lang=${lang}` : ""}"><meta property="og:title" content="${seo.tab}"><meta property="og:description" content="${seo.text}"><meta property="og:image" content="${seo.url}/social.png"><meta name="twitter:card" content="summary_large_image">${LANGS.map(
+          (l) => html`<link rel="alternate" hreflang="${l}" href="${seo.url}${seo.path}${l !== "en" ? `?lang=${l}` : ""}">`,
+        )}<link rel="alternate" hreflang="x-default" href="${seo.url}${seo.path}">${
+          seo.path === "/" ? html`<script type="application/ld+json">${new Html(JSON.stringify(about(seo.url, seo.text)))}</script>` : ""
         }`
       : html`<meta name="robots" content="noindex">`
   }<style>${new Html(STYLE + (seo ? FRONT : CARD))}</style></head><body>${head}<main>${body}</main>${foot}</body></html>`.text;

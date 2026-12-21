@@ -3,16 +3,15 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { z } from "zod";
 import { LoginLimiter } from "../src/auth/owner.js";
 import { sha256, randomToken } from "../src/auth/tokens.js";
-import { langFromHeader } from "../src/lang.js";
 import { SIGNATURE_HEADER, verifySignature } from "../src/webhooks/outbox.js";
 import { createOrder, everPaid, orderPaid, pauseAt, PLANS, type Plan } from "./billing.js";
 import { allShops, shopByEmail, shopById, shopByName, type Shop } from "./db.js";
 import { shopUrl } from "./docker.js";
-import { COMPARE } from "./compare.js";
+import { COMPARE } from "./comparisons.js";
 import { comparePage, foot, front, head, legalPage } from "./front.js";
 import { html, LETTER, LOCK, OOPS, page, SHOP, type Html } from "./html.js";
 import { legal, LEGAL_PAGES } from "./legal.js";
-import { letters, pages, type Lang, type PageError } from "./texts.js";
+import { LANGS, letters, pages, type Lang, type PageError } from "./texts.js";
 import { alertAdmin, checkShop, news, type Deps } from "./watch.js";
 
 const HOUR = 3_600_000;
@@ -60,10 +59,13 @@ export function buildCloud(d: Deps): FastifyInstance {
   /** Chosen by the link or the switch (remembered for a year), else the browser's. */
   const chosen = (req: FastifyRequest): Lang | null => {
     const { lang } = (req.query ?? {}) as { lang?: unknown };
-    return lang === "ru" || lang === "en" ? lang : null;
+    if (lang === "ua") return "uk";
+    return LANGS.find((l) => l === lang) ?? null;
   };
+  /** The first of ours in the browser's own order: "uk,ru;q=0.9" is Ukrainian. Neither there: English. */
+  const fromBrowser = (accept: string | undefined): Lang => (/(?:^|,)\s*(uk|ru|en)\b/i.exec(accept ?? "")?.[1]?.toLowerCase() ?? "en") as Lang;
   const langOf = (req: FastifyRequest): Lang =>
-    chosen(req) ?? (/(?:^|;\s*)lang=(ru|en)\b/.exec(req.headers.cookie ?? "")?.[1] as Lang | undefined) ?? langFromHeader(req.headers["accept-language"]);
+    chosen(req) ?? (/(?:^|;\s*)lang=(ru|en|uk)\b/.exec(req.headers.cookie ?? "")?.[1] as Lang | undefined) ?? fromBrowser(req.headers["accept-language"]);
   app.addHook("onRequest", async (req, reply) => {
     const lang = chosen(req);
     if (lang) reply.header("set-cookie", `lang=${lang}; Path=/; Max-Age=31536000; SameSite=Lax; Secure; HttpOnly`);
@@ -130,12 +132,16 @@ export function buildCloud(d: Deps): FastifyInstance {
     return show(req, reply, t.title, front(cfg, langOf(req)), 200, { tab: t.front.tab, text: t.front.about });
   });
   for (const name of LEGAL_PAGES) app.get(`/${name}`, (req, reply) => show(req, reply, legal[langOf(req)][name].title, legalPage(name, langOf(req)), 200, undefined, `/${name}`));
-  for (const c of COMPARE) {
-    app.get(c.path, (_req, reply) => send(reply, 200, page("en", c.h1, comparePage(cfg, c), { head: head("en", null), foot: foot("en"), seo: { url: cfg.url, path: c.path, tab: c.tab, text: c.text } })));
+  for (const { path } of COMPARE.en.pages) {
+    app.get(path, (req, reply) => {
+      const lang = langOf(req);
+      const c = COMPARE[lang].pages.find((p) => p.path === path)!;
+      return send(reply, 200, page(lang, c.h1, comparePage(cfg, c, lang), { head: head(lang, path), foot: foot(lang), seo: { url: cfg.url, path, tab: c.tab, text: c.text } }));
+    });
   }
   app.get("/robots.txt", (_req, reply) => reply.type("text/plain").send(`User-agent: *\nAllow: /\nSitemap: ${cfg.url}/sitemap.xml\n`));
   app.get("/sitemap.xml", (_req, reply) =>
-    reply.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${cfg.url}/</loc></url><url><loc>${cfg.url}/?lang=ru</loc></url>${COMPARE.map((c) => `<url><loc>${cfg.url}${c.path}</loc></url>`).join("")}</urlset>`,
+    reply.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${["/", ...COMPARE.en.pages.map((c) => c.path)].flatMap((path) => LANGS.map((l) => `<url><loc>${cfg.url}${path}${l === "en" ? "" : `?lang=${l}`}</loc></url>`)).join("")}</urlset>`,
     ),
   );
   for (const [url, [file, type]] of Object.entries(FILES)) {
