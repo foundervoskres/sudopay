@@ -28,6 +28,13 @@ function paidInvoice(from: string): string {
   return inv.id;
 }
 
+/** One cent more from a risky sender. */
+const dirty = (id: string, at: number) =>
+  db.prepare(
+    `INSERT INTO payments (id, invoice_id, network, address, from_address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, confirmed_at, created_at, aml)
+     VALUES ('dirty', ?, 'usdt_trc20', ?, 'TDirty', 'dirty', 0, '10000', 1, 'confirmed', ?, 1, ?, ?, NULL)`,
+  ).run(id, `T${id}`, at, at, at);
+
 const didit = (score: number, sanctions = false) =>
   (async () => new Response(JSON.stringify({ status: "SCREENED", risk_score: score, sanctions_hit: sanctions }))) as unknown as typeof fetch;
 
@@ -117,6 +124,30 @@ describe("AML via Didit", () => {
     await amlTick(db, { fetchImpl: didit(99), now: T0 + 7000 });
     acceptInvoice(db, held, T0 + 8000);
     expect(db.prepare("SELECT COUNT(*) FROM webhook_events WHERE invoice_id = ? AND type = 'invoice.paid'").pluck().get(held)).toBe(1);
+  });
+
+  it("an accepted underpayment doesn't let the next risky sender through", async () => {
+    saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
+    const id = paidInvoice("TClean");
+    await amlTick(db, { fetchImpl: didit(1), now: T0 + 3000 });
+    db.prepare("UPDATE invoices SET status = 'underpaid' WHERE id = ?").run(id);
+    acceptInvoice(db, id, T0 + 4000);
+    expect(getInvoiceRow(db, id)!.status).toBe("paid");
+    dirty(id, T0 + 5000);
+    await amlTick(db, { fetchImpl: didit(99), now: T0 + 6000 });
+    expect(getInvoiceRow(db, id)!.status).toBe("review");
+    expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(0);
+  });
+
+  it("a risky payment after the late window doesn't reopen a paid invoice", async () => {
+    saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
+    const id = paidInvoice("TClean");
+    await amlTick(db, { fetchImpl: didit(1), now: T0 + 3000 });
+    const after = getInvoiceRow(db, id)!.late_until + 1;
+    dirty(id, after);
+    await amlTick(db, { fetchImpl: didit(99), now: after + 1000 });
+    expect(getInvoiceRow(db, id)!.status).toBe("paid");
+    expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(0); // held all the same
   });
 
   it("checks a sender once a day (cache)", async () => {

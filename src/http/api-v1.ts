@@ -154,7 +154,8 @@ function wrap<T>(fn: () => T): T {
 
 /**
  * Idempotency-Key support: the first response for a key is stored and replayed for retries
- * with the same body. Reusing a key with a different body is an error. Keys live for 24 hours.
+ * with the same body. Reusing a key with a different body is an error. Keys live for 24 hours, or until
+ * the invoice they made is closed.
  */
 function idempotent(
   db: DB,
@@ -179,7 +180,9 @@ function idempotent(
     const saved = db
       .prepare("SELECT request_hash, status_code, response FROM idempotency_keys WHERE key = ?")
       .get(scoped) as { request_hash: string; status_code: number; response: string } | undefined;
-    if (saved) {
+    // A closed invoice can't be paid any more: the customer who came back to the order gets a new one.
+    const closed = saved && db.prepare("SELECT 1 FROM invoices WHERE id = ? AND status IN ('expired', 'cancelled')").get((JSON.parse(saved.response) as { id: string }).id);
+    if (saved && !closed) {
       if (saved.request_hash !== requestHash) {
         throw new ApiError(409, "idempotency_conflict", "This Idempotency-Key was used with a different request");
       }
@@ -187,7 +190,7 @@ function idempotent(
     }
     const res = handler();
     db.prepare(
-      "INSERT INTO idempotency_keys (key, request_hash, status_code, response, created_at) VALUES (?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO idempotency_keys (key, request_hash, status_code, response, created_at) VALUES (?, ?, ?, ?, ?)",
     ).run(scoped, requestHash, res.status, JSON.stringify(res.body), now);
     return { ...res, replayed: false };
   })();

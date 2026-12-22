@@ -5,7 +5,7 @@ Base URL: your SudoPay address, for example `https://pay.example.com/v1`.
 - **Key:** `Authorization: Bearer sk_...`. Create it in the admin: API in the menu. There is one key; a new one replaces the old one.
 - **Money** is sent and returned as strings: `"149.00"`. Amounts are in USD; payments also carry the amount in the coin. Prices can be [in other currencies](#other-currencies).
 - **Errors:** `{ "error": { "code": "amount_too_small", "message": "Minimum amount is $5.00" } }`.
-- **Retries:** send an `Idempotency-Key` header (any unique string, such as your order id and the attempt number) when you create something. The same key with the same body returns the first answer instead of creating a second invoice. Keys live for 24 hours, longer than an invoice: when the customer comes back to an expired one, use a new key.
+- **Retries:** send an `Idempotency-Key` header (any unique string, such as your order id and the attempt number) when you create something. The same key with the same body returns the first answer instead of creating a second invoice. Keys live for 24 hours or until the invoice is closed: after an expired or cancelled one the same key makes a new invoice (before 1.3.1 it didn't, so a new key per attempt is safer).
 
 ## Invoices
 

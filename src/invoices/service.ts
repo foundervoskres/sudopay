@@ -213,7 +213,8 @@ export function acceptInvoice(db: DB, id: string, now = Date.now()): InvoiceRow 
     if (!["underpaid", "review"].includes(inv.status)) {
       throw new InvoiceError("not_acceptable", `Invoice is ${inv.status}; only underpaid or held invoices can be accepted`);
     }
-    db.prepare("UPDATE invoices SET accepted_manually = 1 WHERE id = ?").run(id);
+    // Only a held payment was looked at and let through. An accepted underpayment says nothing about the next sender.
+    if (inv.status === "review") db.prepare("UPDATE invoices SET accepted_manually = 1 WHERE id = ?").run(id);
     setStatus(db, inv, { status: "paid", receivedCents: inv.received_cents, late: inv.late === 1, paidAt: now }, now);
     return getInvoiceRow(db, id)!;
   })();
@@ -245,7 +246,7 @@ export function recomputeInvoice(db: DB, id: string, observedUntil: number, now 
       rules: getRules(db),
     });
     // A held sender (AML hit, or the check kept failing) puts the invoice on review until the merchant decides.
-    const held = payments.some((p) => p.status === "confirmed" && (p.aml === "hit" || p.aml === "error"));
+    const held = payments.some((p) => p.status === "confirmed" && p.seen_at <= inv.late_until && (p.aml === "hit" || p.aml === "error"));
     if (held && !inv.accepted_manually && !["refunded", "cancelled"].includes(inv.status)) {
       result.status = "review";
     }

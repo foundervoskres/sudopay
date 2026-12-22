@@ -205,10 +205,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     const totp = getOwner(ctx.db)!.totpSecret;
     if (totp) {
       const wrong = () => new ApiError(401, "totp_required", "Enter the code from your authenticator app");
-      if (!body.code) {
-        limiter.undo(req.ip); // the first step of a login, not a guess
-        throw wrong();
-      }
+      if (!body.code) throw wrong();
       // Whoever gets here knows the password, so wrong codes are counted together, from whatever address they come.
       if (codes.blocked(OWNER)) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again later");
       if (!verifyTotp(totp, body.code)) {
