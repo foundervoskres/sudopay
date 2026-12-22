@@ -28,6 +28,7 @@ export interface SweepRow {
   gas_spent: string | null;
   energy_order?: string | null;
   energy_sun?: string | null;
+  testnet: number;
   error: string | null;
   created_at: number;
   updated_at: number;
@@ -48,45 +49,40 @@ export function setCollectAddress(db: DB, network: NetworkId, address: string): 
  * Addresses that received confirmed money since their last sweep was started.
  * Addresses holding a payment under AML review are left alone until the merchant decides.
  */
-export function sweepCandidates(db: DB, network: NetworkId): { address: string; derivation_index: number }[] {
+export function sweepCandidates(db: DB, network: NetworkId, testnet = isTestnet(db)): { address: string; derivation_index: number }[] {
   return db
     .prepare(
       `SELECT a.address, a.derivation_index FROM receiving_addresses a
        LEFT JOIN invoices i ON i.id = a.invoice_id
-       WHERE a.network = ? AND COALESCE(i.status, '') != 'review'
+       WHERE a.network = @network AND COALESCE(i.status, '') != 'review'
          AND (COALESCE(i.accepted_manually, 0) = 1 OR NOT EXISTS (
            SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address
              AND p.status = 'confirmed' AND p.handled_at IS NULL AND (p.aml IS NULL OR p.aml IN ('hit', 'error'))))
          AND EXISTS (
-           SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address AND p.status = 'confirmed' AND p.testnet = ?
-             AND p.created_at > COALESCE((SELECT MAX(s.created_at) FROM sweeps s WHERE s.network = a.network AND s.address = a.address), 0))
+           SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address AND p.status = 'confirmed' AND p.testnet = @testnet
+             AND p.created_at > COALESCE((SELECT MAX(s.created_at) FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.testnet = @testnet), 0))
          AND NOT EXISTS (
-           SELECT 1 FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.status IN ('gas', 'transfer'))`,
+           SELECT 1 FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.testnet = @testnet AND s.status IN ('gas', 'transfer'))`,
     )
-    .all(network, Number(isTestnet(db))) as { address: string; derivation_index: number }[];
+    .all({ network, testnet: Number(testnet) }) as { address: string; derivation_index: number }[];
 }
 
-/**
- * Test coins and real ones share the addresses, so a collection left open before the mode was switched
- * must wait for its own mode: in the other one there is nothing on the address. Takes the mode, 0 or 1.
- */
-export const SAME_MODE_SQL = `NOT EXISTS (SELECT 1 FROM payments p WHERE p.network = sweeps.network AND p.address = sweeps.address
-  GROUP BY p.address HAVING SUM(p.testnet = ?) = 0)`;
-
-export function openSweeps(db: DB, network: NetworkId): SweepRow[] {
+/** Of one mode: a collection left open before the switch waits until its own mode is back. */
+export function openSweeps(db: DB, network: NetworkId, testnet = isTestnet(db)): SweepRow[] {
   return db
-    .prepare(`SELECT * FROM sweeps WHERE network = ? AND status IN ('gas', 'transfer') AND ${SAME_MODE_SQL} ORDER BY created_at`)
-    .all(network, Number(isTestnet(db))) as SweepRow[];
+    .prepare("SELECT * FROM sweeps WHERE network = ? AND testnet = ? AND status IN ('gas', 'transfer') ORDER BY created_at")
+    .all(network, Number(testnet)) as SweepRow[];
 }
 
 export function createSweep(
   db: DB,
-  s: Pick<SweepRow, "network" | "address" | "derivation_index" | "destination" | "amount" | "status">,
+  s: Pick<SweepRow, "network" | "address" | "derivation_index" | "destination" | "amount" | "status"> & { testnet?: number },
   now = Date.now(),
 ): SweepRow {
   const row: SweepRow = {
     id: `swp_${randomToken(12)}`,
     ...s,
+    testnet: s.testnet ?? Number(isTestnet(db)),
     gas_tx: null,
     gas_raw: null,
     transfer_tx: null,
@@ -99,8 +95,8 @@ export function createSweep(
     finished_at: null,
   };
   db.prepare(
-    `INSERT INTO sweeps (id, network, address, derivation_index, destination, amount, status, created_at, updated_at)
-     VALUES (@id, @network, @address, @derivation_index, @destination, @amount, @status, @created_at, @updated_at)`,
+    `INSERT INTO sweeps (id, network, address, derivation_index, destination, amount, status, testnet, created_at, updated_at)
+     VALUES (@id, @network, @address, @derivation_index, @destination, @amount, @status, @testnet, @created_at, @updated_at)`,
   ).run(row);
   return row;
 }
@@ -145,7 +141,7 @@ export function recheckSweep(db: DB, id: string, now = Date.now()): boolean {
 /** Journal entry for an address left alone because it holds less than the spam threshold. */
 export function noteBelowThreshold(
   db: DB,
-  s: Pick<SweepRow, "network" | "address" | "derivation_index" | "amount">,
+  s: Pick<SweepRow, "network" | "address" | "derivation_index" | "amount" | "testnet">,
   now = Date.now(),
 ): void {
   const row = createSweep(db, { ...s, destination: "", status: "skipped" }, now);

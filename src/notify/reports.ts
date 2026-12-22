@@ -8,7 +8,6 @@ import type { NetworkId } from "../money/networks.js";
 import { hostPaysGas } from "../sweep/gas.js";
 import { sourcesBack, sourcesSilent, stuckTransfers, summary } from "./messages.js";
 import { notify } from "./telegram.js";
-import { SAME_MODE_SQL } from "../sweep/common.js";
 
 /** Telegram messages that no single event causes: sources went silent, USDT got stuck, the day's summary. */
 
@@ -53,8 +52,8 @@ export interface Stuck {
 /** USDT still on its way to the owner's wallet half an hour after its collection began, or waiting for a person. */
 export function stuck(db: DB, now = Date.now()): Stuck[] {
   const rows = db
-    .prepare(`SELECT network, amount FROM sweeps WHERE (status = 'review' OR (status IN ('gas', 'transfer') AND created_at <= ?)) AND ${SAME_MODE_SQL}`)
-    .all(now - STUCK_MS, Number(isTestnet(db))) as { network: NetworkId; amount: string }[];
+    .prepare("SELECT network, amount FROM sweeps WHERE testnet = ? AND (status = 'review' OR (status IN ('gas', 'transfer') AND created_at <= ?))")
+    .all(Number(isTestnet(db)), now - STUCK_MS) as { network: NetworkId; amount: string }[];
   return [...new Set(rows.map((r) => r.network))].map((network) => {
     const own = rows.filter((r) => r.network === network);
     return { network, payments: own.length, amount: own.reduce((sum, r) => sum + BigInt(r.amount), 0n).toString() };
@@ -84,7 +83,7 @@ export function dailySummary(db: DB, now = Date.now()): void {
   const topups = one("SELECT COUNT(*) AS n, COALESCE(SUM(credited_cents), 0) AS sum FROM payments WHERE credited_cents > 0 AND testnet = ? AND settled_at > ?", testnet, since);
   const waiting = [
     `FROM invoices WHERE status IN ('review', 'underpaid') AND testnet = ${testnet}`,
-    "FROM sweeps WHERE status = 'review'",
+    `FROM sweeps WHERE status = 'review' AND testnet = ${testnet}`,
     "FROM payments WHERE deposit_id IS NOT NULL AND status = 'confirmed' AND aml IN ('hit', 'error') AND credited_cents IS NULL AND handled_at IS NULL",
     ORPHAN_SQL,
   ].reduce((n, from) => n + one(`SELECT COUNT(*) AS n ${from}`).n, 0);

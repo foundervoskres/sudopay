@@ -62,11 +62,7 @@ it("tells once a day that USDT has not reached the wallet for half an hour", asy
   checkStuck(db, T0 + 25 * 60 * MIN);
   expect(await sent()).toHaveLength(1);
   // Left from trying it on test coins: not money.
-  db.prepare("INSERT INTO deposit_addresses (id, customer_id, network, family, address, derivation_index, created_at) VALUES ('d', 'u', 'usdt_trc20', 'tron', 'TA', 0, 1)").run();
-  const pay = db.prepare("INSERT INTO payments (id, deposit_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, created_at, testnet) VALUES (?, 'd', 'usdt_trc20', 'TA', ?, 0, '1', 4900, 'confirmed', 1, 1, 1, ?)");
-  pay.run("p1", "t1", 1);
-  expect(stuck(db, T0 + 50 * 60 * MIN)).toEqual([]);
-  pay.run("p2", "t2", 0);
+  createSweep(db, { network: "usdt_trc20", address: "TC", derivation_index: 1, destination: "TB", amount: "49000000", status: "gas", testnet: 1 }, T0);
   expect(stuck(db, T0 + 50 * 60 * MIN)).toEqual([{ network: "usdt_trc20", payments: 1, amount: "49000000" }]);
   updateSweep(db, s.id, { status: "done" });
   expect(stuck(db, T0 + 50 * 60 * MIN)).toEqual([]);

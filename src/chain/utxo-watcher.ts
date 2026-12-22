@@ -18,7 +18,8 @@ import { addressScript, type Coin } from "./xpub.js";
  *
  * - New blocks: one raw block per request, parsed here, outputs matched against our address
  *   scripts. The cost does not depend on how many addresses we watch.
- * - Mempool: only the addresses of checkouts open right now, to show "transfer seen" at once.
+ * - Mempool: only the addresses of checkouts open right now, to show "transfer seen" at once, and
+ *   of invoices whose timer runs out: the customer may have paid in time and closed the page.
  * - A payment counts after N confirmations (rules) and a second-source check by hash.
  * - The cursor keeps the last block's hash; a block whose parent differs means a reorg: step
  *   back and re-read.
@@ -26,6 +27,8 @@ import { addressScript, type Coin } from "./xpub.js";
 
 const MAX_BLOCKS_PER_TICK = 20;
 const REORG_STEP_BACK = 6;
+/** Addresses asked about in one pass, picked at random: with more pages open, each waits a few passes. */
+const MEMPOOL_PER_PASS = 20;
 /** A mempool payment not mined and gone from the network for this long is treated as dropped. */
 const DROP_CHECK_AFTER_MS = 10 * 60_000;
 const INPUT_VBYTES = 68;
@@ -117,10 +120,14 @@ export class UtxoWatcher {
     if (cursor.block >= tip) await this.markAlive(cursor.block, now);
 
     await this.confirm(countTo, cursor.block_time, touched, now);
-    await this.mempool(now, touched);
-    await this.refreshFeeRate(now);
-    for (const id of new Set([...touched, ...this.openInvoiceIds(now)])) {
-      recomputeInvoice(this.db, id, observedUntilFor(this.db, id, now), now);
+    try {
+      await this.mempool(now, touched);
+      await this.refreshFeeRate(now);
+    } finally {
+      // What is confirmed counts even when the mempool can't be asked.
+      for (const id of new Set([...touched, ...this.openInvoiceIds(now)])) {
+        recomputeInvoice(this.db, id, observedUntilFor(this.db, id, now), now);
+      }
     }
     return { tip, scannedTo: cursor.block };
   }
@@ -191,26 +198,27 @@ export class UtxoWatcher {
 
   /** "Transfer seen" for open checkouts; and payments that vanished from the network are dropped. */
   private async mempool(now: number, touched: Set<string>): Promise<void> {
-    const open = openCheckouts(now);
-    if (open.length) {
-      const marks = open.map(() => "?").join(",");
-      const rows = this.db
-        .prepare(
-          `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
-           WHERE a.network = ? AND i.testnet = ? AND a.invoice_id IN (${marks}) AND i.status IN ('pending', 'detected', 'expired')
-           UNION ALL SELECT address FROM deposit_addresses WHERE network = ? AND testnet = ? AND id IN (${marks})`,
-        )
-        .all(this.coin, this.testnet, ...open, this.coin, this.testnet, ...open) as { address: string }[];
-      for (const { address } of rows) {
-        const script = addressScript(this.coin, this.chain.testnet, address);
-        const txs = await this.pool.json<EsploraTx[]>(`/address/${address}/txs/mempool`);
-        for (const tx of txs) {
-          tx.vout.forEach((o, vout) => {
-            if (o.scriptpubkey !== script) return;
-            const id = this.upsert({ txid: tx.txid, vout, address, value: BigInt(o.value), height: null, time: now }, now);
-            if (id) touched.add(id);
-          });
-        }
+    const rows = this.db
+      .prepare(
+        `WITH open AS (SELECT value AS id FROM json_each(@open))
+         SELECT * FROM (
+           SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
+           WHERE a.network = @coin AND i.testnet = @testnet
+             AND (i.status IN ('pending', 'detected') OR i.status = 'expired' AND i.late_until > @now)
+             AND (i.id IN open OR i.expires_at BETWEEN @now AND @now + 60000)
+           UNION ALL SELECT address FROM deposit_addresses WHERE network = @coin AND testnet = @testnet AND id IN open)
+         ORDER BY random() LIMIT ${MEMPOOL_PER_PASS}`,
+      )
+      .all({ open: JSON.stringify(openCheckouts(now)), coin: this.coin, testnet: this.testnet, now }) as { address: string }[];
+    for (const { address } of rows) {
+      const script = addressScript(this.coin, this.chain.testnet, address);
+      const txs = await this.pool.json<EsploraTx[]>(`/address/${address}/txs/mempool`);
+      for (const tx of txs) {
+        tx.vout.forEach((o, vout) => {
+          if (o.scriptpubkey !== script) return;
+          const id = this.upsert({ txid: tx.txid, vout, address, value: BigInt(o.value), height: null, time: now }, now);
+          if (id) touched.add(id);
+        });
       }
     }
     const stale = this.db

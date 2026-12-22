@@ -70,6 +70,38 @@ describe("AML via Didit", () => {
     expect(getInvoiceRow(db, id)!.status).toBe("review");
   });
 
+  it("turned off while a payment waits for its check: the payment counts", async () => {
+    saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
+    const id = paidInvoice("TWaits");
+    saveAml(db, { enabled: false });
+    await amlTick(db, { now: T0 + 3000 });
+    recomputeInvoice(db, id, T0 + 4000, T0 + 4000); // the watchers do it on every pass
+    expect(getInvoiceRow(db, id)!.status).toBe("paid");
+    expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(1);
+  });
+
+  it("a held payment on top of a paid invoice doesn't tell the shop \"paid\" twice", async () => {
+    saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
+    const id = paidInvoice("TClean");
+    await amlTick(db, { fetchImpl: didit(1), now: T0 + 3000 });
+    db.prepare(
+      `INSERT INTO payments (id, invoice_id, network, address, from_address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, confirmed_at, created_at, aml)
+       VALUES ('cent', ?, 'usdt_trc20', ?, 'TDirty', 'cent', 0, '10000', 1, 'confirmed', ?, 1, ?, ?, NULL)`,
+    ).run(id, `T${id}`, T0 + 4000, T0 + 4000, T0 + 4000);
+    await amlTick(db, { fetchImpl: didit(99), now: T0 + 5000 });
+    expect(getInvoiceRow(db, id)!.status).toBe("review");
+    acceptInvoice(db, id, T0 + 6000);
+    expect(getInvoiceRow(db, id)!.status).toBe("paid");
+    const types = db.prepare("SELECT type FROM webhook_events ORDER BY rowid").pluck().all() as string[];
+    expect(types.filter((t) => t === "invoice.paid")).toHaveLength(1);
+
+    // Held from the start: "paid" is said when the owner accepts.
+    const held = paidInvoice("TDirty2");
+    await amlTick(db, { fetchImpl: didit(99), now: T0 + 7000 });
+    acceptInvoice(db, held, T0 + 8000);
+    expect(db.prepare("SELECT COUNT(*) FROM webhook_events WHERE invoice_id = ? AND type = 'invoice.paid'").pluck().get(held)).toBe(1);
+  });
+
   it("checks a sender once a day (cache)", async () => {
     saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
     let calls = 0;

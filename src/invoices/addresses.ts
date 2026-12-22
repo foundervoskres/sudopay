@@ -6,6 +6,7 @@ import { getRate } from "../rates/rates.js";
 import { customerFeeCents } from "./network-fee.js";
 import { getInvoiceRow, InvoiceError, recomputeInvoice } from "./service.js";
 import { isTestnet } from "../chain/chains.js";
+import { ownerOf } from "../chain/owned.js";
 import { observedUntilFor } from "../chain/watcher.js";
 import { getXpub, getXpubText, xpubFamily } from "../chain/merchant-xpub.js";
 import { deriveAddress } from "../chain/xpub.js";
@@ -27,6 +28,15 @@ export function nextIndex(db: DB, family: string): number {
     )
     .get(family) as { idx: number };
   return row.idx;
+}
+
+/** The next address nobody has yet: the owner's wallet key pasted again in another format counts from 0 once more. */
+export function nextAddress(db: DB, network: NetworkId, family: string, derive: (index: number) => string): { index: number; address: string } {
+  for (;;) {
+    const index = nextIndex(db, family);
+    const address = derive(index);
+    if (!ownerOf(db, network, address)) return { index, address };
+  }
 }
 
 /**
@@ -61,16 +71,10 @@ export function issueAddress(db: DB, keyring: Keyring, invoiceId: string, networ
     if (!rate) throw new InvoiceError("rate_unavailable", "Exchange rate is temporarily unavailable");
     const feeCents = customerFeeCents(db, network);
     const totalCents = inv.amount_cents + feeCents;
-    let index: number;
-    let address: string;
-    if (family) {
-      index = nextIndex(db, family);
-      address = keyring.receiving(family, index).address;
-    } else {
-      // BTC/LTC: straight into the merchant's own wallet.
-      index = nextIndex(db, xpubFamily(coin!, getXpubText(db, coin!)!.xpub));
-      address = deriveAddress(xpub!, index);
-    }
+    // BTC/LTC: straight into the merchant's own wallet.
+    const { index, address } = family
+      ? nextAddress(db, network, family, (i) => keyring.receiving(family, i).address)
+      : nextAddress(db, network, xpubFamily(coin!, getXpubText(db, coin!)!.xpub), (i) => deriveAddress(xpub!, i));
 
     db.prepare(
       `INSERT INTO invoice_addresses (invoice_id, network, address, derivation_index, rate, network_fee_cents,

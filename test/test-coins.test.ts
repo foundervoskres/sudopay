@@ -119,6 +119,20 @@ describe("invoices", () => {
     expect(events().at(-1)).toMatchObject({ type: "invoice.cancelled", invoice: { id: open.id, testnet: true } });
   });
 
+  it("going live for the first time starts at the head of the network, not weeks back", async () => {
+    const cursor = () => db.prepare("SELECT block FROM chain_cursors WHERE mode = 'mainnet'").pluck().get();
+    await mode(true);
+    await invoice();
+    await app.inject({ method: "PUT", url: "/api/admin/networks", cookies, payload: { testnet: false } });
+    expect(cursor()).toBeUndefined();
+    // Real addresses are out: a payment may have come to them meanwhile, so nothing is skipped.
+    read("mainnet", 2000);
+    await invoice();
+    await mode(true);
+    await app.inject({ method: "PUT", url: "/api/admin/networks", cookies, payload: { testnet: false } });
+    expect(cursor()).toBe(2000);
+  });
+
   it("real money sent to a test invoice doesn't pay it and waits for the owner", async () => {
     await mode(true);
     const inv = await invoice();
@@ -278,17 +292,24 @@ describe("a database from before", () => {
     add("open-before", "pending", 500, []);
     add("open-after", "pending", 2000, []);
     old.prepare("INSERT INTO deposit_addresses (id, customer_id, network, family, address, derivation_index, created_at) VALUES ('d1', '1', 'usdt_bep20', 'evm', 'x', 1, 500), ('d2', '2', 'usdt_bep20', 'evm', 'y', 2, 2000)").run();
+    old.prepare("INSERT INTO sweeps (id, network, address, derivation_index, destination, amount, status, created_at, updated_at) VALUES ('s-real', 'usdt_bep20', 'r', 0, 'x', '1', 'gas', 2, 2), ('s-test', 'usdt_bep20', 't', 0, 'x', '1', 'done', 2, 2)").run();
+    for (const [address, testnet] of [["r", 0], ["t", 1]] as const) {
+      const paid = "INSERT INTO payments (id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, created_at, testnet) VALUES (?, 'usdt_bep20', ?, ?, 0, '1', 4900, 'confirmed', 1, ?, ?)";
+      old.prepare(paid).run(address, address, address, 1, testnet);
+      old.prepare(paid).run(`${address}-later`, address, `${address}-later`, 3, 1 - testnet); // came after the collection
+    }
     migrate(old);
     return {
+      sweeps: old.prepare("SELECT id FROM sweeps WHERE testnet = 1").pluck().all(),
       invoices: old.prepare("SELECT id FROM invoices WHERE testnet = 1 ORDER BY id").pluck().all(),
       deposits: old.prepare("SELECT id, family FROM deposit_addresses WHERE testnet = 1").all(),
     };
   }
 
   it("marks what test coins alone have closed; the rest stays real", () => {
-    expect(before(false)).toEqual({ invoices: ["paid-test"], deposits: [] });
+    expect(before(false)).toEqual({ sweeps: ["s-test"], invoices: ["paid-test"], deposits: [] });
   });
   it("in test mode also what was made since the real network was last read", () => {
-    expect(before(true)).toEqual({ invoices: ["open-after", "paid-test"], deposits: [{ id: "d2", family: "evm:testnet" }] });
+    expect(before(true)).toEqual({ sweeps: ["s-test"], invoices: ["open-after", "paid-test"], deposits: [{ id: "d2", family: "evm:testnet" }] });
   });
 });

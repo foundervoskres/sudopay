@@ -10,7 +10,7 @@ import { notify } from "../notify/telegram.js";
 import { closedInvoice, topUp } from "../notify/messages.js";
 import { explorerUrl } from "../chain/explorer.js";
 import { enqueueEvent } from "../webhooks/outbox.js";
-import { familyOf, nextIndex } from "./addresses.js";
+import { familyOf, nextAddress } from "./addresses.js";
 import { customerFeeCents } from "./network-fee.js";
 import { networkAvailable } from "../chain/available.js";
 import { getRules } from "./rules.js";
@@ -49,8 +49,8 @@ export function depositAddress(db: DB, keyring: Keyring, customerId: string, net
     if (existing) return existing;
     assertNotPaused(db);
 
-    const index = nextIndex(db, counter);
-    const address = keys ? keyring.receiving(keys, index).address : deriveAddress(getXpub(db, coin!)!, index);
+    const xpub = keys ? null : getXpub(db, coin!)!;
+    const { index, address } = nextAddress(db, network, counter, (i) => (keys ? keyring.receiving(keys, i).address : deriveAddress(xpub!, i)));
     const row: DepositAddress = { id: `dep_${randomToken(12)}`, customer_id: customerId, network, address, testnet, created_at: now };
     db.prepare(
       `INSERT INTO deposit_addresses (id, customer_id, network, family, address, derivation_index, testnet, created_at)

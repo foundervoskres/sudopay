@@ -1,6 +1,6 @@
 import type { DB } from "../db/index.js";
 import { fromUnits, unitsToCents } from "../money/decimal.js";
-import { sendsTron, tokenChain, type TokenChain } from "../chain/chains.js";
+import { isTestnet, sendsTron, tokenChain, type TokenChain } from "../chain/chains.js";
 import { tronAddressFromEvmBytes, type Keyring } from "../chain/keys.js";
 import { trc20Transfer, trxTransfer, transferCallData, bytesToHex, type RefBlock, type SignedTx } from "../chain/tron-tx.js";
 import { countRequest } from "../chain/source-stats.js";
@@ -49,6 +49,8 @@ interface Endpoint {
 }
 
 export class TronSweeper {
+  /** Kept for the sweeper's life: the mode may be switched in the middle of a round. */
+  private readonly testnet: boolean;
   private readonly chain: TokenChain;
   private readonly endpoints: Endpoint[];
   private readonly tokenBase58: string;
@@ -58,6 +60,7 @@ export class TronSweeper {
     private readonly keyring: Keyring,
     private readonly log: (m: string) => void = () => {},
   ) {
+    this.testnet = isTestnet(db);
     this.chain = tokenChain(db, "usdt_trc20");
     // Sources with the native /wallet HTTP API (JSON-RPC can't send transactions on TRON).
     this.endpoints = this.chain.endpoints
@@ -69,7 +72,7 @@ export class TronSweeper {
   async tick(now = Date.now()): Promise<void> {
     const destination = getCollectAddress(this.db, "usdt_trc20");
     if (destination) await this.startNew(destination, now);
-    for (const s of openSweeps(this.db, "usdt_trc20")) {
+    for (const s of openSweeps(this.db, "usdt_trc20", this.testnet)) {
       try {
         await this.advance(s, Date.now());
       } catch (err) {
@@ -87,16 +90,16 @@ export class TronSweeper {
     const rows = this.db
       .prepare(
         `SELECT address, derivation_index FROM receiving_addresses a WHERE network = 'usdt_trc20'
-         AND NOT EXISTS (SELECT 1 FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.status IN ('gas', 'transfer'))`,
+         AND NOT EXISTS (SELECT 1 FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.testnet = ? AND s.status IN ('gas', 'transfer'))`,
       )
-      .all() as { address: string; derivation_index: number }[];
+      .all(Number(this.testnet)) as { address: string; derivation_index: number }[];
     let started = 0;
     for (const c of rows) {
       const balance = await patient(() => this.tokenBalance(c.address));
       if (balance === 0n) continue;
       createSweep(
         this.db,
-        { network: "usdt_trc20", address: c.address, derivation_index: c.derivation_index, amount: balance.toString(), destination, status: "gas" },
+        { network: "usdt_trc20", testnet: Number(this.testnet), address: c.address, derivation_index: c.derivation_index, amount: balance.toString(), destination, status: "gas" },
         now,
       );
       this.log(`usdt_trc20: rescue ${fromUnits(balance, this.chain.decimals)} USDT from ${c.address}`);
@@ -107,7 +110,7 @@ export class TronSweeper {
 
   /** Advances open sweeps only (no new ones). */
   async advanceOpen(): Promise<number> {
-    const open = openSweeps(this.db, "usdt_trc20");
+    const open = openSweeps(this.db, "usdt_trc20", this.testnet);
     for (const s of open) {
       try {
         await this.advance(s, Date.now());
@@ -116,15 +119,15 @@ export class TronSweeper {
         this.log(`usdt_trc20 sweep ${s.id}: ${(err as Error).message}`);
       }
     }
-    return openSweeps(this.db, "usdt_trc20").length;
+    return openSweeps(this.db, "usdt_trc20", this.testnet).length;
   }
 
   private async startNew(destination: string, now: number): Promise<void> {
     const threshold = sweepThresholdCents(getRules(this.db), "usdt_trc20");
-    for (const c of sweepCandidates(this.db, "usdt_trc20")) {
+    for (const c of sweepCandidates(this.db, "usdt_trc20", this.testnet)) {
       const balance = await this.tokenBalance(c.address);
       if (balance === 0n) continue;
-      const base = { network: "usdt_trc20" as const, address: c.address, derivation_index: c.derivation_index, amount: balance.toString() };
+      const base = { network: "usdt_trc20" as const, testnet: Number(this.testnet), address: c.address, derivation_index: c.derivation_index, amount: balance.toString() };
       if (unitsToCents(balance, "1", this.chain.decimals) < threshold) {
         noteBelowThreshold(this.db, base, now);
         continue;

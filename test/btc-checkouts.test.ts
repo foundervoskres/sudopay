@@ -1,0 +1,142 @@
+import { beforeEach, expect, it } from "vitest";
+import { base58check } from "@scure/base";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { addressScript } from "../src/chain/xpub.js";
+import { Keyring } from "../src/chain/keys.js";
+import { markCheckoutOpen } from "../src/chain/open-checkouts.js";
+import { EsploraPool, utxoChain } from "../src/chain/utxo-sources.js";
+import { UtxoWatcher } from "../src/chain/utxo-watcher.js";
+import { setXpub } from "../src/chain/merchant-xpub.js";
+import { migrate, openDb, type DB } from "../src/db/index.js";
+import { issueAddress } from "../src/invoices/addresses.js";
+import { depositAddress } from "../src/invoices/deposits.js";
+import { saveRules } from "../src/invoices/rules.js";
+import { createInvoice, getInvoiceRow, invoiceToApi } from "../src/invoices/service.js";
+
+/** Bitcoin checkouts against a small chain of our own: closed pages, many pages at once, a source that refuses. */
+
+const keys = new Keyring("test test test test test test test test test test test junk");
+const T0 = Date.parse("2026-12-15T08:00:00Z");
+const MIN = 60_000;
+const ZPUB = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
+/** The very same key as Sparrow shows it: another prefix. */
+const XPUB = (() => {
+  const raw = base58check(sha256).decode(ZPUB);
+  raw.set([0x04, 0x88, 0xb2, 0x1e], 0);
+  return base58check(sha256).encode(raw);
+})();
+const hashOf = (h: number) => h.toString(16).padStart(64, "0");
+const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+const u64 = (n: number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+interface Tx { address: string; sats: number; seen: number; block?: number }
+
+let db: DB;
+let asked: string[];
+let now: number;
+const c = { tip: 100, times: {} as Record<number, number>, txs: [] as Tx[] };
+const rawTx = (t: Tx) => {
+  const script = Buffer.from(addressScript("btc", false, t.address), "hex");
+  return Buffer.concat([u32(2), Buffer.from([1]), Buffer.alloc(36, 7), Buffer.from([0]), u32(0), Buffer.from([1]), u64(t.sats), Buffer.from([script.length]), script, u32(0)]);
+};
+const txid = (t: Tx) => Buffer.from(sha256(sha256(rawTx(t)))).reverse().toString("hex");
+const net = (async (url: string) => {
+  const path = new URL(url).pathname.replace("/api", "");
+  asked.push(path);
+  const json = (t: Tx) => ({ txid: txid(t), status: t.block && t.block <= c.tip ? { confirmed: true, block_height: t.block } : { confirmed: false }, vout: [{ scriptpubkey: addressScript("btc", false, t.address), value: t.sats }] });
+  const height = /^\/block-height\/(\d+)$/.exec(path)?.[1];
+  if (path === "/blocks/tip/height") return new Response(String(c.tip));
+  if (height) return new Response(hashOf(Number(height)));
+  if (path.endsWith("/raw")) {
+    const h = parseInt(path.split("/")[2]!, 16);
+    const head = Buffer.alloc(80);
+    Buffer.from(hashOf(h - 1), "hex").reverse().copy(head, 4);
+    head.writeUInt32LE((c.times[h] ?? T0) / 1000, 68);
+    const txs = c.txs.filter((t) => t.block === h);
+    return new Response(Buffer.concat([head, Buffer.from([txs.length]), ...txs.map(rawTx)]) as unknown as BodyInit);
+  }
+  if (path.startsWith("/block/")) return Response.json({ timestamp: T0 / 1000 });
+  if (path.startsWith("/tx/")) { const t = c.txs.find((x) => txid(x) === path.slice(4)); return t ? Response.json(json(t)) : new Response(null, { status: 404 }); }
+  const addr = /^\/address\/([^/]+)\/txs\/mempool$/.exec(path)?.[1];
+  if (addr) return Response.json(c.txs.filter((t) => t.address === addr && t.seen <= now && !(t.block && t.block <= c.tip)).map(json));
+  return Response.json({ "6": 2 });
+}) as typeof fetch;
+const watcher = (via = net) => new UtxoWatcher(db, "btc", () => {}, new EsploraPool(utxoChain("btc", false)!.sources.map((s) => ({ ...s, minIntervalMs: 0 })), via));
+const rate = (usd: string, at: number) => db.prepare("INSERT INTO rates (asset, usd, sources, updated_at) VALUES ('BTC', ?, '{}', ?) ON CONFLICT(asset) DO UPDATE SET usd = excluded.usd, updated_at = excluded.updated_at").run(usd, at);
+const mine = (at: number) => (c.times[++c.tip] = at);
+
+beforeEach(() => {
+  db = openDb(":memory:");
+  migrate(db);
+  saveRules(db, { enabledNetworks: ["btc"] });
+  setXpub(db, "btc", ZPUB);
+  asked = [];
+  Object.assign(c, { tip: 100, times: { 100: T0 }, txs: [] });
+  rate("100000", T0);
+});
+
+const tick = async (w: UtxoWatcher, at: number) => w.tick((now = at));
+const invoice = () => {
+  const inv = createInvoice(db, { amountCents: 50_000 }, T0); // $500, 30 minutes
+  return { id: inv.id, address: issueAddress(db, keys, inv.id, "btc", T0) };
+};
+
+it("sent in time counts at the locked rate, also when the page is closed and the block is late", async () => {
+  const w = watcher();
+  await tick(w, T0);
+  const { id, address } = invoice();
+  markCheckoutOpen(id, T0);
+  c.txs.push({ address, sats: Number(db.prepare("SELECT amount_due FROM invoice_addresses").pluck().get()), seen: T0 + 5 * MIN, block: 101 });
+  for (let m = 1; m <= 30; m++) await tick(w, T0 + m * MIN - 5000);
+  rate("99500", T0 + 34 * MIN);
+  mine(T0 + 35 * MIN);
+  await tick(w, T0 + 36 * MIN);
+  mine(T0 + 45 * MIN);
+  await tick(w, T0 + 46 * MIN);
+  expect(invoiceToApi(db, id)).toMatchObject({ status: "paid", received: "500.00", late: false });
+});
+
+it("one visitor with hundreds of open pages doesn't hold up the others", async () => {
+  const w = watcher();
+  await tick(w, T0);
+  const all = Array.from({ length: 100 }, invoice);
+  for (const { id } of all) markCheckoutOpen(id, T0 + 10 * MIN);
+  asked = [];
+  await tick(w, T0 + 10 * MIN);
+  const first = asked.filter((p) => p.endsWith("/txs/mempool"));
+  expect(first).toHaveLength(20);
+  // Not the same ones every time.
+  asked = [];
+  for (let i = 1; i <= 5; i++) await tick(w, T0 + 10 * MIN + i * 5000);
+  expect(new Set(asked.filter((p) => p.endsWith("/txs/mempool"))).size).toBeGreaterThan(20);
+});
+
+it("closed for good: the page still open is not a reason to ask", async () => {
+  const w = watcher();
+  await tick(w, T0);
+  const { id } = invoice();
+  const at = T0 + 26 * 60 * MIN;
+  db.prepare("UPDATE invoices SET status = 'expired' WHERE id = ?").run(id);
+  markCheckoutOpen(id, at);
+  asked = [];
+  await tick(w, at);
+  expect(asked.filter((p) => p.endsWith("/txs/mempool"))).toEqual([]);
+});
+
+it("a confirmed payment closes the invoice even if the mempool can't be asked", async () => {
+  await tick(watcher(), T0);
+  const { id, address } = invoice();
+  c.txs.push({ address, sats: 500_000, seen: T0 + MIN, block: 101 });
+  mine(T0 + 2 * MIN);
+  mine(T0 + 3 * MIN);
+  markCheckoutOpen(id, T0 + 5 * MIN);
+  const limited = (async (url: string) => (String(url).endsWith("/txs/mempool") ? new Response(null, { status: 429 }) : net(url))) as typeof fetch;
+  await expect(tick(watcher(limited), T0 + 5 * MIN)).rejects.toThrow();
+  expect(getInvoiceRow(db, id)!.status).toBe("paid");
+});
+
+it("the same wallet key pasted in its other format goes on with fresh addresses", async () => {
+  const given = [invoice().address, invoice().address];
+  setXpub(db, "btc", XPUB, "p2wpkh");
+  given.push(invoice().address, depositAddress(db, keys, "user-1", "btc", T0).address);
+  expect(new Set(given).size).toBe(4);
+});

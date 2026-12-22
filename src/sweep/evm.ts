@@ -60,6 +60,8 @@ interface Receipt {
 
 export class EvmSweeper {
   private readonly chain;
+  /** Kept for the sweeper's life: the mode may be switched in the middle of a round. */
+  private readonly testnet: boolean;
   readonly pool: RpcPool;
   private readonly chainId: number;
   /** Per sweep: when the current run of resends began and the last one of it. */
@@ -73,14 +75,15 @@ export class EvmSweeper {
   ) {
     this.chain = tokenChain(db, "usdt_bep20");
     this.pool = pool ?? new RpcPool(this.chain.endpoints, { log });
-    this.chainId = isTestnet(db) ? 97 : 56;
+    this.testnet = isTestnet(db);
+    this.chainId = this.testnet ? 97 : 56;
   }
 
   /** Starts sweeps for addresses that received money, then advances every open sweep. */
   async tick(now = Date.now()): Promise<void> {
     const destination = getCollectAddress(this.db, "usdt_bep20");
     if (destination) await this.startNew(destination, now);
-    for (const s of openSweeps(this.db, "usdt_bep20")) {
+    for (const s of openSweeps(this.db, "usdt_bep20", this.testnet)) {
       try {
         await this.advance(s, Date.now());
       } catch (err) {
@@ -98,16 +101,16 @@ export class EvmSweeper {
     const rows = this.db
       .prepare(
         `SELECT address, derivation_index FROM receiving_addresses a WHERE network = 'usdt_bep20'
-         AND NOT EXISTS (SELECT 1 FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.status IN ('gas', 'transfer'))`,
+         AND NOT EXISTS (SELECT 1 FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.testnet = ? AND s.status IN ('gas', 'transfer'))`,
       )
-      .all() as { address: string; derivation_index: number }[];
+      .all(Number(this.testnet)) as { address: string; derivation_index: number }[];
     let started = 0;
     for (const c of rows) {
       const balance = await patient(() => this.tokenBalance(c.address));
       if (balance === 0n) continue;
       createSweep(
         this.db,
-        { network: "usdt_bep20", address: c.address, derivation_index: c.derivation_index, amount: balance.toString(), destination, status: "gas" },
+        { network: "usdt_bep20", testnet: Number(this.testnet), address: c.address, derivation_index: c.derivation_index, amount: balance.toString(), destination, status: "gas" },
         now,
       );
       this.log(`usdt_bep20: rescue ${fromUnits(balance, this.chain.decimals)} USDT from ${c.address}`);
@@ -118,7 +121,7 @@ export class EvmSweeper {
 
   /** Advances open sweeps only (no new ones). */
   async advanceOpen(): Promise<number> {
-    const open = openSweeps(this.db, "usdt_bep20");
+    const open = openSweeps(this.db, "usdt_bep20", this.testnet);
     for (const s of open) {
       try {
         await this.advance(s, Date.now());
@@ -127,15 +130,15 @@ export class EvmSweeper {
         this.log(`usdt_bep20 sweep ${s.id}: ${(err as Error).message}`);
       }
     }
-    return openSweeps(this.db, "usdt_bep20").length;
+    return openSweeps(this.db, "usdt_bep20", this.testnet).length;
   }
 
   private async startNew(destination: string, now: number): Promise<void> {
     const threshold = sweepThresholdCents(getRules(this.db), "usdt_bep20");
-    for (const c of sweepCandidates(this.db, "usdt_bep20")) {
+    for (const c of sweepCandidates(this.db, "usdt_bep20", this.testnet)) {
       const balance = await this.tokenBalance(c.address);
       if (balance === 0n) continue;
-      const base = { network: "usdt_bep20" as const, address: c.address, derivation_index: c.derivation_index, amount: balance.toString() };
+      const base = { network: "usdt_bep20" as const, testnet: Number(this.testnet), address: c.address, derivation_index: c.derivation_index, amount: balance.toString() };
       if (unitsToCents(balance, "1", this.chain.decimals) < threshold) {
         noteBelowThreshold(this.db, base, now);
         continue;

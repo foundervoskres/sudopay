@@ -269,7 +269,9 @@ function setStatus(
   db.prepare(
     "UPDATE invoices SET status = ?, received_cents = ?, late = ?, paid_at = COALESCE(paid_at, ?), updated_at = ? WHERE id = ?",
   ).run(r.status, r.receivedCents, Number(r.late), r.paidAt, now, inv.id);
-  if (r.status !== inv.status && EVENT_STATUSES.has(r.status)) {
+  // Paid once is paid: a held payment on top reopens the invoice for the owner, but the shop must not ship twice.
+  const again = r.status === "paid" && db.prepare("SELECT 1 FROM webhook_events WHERE invoice_id = ? AND type = 'invoice.paid'").get(inv.id);
+  if (r.status !== inv.status && EVENT_STATUSES.has(r.status) && !again) {
     enqueueEvent(db, { type: `invoice.${r.status}`, invoiceId: inv.id, data: { invoice: invoiceToApi(db, inv.id) } }, now);
   }
   if (r.status !== inv.status) notifyStatus(db, inv, r);

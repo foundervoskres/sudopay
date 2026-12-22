@@ -56,10 +56,10 @@ export function receivedTotals(db: DB): Received[] {
     const s = sums.get(p.network) ?? { units: 0n, cents: 0, payments: 0 };
     sums.set(p.network, { units: s.units + BigInt(p.amount), cents: s.cents + p.usd_cents, payments: s.payments + 1 });
   }
-  const open = db.prepare("SELECT amount FROM sweeps WHERE network = ? AND status IN ('gas', 'transfer')");
+  const open = db.prepare("SELECT amount FROM sweeps WHERE network = ? AND testnet = ? AND status IN ('gas', 'transfer')");
   return [...sums].map(([network, s]) => {
     const { decimals } = NETWORKS[network];
-    const way = (open.all(network) as { amount: string }[]).reduce((sum, x) => sum + BigInt(x.amount), 0n);
+    const way = (open.all(network, Number(isTestnet(db))) as { amount: string }[]).reduce((sum, x) => sum + BigInt(x.amount), 0n);
     return { network, amount: fromUnits(s.units, decimals), usd: formatCents(s.cents), payments: s.payments, on_way: way > 0n ? fromUnits(way, decimals) : null };
   });
 }

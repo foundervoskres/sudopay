@@ -94,8 +94,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     };
     const attention = [
       ...(db
-        .prepare("SELECT id, network, address, error, COALESCE(transfer_tx, gas_tx) AS tx_hash FROM sweeps WHERE status = 'review' ORDER BY updated_at DESC")
-        .all() as { id: string; network: string; address: string; error: string; tx_hash: string | null }[]).map((s) => ({
+        .prepare("SELECT id, network, address, error, COALESCE(transfer_tx, gas_tx) AS tx_hash FROM sweeps WHERE status = 'review' AND testnet = ? ORDER BY updated_at DESC")
+        .all(testnet) as { id: string; network: string; address: string; error: string; tx_hash: string | null }[]).map((s) => ({
         kind: "sweep_review",
         ...s,
       })),
@@ -349,6 +349,10 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       db.prepare("DELETE FROM idempotency_keys").run();
       setSetting(db, "testnet", b.testnet);
       if (!b.testnet) {
+        // A shop that has given out no real address yet: nothing to look for in the weeks spent in test mode,
+        // and reading them would hide the first real payment for an hour.
+        const real = db.prepare("SELECT 1 FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id WHERE i.testnet = 0 UNION ALL SELECT 1 FROM deposit_addresses WHERE testnet = 0 LIMIT 1").get();
+        if (!real) db.prepare("DELETE FROM chain_cursors WHERE mode = 'mainnet'").run();
         // Shops reuse an open invoice for the same order: they are told to make a new one, for real money.
         const open = db.prepare("SELECT id FROM invoices i WHERE testnet = 1 AND status IN ('new', 'pending') AND NOT EXISTS (SELECT 1 FROM payments WHERE invoice_id = i.id)");
         for (const id of open.pluck().all() as string[]) cancelInvoice(db, id, now());
@@ -373,26 +377,27 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     sweeps: db
       .prepare(
         `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'review') AS review,
-           COUNT(*) FILTER (WHERE status IN ('gas', 'transfer')) AS open FROM sweeps`,
+           COUNT(*) FILTER (WHERE status IN ('gas', 'transfer')) AS open FROM sweeps WHERE testnet = ?`,
       )
-      .get() as { total: number; review: number; open: number },
+      .get(Number(isTestnet(db))) as { total: number; review: number; open: number },
     /** Cost of the collections of the last 30 days. */
     spent: gasSpentSince(db, now() - 30 * 86_400_000),
     received: receivedTotals(db),
   }));
 
-  /** The log of collections: all, under review, under way, or of one invoice. */
+  /** The log of collections of the current mode: all, under review, under way. Or of one invoice, whatever its mode. */
   app.get("/wallet/sweeps", async (req) => {
     const q = PageQuery.extend({ status: z.enum(["review", "open"]).optional(), invoice_id: z.string().optional() }).parse(req.query);
     const rows = db
       .prepare(
         `SELECT id, network, address, destination, amount, status, gas_tx, transfer_tx, gas_spent, error, created_at, finished_at FROM sweeps
          WHERE (@status IS NULL OR (CASE WHEN status IN ('gas', 'transfer') THEN 'open' ELSE status END) = @status)
+           AND (testnet = @testnet OR @invoice IS NOT NULL)
            AND (@invoice IS NULL OR address IN (SELECT address FROM invoice_addresses WHERE invoice_id = @invoice))
            AND (@before IS NULL OR (created_at, id) < (SELECT created_at, id FROM sweeps WHERE id = @before))
          ORDER BY created_at DESC, id DESC LIMIT @limit`,
       )
-      .all({ status: q.status ?? null, invoice: q.invoice_id ?? null, before: q.before ?? null, limit: q.limit }) as { id: string; network: NetworkId; amount: string }[];
+      .all({ testnet: Number(isTestnet(db)), status: q.status ?? null, invoice: q.invoice_id ?? null, before: q.before ?? null, limit: q.limit }) as { id: string; network: NetworkId; amount: string }[];
     return {
       data: rows.map((s) => ({ ...s, amount: fromUnits(BigInt(s.amount), NETWORKS[s.network].decimals) })),
       next: rows.length === q.limit ? rows.at(-1)!.id : null,

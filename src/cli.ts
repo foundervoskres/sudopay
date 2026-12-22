@@ -105,7 +105,7 @@ async function rescue(db: DB, keyring: Keyring): Promise<void> {
         tryLock(db, owner); // extend the lease
         await sleep(5_000);
       }
-      const review = db.prepare("SELECT COUNT(*) AS n FROM sweeps WHERE network = ? AND status = 'review'").get(network) as { n: number };
+      const review = db.prepare("SELECT COUNT(*) AS n FROM sweeps WHERE network = ? AND testnet = ? AND status = 'review'").get(network, Number(isTestnet(db))) as { n: number };
       if (review.n) console.log(`${network}: ${review.n} sweep(s) need a look (status "review" in the admin journal).`);
     }
     await utxoReport(db);

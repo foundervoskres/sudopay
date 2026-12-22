@@ -59,7 +59,8 @@ interface Screening {
 /** Screens waiting payments. Run from a loop; each sender is checked at most once a day. */
 export async function amlTick(db: DB, opts: { fetchImpl?: typeof fetch; now?: number; log?: (m: string) => void } = {}): Promise<void> {
   const aml = getAml(db);
-  if (!aml) return;
+  // Turned off while payments were waiting for a check: they count like any other.
+  if (!aml) return void db.prepare("UPDATE payments SET aml = 'off' WHERE aml IS NULL").run();
   const now = opts.now ?? Date.now();
   const waiting = db
     .prepare(

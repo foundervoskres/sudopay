@@ -278,6 +278,11 @@ export const MIGRATIONS: Migration[] = [
         WHERE (SELECT value FROM settings WHERE key = 'testnet') = 'true'
         AND created_at > COALESCE((SELECT MAX(updated_at) FROM chain_cursors WHERE mode = 'mainnet'), 0)
         AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.deposit_id = deposit_addresses.id AND p.status != 'dropped' AND p.testnet = 0);
+
+      -- A collection belongs to one mode as well: the one of the last payment before it.
+      ALTER TABLE sweeps ADD COLUMN testnet INTEGER NOT NULL DEFAULT 0;
+      UPDATE sweeps SET testnet = COALESCE((SELECT p.testnet FROM payments p WHERE p.network = sweeps.network AND p.address = sweeps.address
+        AND p.status != 'dropped' AND p.created_at <= sweeps.created_at ORDER BY p.created_at DESC LIMIT 1), 0);
     `,
   },
 ];

@@ -1,6 +1,7 @@
 import type { DB } from "../db/index.js";
 import { centsToUnits, formatCents, fromUnits, toUnits, unitsToCents } from "../money/decimal.js";
 import { NETWORKS, type NetworkId, type RateAsset } from "../money/networks.js";
+import { isTestnet } from "../chain/chains.js";
 import { getRules } from "./rules.js";
 import { utxoInputCost } from "../chain/utxo-watcher.js";
 
@@ -67,12 +68,12 @@ function usdCentsUp(coin: string, rate: string): number {
 export function recentGasAverage(db: DB, network: NetworkId): string | null {
   const rows = db
     .prepare(
-      `SELECT gas_spent FROM sweeps s WHERE network = ? AND status = 'done' AND gas_spent IS NOT NULL
-         AND (network <> 'usdt_trc20' OR EXISTS (SELECT 1 FROM sweeps e WHERE e.network = s.network
+      `SELECT gas_spent FROM sweeps s WHERE network = ? AND testnet = ? AND status = 'done' AND gas_spent IS NOT NULL
+         AND (network <> 'usdt_trc20' OR EXISTS (SELECT 1 FROM sweeps e WHERE e.network = s.network AND e.testnet = s.testnet
               AND e.destination = s.destination AND e.status = 'done' AND e.finished_at < s.finished_at))
        ORDER BY finished_at DESC LIMIT ?`,
     )
-    .all(network, RECENT_SWEEPS) as { gas_spent: string }[];
+    .all(network, Number(isTestnet(db)), RECENT_SWEEPS) as { gas_spent: string }[];
   if (!rows.length) return null;
   const total = rows.reduce((sum, r) => sum + toUnits(r.gas_spent, CALC_DECIMALS), 0n);
   const avg = total / BigInt(rows.length);
@@ -90,11 +91,11 @@ export interface GasSpent {
   usd: string | null;
 }
 
-/** What the collections finished since `since` cost, per network: gas and rented energy together. */
+/** What the collections of the current mode finished since `since` cost, per network: gas and rented energy together. */
 export function gasSpentSince(db: DB, since: number): GasSpent[] {
   const rows = db
-    .prepare("SELECT network, gas_spent FROM sweeps WHERE status = 'done' AND gas_spent IS NOT NULL AND finished_at > ?")
-    .all(since) as { network: NetworkId; gas_spent: string }[];
+    .prepare("SELECT network, gas_spent FROM sweeps WHERE testnet = ? AND status = 'done' AND gas_spent IS NOT NULL AND finished_at > ?")
+    .all(Number(isTestnet(db)), since) as { network: NetworkId; gas_spent: string }[];
   return [...new Set(rows.map((r) => r.network))].map((network) => {
     const own = rows.filter((r) => r.network === network);
     const units = own.reduce((sum, r) => sum + toUnits(r.gas_spent, CALC_DECIMALS), 0n);
