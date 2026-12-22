@@ -8,6 +8,7 @@ import { EsploraPool, utxoChain } from "../src/chain/utxo-sources.js";
 import { UtxoWatcher } from "../src/chain/utxo-watcher.js";
 import { setXpub } from "../src/chain/merchant-xpub.js";
 import { migrate, openDb, type DB } from "../src/db/index.js";
+import { setSetting } from "../src/db/settings.js";
 import { issueAddress } from "../src/invoices/addresses.js";
 import { depositAddress } from "../src/invoices/deposits.js";
 import { saveRules } from "../src/invoices/rules.js";
@@ -139,4 +140,16 @@ it("the same wallet key pasted in its other format goes on with fresh addresses"
   setXpub(db, "btc", XPUB, "p2wpkh");
   given.push(invoice().address, depositAddress(db, keys, "user-1", "btc", T0).address);
   expect(new Set(given).size).toBe(4);
+});
+
+it("switched to test mode in the middle of a pass: the block it reads still counts", async () => {
+  let w = watcher();
+  await tick(w, T0);
+  const { address } = invoice();
+  c.txs.push({ address, sats: 500_000, seen: T0 + MIN, block: 101 });
+  mine(T0 + 2 * MIN);
+  w = watcher((async (url: string) => (setSetting(db, "testnet", true), net(url))) as typeof fetch);
+  await tick(w, T0 + 3 * MIN);
+  expect(db.prepare("SELECT block FROM chain_cursors WHERE mode = 'mainnet'").pluck().get()).toBe(101);
+  expect(db.prepare("SELECT address FROM payments").pluck().all()).toEqual([address]);
 });

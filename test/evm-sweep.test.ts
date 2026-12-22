@@ -247,6 +247,19 @@ it("the collection address changed while the money waited for gas: it goes to th
   expect(parseTransaction(all()[0]!.transfer_raw as Hex).data).toContain(next.slice(2).toLowerCase());
 });
 
+it("the collection address changed while the gas was on its way: no second top-up", async () => {
+  const { c, wallet, all } = onChain(1);
+  c.bnb.set(wallet, 10n ** 18n);
+  await run(0.5);
+  expect(c.pool.size).toBe(1);
+  const next = "0x934abdD6314f273FACFBf90F5c0df028C51D5952";
+  setCollectAddress(db, "usdt_bep20", next);
+  await run(0.5);
+  await runMining(c, 5);
+  expect(all()[0]).toMatchObject({ status: "done", destination: next });
+  expect(c.nonces.get(wallet)).toBe(1);
+});
+
 it("a transfer already signed to the old address is not signed again to the new one", async () => {
   const { c, wallet, all } = onChain(1);
   c.bnb.set(wallet, 10n ** 18n);

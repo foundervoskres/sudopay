@@ -279,6 +279,10 @@ export const MIGRATIONS: Migration[] = [
         AND created_at > COALESCE((SELECT MAX(updated_at) FROM chain_cursors WHERE mode = 'mainnet'), 0)
         AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.deposit_id = deposit_addresses.id AND p.status != 'dropped' AND p.testnet = 0);
 
+      -- Collections look an address up here; with thousands of addresses that took seconds.
+      CREATE INDEX payments_address ON payments(network, address);
+      CREATE INDEX sweeps_address ON sweeps(network, address);
+
       -- A collection belongs to one mode as well: the one of the last payment before it.
       ALTER TABLE sweeps ADD COLUMN testnet INTEGER NOT NULL DEFAULT 0;
       UPDATE sweeps SET testnet = COALESCE((SELECT p.testnet FROM payments p WHERE p.network = sweeps.network AND p.address = sweeps.address

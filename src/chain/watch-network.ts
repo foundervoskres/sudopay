@@ -31,7 +31,7 @@ export async function watchNetwork(db: DB, network: NetworkId, log: (m: string) 
     w = { watcher, lastTry: 0, rev };
     watchers.set(key, w);
   }
-  const open = db.prepare("SELECT 1 FROM invoices WHERE status IN ('pending', 'detected') LIMIT 1").get() || openCheckouts(now).length;
+  const open = db.prepare("SELECT 1 FROM invoices WHERE status IN ('pending', 'detected') AND testnet = ? LIMIT 1").get(Number(testnet)) || openCheckouts(now).length;
   if (!open && now - w.lastTry < IDLE_POLL_MS) return;
   w.lastTry = now; // a failed pass counts too: sources in trouble are not asked more often
   try {

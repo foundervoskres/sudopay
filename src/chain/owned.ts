@@ -11,7 +11,7 @@ const WATCH_AFTER_LATE_MS = 30 * 24 * 3_600_000;
  * In test mode only what was made in it: USDT addresses are the same on the real and the test network,
  * and test coins sent to a real invoice are nobody's payment. Real money is looked for everywhere.
  */
-export function ownedAddresses(db: DB, network: NetworkId, now: number): string[] {
+export function ownedAddresses(db: DB, network: NetworkId, now: number, testnet = Number(isTestnet(db))): string[] {
   return db
     .prepare(
       `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
@@ -19,7 +19,7 @@ export function ownedAddresses(db: DB, network: NetworkId, now: number): string[
        UNION ALL SELECT address FROM deposit_addresses WHERE network = @network AND testnet >= @testnet`,
     )
     .pluck()
-    .all({ network, since: now - WATCH_AFTER_LATE_MS, testnet: Number(isTestnet(db)) }) as string[];
+    .all({ network, since: now - WATCH_AFTER_LATE_MS, testnet }) as string[];
 }
 
 export interface AddressOwner {

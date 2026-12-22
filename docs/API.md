@@ -107,7 +107,7 @@ Works until money arrives. Calling it twice is harmless.
 | **`paid`** | **paid in full; final. Fulfil the order** |
 | `underpaid` | the time for late payments (24 hours, or what the owner set) is over and less than needed arrived; you decide in the admin |
 | `expired` | nothing arrived in time |
-| `review` | held by the AML check (if you turned it on); you decide in the admin |
+| `review` | held by the AML check (if you turned it on); you decide in the admin. If the invoice was already `paid` before, `invoice.paid` is not sent again |
 | `refunded` | you returned the money and recorded it |
 | `cancelled` | cancelled before any payment |
 

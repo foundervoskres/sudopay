@@ -324,7 +324,7 @@ export class UtxoWatcher {
 
   private watchedScripts(now: number): Map<string, string> {
     const map = new Map<string, string>();
-    for (const address of ownedAddresses(this.db, this.coin, now)) {
+    for (const address of ownedAddresses(this.db, this.coin, now, this.testnet)) {
       try {
         map.set(addressScript(this.coin, this.chain.testnet, address), address);
       } catch {

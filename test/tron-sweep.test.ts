@@ -97,3 +97,16 @@ it("the collection address changed after the top-up: the gas is counted again fo
   expect(row()).toMatchObject({ status: "gas", destination: next, energy_order: "burn", transfer_raw: null });
   expect(row().gas_raw).toBeTruthy();
 });
+
+it("\"withdraw everything\" makes no second collection when the loop has just made one", async () => {
+  const { address } = new Keyring("test test test test test test test test test test test junk").receiving("tron", 7);
+  db.prepare("INSERT INTO deposit_addresses (id, customer_id, network, family, address, derivation_index, created_at) VALUES ('d', 'd', 'usdt_trc20', 'tron', ?, 7, 1)").run(address);
+  const made = () => db.prepare("SELECT COUNT(*) FROM sweeps WHERE address = ?").pluck().get(address);
+  vi.stubGlobal("fetch", async () => {
+    // while the balance is on its way, the loop sees the payment
+    if (!made()) createSweep(db, { network: "usdt_trc20", address, derivation_index: 7, amount: "5000000", destination: "T1", status: "gas" }, T0);
+    return Response.json(usdt(5_000_000));
+  });
+  expect(await sweeper.startAll("T1", T0)).toBe(0);
+  expect(made()).toBe(1);
+});

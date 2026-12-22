@@ -378,7 +378,7 @@ export class TokenWatcher {
 
   /** 0x-hex (lowercase) -> address as we store it. */
   watchedAddresses(now: number): Map<string, string> {
-    return new Map(ownedAddresses(this.db, this.chain.network, now).map((a) => [this.toHex(a), a]));
+    return new Map(ownedAddresses(this.db, this.chain.network, now, this.testnet).map((a) => [this.toHex(a), a]));
   }
 
   /** An unpaid invoice, or a customer looking at their top-up page. */

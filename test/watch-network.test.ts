@@ -95,6 +95,8 @@ it("failing sources are asked every 30 seconds, not on every pass", async () => 
   vi.stubGlobal("fetch", async () => (asked++, new Response(null, { status: 403 })));
   // One source, so the test does not wait out the pauses between requests.
   saveSources(db, "btc", false, { order: [], off: ["blockstream", "emzy"], custom: [] });
+  // A test payment nobody watches since the shop went live.
+  db.prepare("INSERT INTO invoices (id, status, amount_cents, networks, created_at, expires_at, late_until, updated_at, testnet) VALUES ('test', 'detected', 1, '[]', 1, 1, 1, 1, 1)").run();
   const perPass: number[] = [];
   const start = T0 + 3_600_000; // the checkout opened in the test above is closed by then
   for (const s of [0, 5, 10, 25, 30]) {

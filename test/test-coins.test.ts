@@ -145,6 +145,16 @@ describe("invoices", () => {
     expect(await attention()).toEqual([]);
   });
 
+  it("real money on top of a test payment is not lost in a paid test invoice", async () => {
+    await mode(true);
+    const inv = await invoice();
+    pay(inv.address, true);
+    await mode(false);
+    const payment = pay(inv.address, false);
+    expect(await v1("GET", `/invoices/${inv.id}`)).toMatchObject({ status: "paid", received: "49.00", testnet: true });
+    expect((await app.inject({ url: "/api/admin/overview", cookies })).json().attention).toMatchObject([{ kind: "payment_without_invoice", id: payment }]);
+  });
+
   it("gives out no addresses for an invoice of the other mode", async () => {
     const real = await v1("POST", "/invoices", { amount: "49.00" });
     await mode(true);
@@ -171,8 +181,10 @@ describe("invoices", () => {
 
   it("a request repeated after the switch gets an invoice of the new mode", async () => {
     const make = () => v1("POST", "/invoices", { amount: "49.00" }, { "idempotency-key": "order-1" });
+    expect(await make()).toMatchObject({ testnet: false });
     await mode(true);
     const test = await make();
+    expect(test.testnet).toBe(true);
     expect((await make()).id).toBe(test.id);
     await mode(false);
     expect(await make()).toMatchObject({ testnet: false });
@@ -240,6 +252,47 @@ describe("the watchers leave payments of the other mode alone", () => {
     };
     await new TokenWatcher(db, NET, undefined, rpc as unknown as RpcPool).tick(now);
     expect(db.prepare("SELECT status FROM payments WHERE id = ?").pluck().get(id)).toBe("detected");
+  });
+
+  it("USDT: a pass that began before the switch still reads real addresses", async () => {
+    await invoice();
+    const asked: string[] = [];
+    const rpc = {
+      endpoints: [{ name: "a" }, { name: "b" }],
+      call: async (method: string) => {
+        asked.push(method);
+        if (method !== "eth_getBlockByNumber") return { result: [] };
+        setSetting(db, "testnet", true); // the owner presses the switch while the node answers
+        return { result: { number: "0x7d0", timestamp: `0x${Math.floor(now / 1000).toString(16)}` } };
+      },
+    };
+    await new TokenWatcher(db, NET, undefined, rpc as unknown as RpcPool).tick(now);
+    expect(db.prepare("SELECT block FROM chain_cursors WHERE mode = 'mainnet'").pluck().get()).toBe(2000);
+    expect(asked).toContain("eth_getLogs"); // the blocks it has passed were looked through
+  });
+
+  it("BTC: real payments on their way are neither dropped nor confirmed by the test network", async () => {
+    const add = (id: string, height: number | null, testnet: number) =>
+      db.prepare(
+        `INSERT INTO payments (id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, block_height, confirmations, created_at, aml, testnet)
+         VALUES (?, 'btc', 'bc1', ?, 0, '1', 4900, 'detected', 1, ?, 0, 1, 'off', ?)`,
+      ).run(id, id, height, testnet);
+    add("real-mempool", null, 0);
+    add("real-mined", 99_000, 0);
+    add("test-mempool", null, 1);
+    add("test-mined", 99_000, 1);
+    setSetting(db, "testnet", true);
+    db.prepare("INSERT INTO chain_cursors (network, mode, block, block_hash, block_time, updated_at) VALUES ('btc', 'testnet', 100000, 'hash', 1, 1)").run();
+    const pool = {
+      sources: [{ name: "a" }],
+      text: async (p: string) => (p === "/blocks/tip/height" ? "100000" : "hash"),
+      json: async (p: string) => {
+        if (p.startsWith("/tx/")) throw Object.assign(new Error("404"), { status: 404 });
+        return p === "/fee-estimates" ? { 6: 1 } : { timestamp: 1 };
+      },
+    };
+    await new UtxoWatcher(db, "btc", undefined, pool as unknown as EsploraPool).tick(now);
+    expect(db.prepare("SELECT status FROM payments ORDER BY id").pluck().all()).toEqual(["detected", "detected", "dropped", "confirmed"]);
   });
 
   it("BTC: a reorganized test network doesn't undo real payments, an open page of the other mode doesn't stop it", async () => {
