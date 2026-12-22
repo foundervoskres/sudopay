@@ -32,12 +32,26 @@ export function unlock(db: DB, owner: string): void {
   }).immediate();
 }
 
+/** Renews the lease while a long pass runs: reading hundreds of balances takes longer than it lasts. Returns a stop function. */
+export function keepLock(db: DB, owner: string): () => void {
+  const beat = setInterval(() => {
+    try {
+      tryLock(db, owner);
+    } catch {
+      // the database is busy: the next beat comes well before the lease ends
+    }
+  }, LEASE_MS / 4);
+  return () => clearInterval(beat);
+}
+
 /** Runs fn holding the lock; returns false without running when someone else holds it. */
 export async function withSweepLock(db: DB, owner: string, fn: () => Promise<void>): Promise<boolean> {
   if (!tryLock(db, owner)) return false;
+  const stop = keepLock(db, owner);
   try {
     await fn();
   } finally {
+    stop();
     unlock(db, owner);
   }
   return true;

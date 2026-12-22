@@ -11,10 +11,12 @@ import { sweepReview } from "../notify/messages.js";
 import {
   createSweep,
   getCollectAddress,
+  hasOpenSweep,
   noteBelowThreshold,
   noteSweepError,
   openSweeps,
   sweepCandidates,
+  toCurrentAddress,
   updateSweep,
   type SweepRow,
   patient,
@@ -107,7 +109,7 @@ export class EvmSweeper {
     let started = 0;
     for (const c of rows) {
       const balance = await patient(() => this.tokenBalance(c.address));
-      if (balance === 0n) continue;
+      if (balance === 0n || hasOpenSweep(this.db, "usdt_bep20", c.address, this.testnet)) continue;
       createSweep(
         this.db,
         { network: "usdt_bep20", testnet: Number(this.testnet), address: c.address, derivation_index: c.derivation_index, amount: balance.toString(), destination, status: "gas" },
@@ -137,7 +139,7 @@ export class EvmSweeper {
     const threshold = sweepThresholdCents(getRules(this.db), "usdt_bep20");
     for (const c of sweepCandidates(this.db, "usdt_bep20", this.testnet)) {
       const balance = await this.tokenBalance(c.address);
-      if (balance === 0n) continue;
+      if (balance === 0n || hasOpenSweep(this.db, "usdt_bep20", c.address, this.testnet)) continue;
       const base = { network: "usdt_bep20" as const, testnet: Number(this.testnet), address: c.address, derivation_index: c.derivation_index, amount: balance.toString() };
       if (unitsToCents(balance, "1", this.chain.decimals) < threshold) {
         noteBelowThreshold(this.db, base, now);
@@ -149,6 +151,7 @@ export class EvmSweeper {
   }
 
   async advance(s: SweepRow, now: number): Promise<void> {
+    s = toCurrentAddress(this.db, s);
     if (s.status === "gas") {
       if (!s.gas_raw) {
         const prepared = await this.prepareGas(s);
@@ -308,12 +311,15 @@ export class EvmSweeper {
     return null;
   }
 
-  /** New bytes with the same nonce at today's price. The time stays: the wait for review goes on. */
+  /**
+   * New bytes with the same nonce at today's price. A refused transfer keeps its time, so its wait for review
+   * goes on. A refused top-up starts anew: the gas wallet is empty, and once it is filled collection goes on by itself.
+   */
   private async signAgain(s: SweepRow, nonce: number, now: number): Promise<void> {
     if (s.status === "gas") {
       const next = await this.prepareGas(s, nonce);
       if (!next) return updateSweep(this.db, s.id, { status: "transfer", error: null }, now);
-      updateSweep(this.db, s.id, { gas_raw: next.raw, gas_tx: next.hash, error: null }, s.updated_at);
+      updateSweep(this.db, s.id, { gas_raw: next.raw, gas_tx: next.hash, error: null }, now);
       return this.broadcast(next.raw);
     }
     const next = await this.prepareTransfer(s, nonce);

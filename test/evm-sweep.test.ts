@@ -5,7 +5,7 @@ import type { RpcPool } from "../src/chain/rpc.js";
 import { migrate, openDb, type DB } from "../src/db/index.js";
 import { setSetting } from "../src/db/settings.js";
 import { telegramTick } from "../src/notify/telegram.js";
-import { createSweep, type SweepRow } from "../src/sweep/common.js";
+import { createSweep, setCollectAddress, type SweepRow } from "../src/sweep/common.js";
 import { EvmSweeper } from "../src/sweep/evm.js";
 
 const MIN = 60_000;
@@ -225,4 +225,52 @@ it("after an hour without a connection the transaction is sent once more before 
   c.down = false;
   await runMining(c, 3);
   expect(all()[0]).toMatchObject({ status: "done", error: null });
+});
+
+it("the gas wallet stood empty for hours: collection goes on by itself once it is filled", async () => {
+  const { c, wallet, all } = onChain(1);
+  await runMining(c, 180);
+  expect(all()[0]!.status).toBe("gas");
+  c.bnb.set(wallet, 10n ** 18n);
+  await runMining(c, 20);
+  expect(all()[0]).toMatchObject({ status: "done", error: null });
+});
+
+it("the collection address changed while the money waited for gas: it goes to the new one", async () => {
+  const { c, wallet, all } = onChain(1);
+  const next = "0x934abdD6314f273FACFBf90F5c0df028C51D5952";
+  await runMining(c, 5);
+  setCollectAddress(db, "usdt_bep20", next);
+  c.bnb.set(wallet, 10n ** 18n);
+  await runMining(c, 20);
+  expect(all()[0]).toMatchObject({ status: "done", destination: next });
+  expect(parseTransaction(all()[0]!.transfer_raw as Hex).data).toContain(next.slice(2).toLowerCase());
+});
+
+it("a transfer already signed to the old address is not signed again to the new one", async () => {
+  const { c, wallet, all } = onChain(1);
+  c.bnb.set(wallet, 10n ** 18n);
+  await run(0.5);
+  c.mine();
+  await run(0.5);
+  const signed = all()[0]!;
+  expect(signed.transfer_raw).toBeTruthy();
+  setCollectAddress(db, "usdt_bep20", "0x934abdD6314f273FACFBf90F5c0df028C51D5952");
+  await runMining(c, 5);
+  expect(all()[0]).toMatchObject({ status: "done", destination: signed.destination, transfer_raw: signed.transfer_raw });
+});
+
+it("\"withdraw everything\" makes no second collection when the loop has just made one", async () => {
+  const { c } = onChain(0);
+  const { address } = new Keyring("test test test test test test test test test test test junk").receiving("evm", 7);
+  db.prepare("INSERT INTO deposit_addresses (id, customer_id, network, family, address, derivation_index, created_at) VALUES ('d', 'd', 'usdt_bep20', 'evm', ?, 7, 1)").run(address);
+  c.usdt.set(address.toLowerCase(), 10n ** 18n);
+  const answer = c.answer;
+  c.answer = (method, params, from) => {
+    // while the balance is on its way, the loop sees the payment
+    if (method === "eth_call") createSweep(db, { network: "usdt_bep20", address, derivation_index: 7, amount: String(10n ** 18n), destination: "0x1", status: "gas" });
+    return answer(method, params, from);
+  };
+  expect(await sweeper.startAll("0x1")).toBe(0);
+  expect(db.prepare("SELECT COUNT(*) FROM sweeps").pluck().get()).toBe(1);
 });

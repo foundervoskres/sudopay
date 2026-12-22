@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Keyring } from "../src/chain/keys.js";
 import { migrate, openDb, type DB } from "../src/db/index.js";
-import { createSweep, updateSweep, type SweepRow } from "../src/sweep/common.js";
+import { createSweep, setCollectAddress, updateSweep, type SweepRow } from "../src/sweep/common.js";
 import { TronSweeper } from "../src/sweep/tron.js";
 
 const MIN = 60_000;
@@ -76,4 +76,24 @@ it("an error inside a normal answer sends the request to the next source", async
   answers[`${FIRST}/wallet/getaccount`] = { Error: "class java.lang.NullPointerException : null" };
   answers[`${SECOND}/wallet/getaccount`] = { balance: 7 };
   expect(await sweeper.trxBalance(sweep.address)).toBe(7n);
+});
+
+it("the collection address changed after the top-up: the gas is counted again for the new wallet", async () => {
+  const old = row().destination;
+  const next = "TW9NatR1VLiQaZJHFh2JG8E9RjexWRrxRp";
+  setCollectAddress(db, "usdt_trc20", next);
+  await advance(T0 + MIN);
+  expect(row()).toMatchObject({ destination: old, transfer_raw: "aa" }); // signed: only its own outcome matters
+
+  updateSweep(db, sweep.id, { transfer_raw: null, transfer_tx: null, expires_at: null, energy_order: "got:1" }, T0);
+  answers = {
+    "/wallet/triggerconstantcontract": { result: { result: true }, energy_used: 131_000 },
+    "/wallet/getchainparameters": { chainParameter: [{ key: "getEnergyFee", value: 100 }] },
+    "/wallet/getaccount": { balance: 7_000_000 }, // enough for a wallet that holds USDT, not for a new one
+    "/wallet/getnowblock": { blockID: "ab".repeat(32), block_header: { raw_data: { number: 1, timestamp: T0 } } },
+    "/wallet/broadcasthex": { result: true },
+  };
+  await advance(T0 + MIN);
+  expect(row()).toMatchObject({ status: "gas", destination: next, energy_order: "burn", transfer_raw: null });
+  expect(row().gas_raw).toBeTruthy();
 });

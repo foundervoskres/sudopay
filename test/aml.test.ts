@@ -70,6 +70,23 @@ describe("AML via Didit", () => {
     expect(getInvoiceRow(db, id)!.status).toBe("review");
   });
 
+  it("nothing leaves the address while one more payment to it is not checked yet", async () => {
+    saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
+    const id = paidInvoice("TClean");
+    await amlTick(db, { fetchImpl: didit(1), now: T0 + 3000 });
+    const second = (key: string, testnet: number) =>
+      db.prepare(
+        `INSERT INTO payments (id, invoice_id, network, address, from_address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, created_at, testnet)
+         VALUES (?, ?, 'usdt_trc20', ?, 'TDirty', ?, 0, '10000000', 1000, 'detected', ?, 0, ?, ?)`,
+      ).run(key, id, `T${id}`, key, T0 + 4000, T0 + 4000, testnet);
+    second("test-coins", 1);
+    expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(1);
+    second("real", 0);
+    expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(0);
+    db.prepare("UPDATE payments SET status = 'dropped' WHERE id = 'real'").run();
+    expect(sweepCandidates(db, "usdt_trc20")).toHaveLength(1);
+  });
+
   it("turned off while a payment waits for its check: the payment counts", async () => {
     saveAml(db, { enabled: true, apiKey: "k", threshold: 70 });
     const id = paidInvoice("TWaits");

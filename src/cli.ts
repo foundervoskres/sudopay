@@ -12,7 +12,7 @@ import { EvmSweeper } from "./sweep/evm.js";
 import { TronSweeper } from "./sweep/tron.js";
 import { getCollectAddress, setCollectAddress } from "./sweep/common.js";
 import { setSetting } from "./db/settings.js";
-import { tryLock, unlock } from "./sweep/lock.js";
+import { keepLock, tryLock, unlock } from "./sweep/lock.js";
 import type { DB } from "./db/index.js";
 import { applyHosting } from "./hosted.js";
 import { backupNow } from "./db/backup.js";
@@ -86,6 +86,7 @@ async function rescue(db: DB, keyring: Keyring): Promise<void> {
     if (i > 60) throw new Error("could not get the sweep lock in 5 minutes");
     await sleep(5_000);
   }
+  const stop = keepLock(db, owner);
   try {
     for (const network of TOKEN_NETWORKS) {
       const destination = getCollectAddress(db, network);
@@ -102,7 +103,6 @@ async function rescue(db: DB, keyring: Keyring): Promise<void> {
           console.log(`${network}: still in progress; run rescue again later to continue.`);
           break;
         }
-        tryLock(db, owner); // extend the lease
         await sleep(5_000);
       }
       const review = db.prepare("SELECT COUNT(*) AS n FROM sweeps WHERE network = ? AND testnet = ? AND status = 'review'").get(network, Number(isTestnet(db))) as { n: number };
@@ -111,6 +111,7 @@ async function rescue(db: DB, keyring: Keyring): Promise<void> {
     await utxoReport(db);
     console.log("Done.");
   } finally {
+    stop();
     unlock(db, owner);
   }
 }

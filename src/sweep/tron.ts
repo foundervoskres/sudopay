@@ -11,9 +11,11 @@ import { energyProvider, getEnergy, rentAmount } from "./energy.js";
 import {
   createSweep,
   getCollectAddress,
+  hasOpenSweep,
   noteBelowThreshold,
   openSweeps,
   sweepCandidates,
+  toCurrentAddress,
   updateSweep,
   type SweepRow,
   patient,
@@ -96,7 +98,7 @@ export class TronSweeper {
     let started = 0;
     for (const c of rows) {
       const balance = await patient(() => this.tokenBalance(c.address));
-      if (balance === 0n) continue;
+      if (balance === 0n || hasOpenSweep(this.db, "usdt_trc20", c.address, this.testnet)) continue;
       createSweep(
         this.db,
         { network: "usdt_trc20", testnet: Number(this.testnet), address: c.address, derivation_index: c.derivation_index, amount: balance.toString(), destination, status: "gas" },
@@ -126,7 +128,7 @@ export class TronSweeper {
     const threshold = sweepThresholdCents(getRules(this.db), "usdt_trc20");
     for (const c of sweepCandidates(this.db, "usdt_trc20", this.testnet)) {
       const balance = await this.tokenBalance(c.address);
-      if (balance === 0n) continue;
+      if (balance === 0n || hasOpenSweep(this.db, "usdt_trc20", c.address, this.testnet)) continue;
       const base = { network: "usdt_trc20" as const, testnet: Number(this.testnet), address: c.address, derivation_index: c.derivation_index, amount: balance.toString() };
       if (unitsToCents(balance, "1", this.chain.decimals) < threshold) {
         noteBelowThreshold(this.db, base, now);
@@ -138,6 +140,7 @@ export class TronSweeper {
   }
 
   async advance(s: SweepRow, now: number): Promise<void> {
+    s = toCurrentAddress(this.db, s);
     if (s.status === "gas") {
       if (!s.gas_raw) {
         const tx = await this.prepareGas(s);

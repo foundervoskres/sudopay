@@ -5,6 +5,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import type { DB } from "./index.js";
 import { SEED_FILE } from "../chain/keys.js";
+import { getXpubText, xpubFamily } from "../chain/merchant-xpub.js";
 
 /**
  * "Download backup": the database plus the receiving seed file in one archive, encrypted with a
@@ -100,9 +101,16 @@ export function applyPendingRestore(dataDir: string, dbFile: string, backupDir: 
 
 /**
  * After a restore the backup may be older than the last issued address: move every address
- * counter well ahead so a fresh invoice never reuses an address paid after the backup.
+ * counter well ahead so a fresh invoice never reuses an address paid after the backup. A copy made
+ * before the first address of a network has no counter for it yet.
  */
 export function skipAddressIndexes(db: DB, by = 1000): void {
+  const families = ["tron", "evm"];
+  for (const coin of ["btc", "ltc"] as const) {
+    const key = getXpubText(db, coin);
+    if (key) families.push(xpubFamily(coin, key.xpub));
+  }
+  for (const family of families) db.prepare("INSERT OR IGNORE INTO key_counters (family, next_index) VALUES (?, 0)").run(family);
   db.prepare("UPDATE key_counters SET next_index = next_index + ?").run(by);
 }
 

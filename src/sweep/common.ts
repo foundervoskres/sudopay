@@ -57,7 +57,7 @@ export function sweepCandidates(db: DB, network: NetworkId, testnet = isTestnet(
        WHERE a.network = @network AND COALESCE(i.status, '') != 'review'
          AND (COALESCE(i.accepted_manually, 0) = 1 OR NOT EXISTS (
            SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address
-             AND p.status = 'confirmed' AND p.handled_at IS NULL AND (p.aml IS NULL OR p.aml IN ('hit', 'error'))))
+             AND p.status != 'dropped' AND p.testnet = @testnet AND p.handled_at IS NULL AND (p.aml IS NULL OR p.aml IN ('hit', 'error'))))
          AND EXISTS (
            SELECT 1 FROM payments p WHERE p.network = a.network AND p.address = a.address AND p.status = 'confirmed' AND p.testnet = @testnet
              AND p.created_at > COALESCE((SELECT MAX(s.created_at) FROM sweeps s WHERE s.network = a.network AND s.address = a.address AND s.testnet = @testnet), 0))
@@ -72,6 +72,24 @@ export function openSweeps(db: DB, network: NetworkId, testnet = isTestnet(db)):
   return db
     .prepare("SELECT * FROM sweeps WHERE network = ? AND testnet = ? AND status IN ('gas', 'transfer') ORDER BY created_at")
     .all(network, Number(testnet)) as SweepRow[];
+}
+
+/** Asked right before a new one is made: while the balance was read, another loop may have made it. */
+export function hasOpenSweep(db: DB, network: NetworkId, address: string, testnet: boolean): boolean {
+  return !!db.prepare("SELECT 1 FROM sweeps WHERE network = ? AND address = ? AND testnet = ? AND status IN ('gas', 'transfer')").get(network, address, Number(testnet));
+}
+
+/**
+ * The collection address was changed while this one waited, and nothing is signed to the old one yet: it goes
+ * to the new one. Back to the gas step, because a wallet without USDT costs more, and rented energy may not be
+ * enough for it. A top-up on its way is waited for first.
+ */
+export function toCurrentAddress(db: DB, s: SweepRow): SweepRow {
+  const destination = getCollectAddress(db, s.network);
+  if (!destination || destination === s.destination || s.transfer_raw || (s.status === "gas" && s.gas_raw)) return s;
+  const next = { destination, status: "gas" as const, gas_raw: null, gas_tx: null, expires_at: null, energy_order: s.energy_order?.includes(":") ? "burn" : (s.energy_order ?? null) };
+  updateSweep(db, s.id, next, s.updated_at);
+  return { ...s, ...next };
 }
 
 export function createSweep(

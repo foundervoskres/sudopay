@@ -6,6 +6,7 @@ import { migrate, openDb } from "../src/db/index.js";
 import { buildApp, SESSION_COOKIE } from "../src/http/app.js";
 import { Keyring, loadOrCreateMnemonic, seedPath } from "../src/chain/keys.js";
 import { applyPendingRestore, skipAddressIndexes } from "../src/db/archive.js";
+import { nextIndex } from "../src/invoices/addresses.js";
 import { getOwner } from "../src/auth/owner.js";
 
 const PASSWORD = "correct horse battery";
@@ -76,6 +77,8 @@ describe("backup archive", () => {
     expect(getOwner(db)?.username).toBe("owner");
     expect(db.prepare("SELECT amount_cents FROM invoices WHERE id = ?").get(inv.id)).toEqual({ amount_cents: 1200 });
     expect(db.prepare("SELECT next_index FROM key_counters WHERE family = 'tron'").get()).toEqual({ next_index: 1007 });
+    // No BSC address was given out before the copy was made: later ones may have been.
+    expect(nextIndex(db, "evm")).toBe(1000);
     expect(fs.readdirSync(path.join(newDir, "backups")).some((f) => f.startsWith("before-restore-"))).toBe(true);
     expect(applyPendingRestore(newDir, fresh.dbFile, path.join(newDir, "backups"))).toBe(false);
     db.close();
