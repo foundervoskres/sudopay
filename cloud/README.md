@@ -22,7 +22,7 @@ A Linux server with Docker, and DNS: `example.com` and `*.example.com` point to 
 
 ```bash
 git clone https://github.com/foundervoskres/sudopay && cd sudopay
-docker build -t sudopay:1.3.0 .
+docker build -t sudopay:1.3.1 .
 cp cloud/.env.example cloud/.env   # fill it in
 docker compose -f cloud/docker-compose.yml up -d --build
 ```

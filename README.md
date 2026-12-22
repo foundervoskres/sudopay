@@ -55,7 +55,7 @@ No domain yet? Run the same command without `--domain` and open `http://IP:8080`
 <details>
 <summary>With Docker, without the installer</summary>
 
-The image is `ghcr.io/foundervoskres/sudopay`, for amd64 and arm64. Tags: the release, like `1.3.0` or `1.3`, and `latest`.
+The image is `ghcr.io/foundervoskres/sudopay`, for amd64 and arm64. Tags: the release, like `1.3.1` or `1.3`, and `latest`.
 
 ```bash
 docker run -d --name sudopay --restart unless-stopped -p 8080:8080 -v sudopay-data:/data \
@@ -85,11 +85,11 @@ customer ───────────────────────�
 
 **Without code:** press "Create invoice" in the admin and send the link to the customer. For a price on your site or a donation, pick "Many times" there: one link, any number of payments.
 
-**WooCommerce:** [a plugin](woocommerce/readme.txt) adds crypto to the checkout. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/woocommerce-v1.0.0) and upload it in WordPress: Plugins → Add → Upload.
+**WooCommerce:** [a plugin](woocommerce/readme.txt) adds crypto to the checkout. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/woocommerce-v1.0.1) and upload it in WordPress: Plugins → Add → Upload.
 
 **WHMCS:** [a payment gateway module](whmcs/README.md) lets clients pay their invoices in crypto. Unpack it into the WHMCS folder and activate SudoPay in Payment Gateways.
 
-**Paymenter:** [an extension](paymenter/README.md) does the same for Paymenter. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/paymenter-v1.0.0) and upload it in the Paymenter admin: Extensions → Upload Extension.
+**Paymenter:** [an extension](paymenter/README.md) does the same for Paymenter. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/paymenter-v1.0.1) and upload it in the Paymenter admin: Extensions → Upload Extension.
 
 **With code:** create an invoice and redirect the customer to `checkout_url`.
 
