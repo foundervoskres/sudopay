@@ -45,7 +45,7 @@ export async function packBackup(db: DB, dataDir: string, lock: Lock): Promise<B
     len.writeUInt32BE(seed.length);
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv("aes-256-gcm", lock.key, iv);
-    // Piece by piece: a big database held whole, and several times over, doesn't fit a hosted shop's 256 MB.
+    // Piece by piece: a big database held whole, and several times over, doesn't fit a hosted shop's memory.
     await pipeline(
       async function* () {
         yield len;

@@ -31,7 +31,7 @@ SudoPay is an open-source payment gateway. This module connects WHMCS to it.
 5. Copy the webhook URL shown under "Signing secret" into SudoPay: "API & webhooks" → Webhook URL. It is your WHMCS address followed by `/modules/gateways/callback/sudopay.php`.
 6. Change "Display Name" to what clients should see, like "Crypto (USDT, BTC, LTC)". Leave "Convert To For Processing" empty: SudoPay converts prices itself.
 
-To try it with test coins, switch SudoPay to test mode first. The Gateway Log will show the payment, but the invoice stays unpaid: test coins are free for anyone.
+To try it with test coins, switch SudoPay to test mode first. The Gateway Log will show the payment, but the invoice stays unpaid: test coins are free for anyone. This needs SudoPay 1.3.1 or newer.
 
 ## Settings
 

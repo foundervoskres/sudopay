@@ -39,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
         if event["id"] not in seen:
             seen.add(event["id"])
             invoice, deposit = event["data"].get("invoice"), event["data"].get("deposit")
-            if (invoice or deposit).get("testnet") and not ALLOW_TEST:
+            if (invoice or deposit or {}).get("testnet") and not ALLOW_TEST:
                 print("test coins, nothing to do:", event["type"], flush=True)
             elif event["type"] == "invoice.paid":
                 # Compare the amount with your order's total: the order may have changed since the invoice was made.

@@ -31,7 +31,7 @@ SudoPay is an open-source payment gateway. This extension connects [Paymenter](h
 4. In SudoPay open "API & webhooks" and create a key. Paste the address of your SudoPay, the key and the signing secret into the gateway settings, and save.
 5. Copy the webhook URL shown in the gateway settings into SudoPay: "API & webhooks" → Webhook URL. It is your Paymenter address followed by `/extensions/sudopay/webhook`.
 
-To try it with test coins, switch SudoPay to test mode first. The log will show the payment, but the invoice stays unpaid: test coins are free for anyone.
+To try it with test coins, switch SudoPay to test mode first. The log will show the payment, but the invoice stays unpaid: test coins are free for anyone. This needs SudoPay 1.3.1 or newer.
 
 ## Settings
 

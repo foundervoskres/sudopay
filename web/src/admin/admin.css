@@ -3266,13 +3266,13 @@
     gap: 10px;
   }
   .a-inv-table .a-tr {
-    grid-template-columns: 88px 72px minmax(80px, 1fr) 132px 156px 108px;
+    grid-template-columns: 88px 72px minmax(80px, 1fr) 132px 172px 100px;
   }
   .a-addr-table .a-tr {
     grid-template-columns: minmax(80px, 1fr) 110px 200px 240px;
   }
   .a-topup-table .a-tr {
-    grid-template-columns: 88px minmax(72px, 1fr) 164px 72px 126px 112px;
+    grid-template-columns: 88px minmax(72px, 1fr) 158px 72px 120px 130px;
   }
 }
 

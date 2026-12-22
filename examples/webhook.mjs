@@ -33,7 +33,7 @@ const server = http.createServer(async (req, res) => {
   if (!seen.has(event.id)) {
     seen.add(event.id);
     const { invoice, deposit } = event.data;
-    if ((invoice ?? deposit).testnet && !ALLOW_TEST) console.log("test coins, nothing to do:", event.type);
+    if ((invoice ?? deposit)?.testnet && !ALLOW_TEST) console.log("test coins, nothing to do:", event.type);
     // Compare invoice.amount with your order's total: the order may have changed since the invoice was made.
     else if (event.type === "invoice.paid") console.log("ship order", invoice.order_id, "if it costs", invoice.amount);
     else if (event.type === "deposit") console.log("add", deposit.credited, "to", deposit.customer_id);

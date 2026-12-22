@@ -60,6 +60,12 @@ it("survives a strange signature and a caller that hangs up", async () => {
   expect(await s.send(paid("next", false))).toBe(200);
 });
 
+it("an event it doesn't know is left alone", async () => {
+  const s = await start({ SUDOPAY_WEBHOOK_SECRET: SECRET });
+  expect(await s.send({ id: "new", type: "something.new", data: {} })).toBe(200);
+  expect(await s.send(paid("next", false))).toBe(200);
+});
+
 it("doesn't start with an empty secret", async () => {
   const s = await start({ SUDOPAY_WEBHOOK_SECRET: "" });
   expect(await s.exited).toBe(1);

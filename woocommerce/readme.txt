@@ -73,7 +73,7 @@ The customer's name, email and address are not sent. The customer pays on a page
 == Changelog ==
 
 = 1.0.1 =
-* Payments with test coins (SudoPay in test mode) no longer mark an order paid: they only leave a note. Needs SudoPay 1.3.1 or newer.
+* Payments with test coins (SudoPay in test mode) no longer mark an order paid: they only leave a note. This check needs SudoPay 1.3.1 or newer.
 
 = 1.0.0 =
 * First version.

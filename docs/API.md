@@ -105,7 +105,7 @@ Works until money arrives. Calling it twice is harmless.
 | `pending` | an address is given out, waiting for the transfer (or for the rest of it) |
 | `detected` | the transfer is seen, waiting for confirmations |
 | **`paid`** | **paid in full; final. Fulfil the order** |
-| `underpaid` | the 24 hours for late payments are over and less than needed arrived; you decide in the admin |
+| `underpaid` | the time for late payments (24 hours, or what the owner set) is over and less than needed arrived; you decide in the admin |
 | `expired` | nothing arrived in time |
 | `review` | held by the AML check (if you turned it on); you decide in the admin |
 | `refunded` | you returned the money and recorded it |
