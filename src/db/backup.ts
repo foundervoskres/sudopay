@@ -7,15 +7,17 @@ import { stamp, type DB } from "./index.js";
 const DAILY_PREFIX = "sudopay-";
 const SNAPSHOT_PREFIX = "pre-migration-";
 export const DAILY_KEEP = 14;
+/** Of a hosted shop: every copy goes off the server within the hour, and the disk is shared. */
+export const HOSTED_KEEP = 2;
 export const SNAPSHOT_KEEP = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Consistent copy of the live (WAL) database. Plain file copy is not safe. */
-export function backupNow(db: DB, dir: string, now = new Date()): string {
+export function backupNow(db: DB, dir: string, now = new Date(), keep = DAILY_KEEP): string {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${DAILY_PREFIX}${stamp(now)}.db`);
   db.prepare("VACUUM INTO ?").run(file);
-  prune(dir);
+  prune(dir, keep);
   return file;
 }
 
@@ -43,9 +45,9 @@ export async function packedSize(dir: string): Promise<number | null> {
   return packed.bytes;
 }
 
-export function prune(dir: string): void {
+export function prune(dir: string, daily = DAILY_KEEP): void {
   for (const [prefix, keep] of [
-    [DAILY_PREFIX, DAILY_KEEP],
+    [DAILY_PREFIX, daily],
     [SNAPSHOT_PREFIX, SNAPSHOT_KEEP],
   ] as const) {
     const files = listBackups(dir, prefix);
@@ -61,10 +63,10 @@ export function backupDue(dir: string, now = Date.now()): boolean {
 }
 
 /** Checks hourly and makes a backup once a day. Returns a stop function. */
-export function scheduleBackups(db: DB, dir: string, log: (msg: string) => void): () => void {
+export function scheduleBackups(db: DB, dir: string, log: (msg: string) => void, keep = DAILY_KEEP): () => void {
   const tick = () => {
     try {
-      if (backupDue(dir)) log(`backup written: ${backupNow(db, dir)}`);
+      if (backupDue(dir)) log(`backup written: ${backupNow(db, dir, new Date(), keep)}`);
     } catch (err) {
       log(`backup failed: ${(err as Error).message}`);
     }

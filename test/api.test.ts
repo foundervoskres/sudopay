@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { migrate, openDb, SchemaTooNewError, type DB } from "../src/db/index.js";
-import { backupNow, listBackups, DAILY_KEEP } from "../src/db/backup.js";
+import { backupNow, listBackups, DAILY_KEEP, HOSTED_KEEP } from "../src/db/backup.js";
 import { setPassword } from "../src/auth/owner.js";
 import { setSetting } from "../src/db/settings.js";
 import { buildApp, SESSION_COOKIE } from "../src/http/app.js";
@@ -143,6 +143,19 @@ describe("API v1", () => {
   });
 });
 
+it("the same order again after its invoice closed gets a new invoice, not the dead one", async () => {
+  const auth = { authorization: `Bearer ${await apiKey()}`, "idempotency-key": "order-42" };
+  const order = async (amount: string) => (await app.inject({ method: "POST", url: "/v1/invoices", headers: auth, payload: { amount, order_id: "42" } })).json();
+  const first = await order("10.00");
+  expect((await order("10.00")).id).toBe(first.id);
+  db.prepare("UPDATE invoices SET status = 'expired' WHERE id = ?").run(first.id);
+  const second = await order("12.00"); // the price has changed, too
+  expect(second).toMatchObject({ status: "new", amount: "12.00" });
+  expect((await order("12.00")).id).toBe(second.id);
+  db.prepare("UPDATE invoices SET status = 'paid' WHERE id = ?").run(second.id);
+  expect((await order("12.00")).id).toBe(second.id); // paid is not closed: never a second bill
+});
+
 describe("webhooks", () => {
   it("emits signed events in order, retries failures", async () => {
     const auth = { authorization: `Bearer ${await apiKey()}` };
@@ -216,6 +229,9 @@ describe("database", () => {
     const kept = listBackups(path.join(dir, "b"));
     expect(kept).toHaveLength(DAILY_KEEP);
     expect(kept[0]).toContain("20260104");
+    // A hosted shop: its copies go off the server, the shared disk keeps two.
+    backupNow(d, path.join(dir, "b"), new Date(Date.UTC(2026, 1, 1)), HOSTED_KEEP);
+    expect(listBackups(path.join(dir, "b")).map((f) => f.slice(8, 16))).toEqual(["20260117", "20260201"]);
     d.close();
     fs.rmSync(dir, { recursive: true });
   });

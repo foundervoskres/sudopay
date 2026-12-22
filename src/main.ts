@@ -1,6 +1,6 @@
 import { loadConfig } from "./config.js";
 import { migrate, openDb } from "./db/index.js";
-import { scheduleBackups } from "./db/backup.js";
+import { DAILY_KEEP, HOSTED_KEEP, scheduleBackups } from "./db/backup.js";
 import { applyPendingRestore, dropTriggers, skipAddressIndexes } from "./db/archive.js";
 import fs from "node:fs";
 import { createOwner, getOwner } from "./auth/owner.js";
@@ -92,7 +92,7 @@ async function main() {
   log(`SudoPay listening on ${cfg.host}:${cfg.port}`);
 
   // The demo has no gas, no Telegram and nothing worth backing up: it only watches the testnets.
-  const stopBackups = cfg.demo ? () => undefined : scheduleBackups(db, cfg.backupDir, log);
+  const stopBackups = cfg.demo ? () => undefined : scheduleBackups(db, cfg.backupDir, log, cfg.backedUp ? HOSTED_KEEP : DAILY_KEEP);
   const loops = [
     every(60_000, () => refreshRates(db, { log })),
     every(10 * 60_000, () => refreshFiat(db, { log })),

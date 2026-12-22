@@ -15,7 +15,7 @@ import { setSetting } from "./db/settings.js";
 import { keepLock, tryLock, unlock } from "./sweep/lock.js";
 import type { DB } from "./db/index.js";
 import { applyHosting } from "./hosted.js";
-import { backupNow } from "./db/backup.js";
+import { backupNow, DAILY_KEEP, HOSTED_KEEP } from "./db/backup.js";
 import { getXpub, getXpubText, xpubFamily } from "./chain/merchant-xpub.js";
 import { EsploraPool, utxoChain, utxoSources } from "./chain/utxo-sources.js";
 import { deriveAddress } from "./chain/xpub.js";
@@ -59,7 +59,7 @@ async function main() {
       console.log(JSON.stringify(applyHosting(db, JSON.parse(args[0] ?? "{}"))));
       return;
     case "backup":
-      console.log(backupNow(db, cfg.backupDir));
+      console.log(backupNow(db, cfg.backupDir, new Date(), cfg.backedUp ? HOSTED_KEEP : DAILY_KEEP));
       return;
     case "rescue": {
       if (args[0] === "words") return rescueWords(db, Number(args[1] ?? 2000));

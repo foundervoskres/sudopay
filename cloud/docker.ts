@@ -87,7 +87,7 @@ export function dockerHost(db: CloudDB, cfg: CloudConfig): Host {
         await docker([
           ...["run", "-d", "--name", box(shop), "--restart", "unless-stopped", "--network", NETWORK],
           ...["-p", `127.0.0.1:${portOf(shop)}:8080`, "-v", `${box(shop)}:/data`],
-          ...["--memory", "256m", "--cpus", "1", "--pids-limit", "128", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"],
+          ...["--memory", "512m", "--cpus", "1", "--pids-limit", "128", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"],
           ...["--log-opt", "max-size=10m", "--log-opt", "max-file=3"],
           ...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
           cfg.image,

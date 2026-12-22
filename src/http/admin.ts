@@ -33,7 +33,7 @@ import { ApiError } from "./errors.js";
 import { Reauth, reauthGuard } from "./reauth.js";
 import { saveAml, type AmlSettings } from "../aml/didit.js";
 import { packBackup } from "../db/archive.js";
-import { DAILY_KEEP, listBackups, packedSize } from "../db/backup.js";
+import { DAILY_KEEP, HOSTED_KEEP, listBackups, packedSize } from "../db/backup.js";
 import { backupFileName, getAutoBackup, getR2Backup, MAX_FILE_BYTES, R2_KEEP_DAYS, readLock, setBackupPassword, startAutoBackup, startR2Backup, stopAutoBackup, stopR2Backup } from "../notify/auto-backup.js";
 import { R2_URL } from "../notify/r2.js";
 import { getXpubText, setXpub } from "../chain/merchant-xpub.js";
@@ -487,7 +487,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       downloaded_at: getSetting<number>(db, "backup_downloaded_at") ?? null,
       key_confirmed: getSetting<boolean>(db, "backup_key_confirmed") ?? false,
       /** The server's own daily copy of the database; it lies on the same server. */
-      auto: { last_at: last ? fs.statSync(path.join(dir, last)).mtimeMs : null, keep: DAILY_KEEP },
+      auto: { last_at: last ? fs.statSync(path.join(dir, last)).mtimeMs : null, keep: ctx.backedUp ? HOSTED_KEEP : DAILY_KEEP },
     };
   });
 
@@ -500,7 +500,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
 
   // "Download backup": database + receiving seed file.
   app.post("/backup", async (_req, reply) => {
-    const file = packBackup(db, ctx.dataDir, backupLock());
+    const file = await packBackup(db, ctx.dataDir, backupLock());
     setSetting(db, "backup_downloaded_at", now());
     return reply
       .header("content-type", "application/octet-stream")

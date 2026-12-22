@@ -70,3 +70,14 @@ it("stuck USDT: the owner of a hosted shop is not sent to a wallet they don't fi
   expect(stuckTransfers("en", { ...d, hostPays: true }).lines.join()).not.toContain("gas");
   expect(stuckTransfers("en", { ...d, hostPays: false }).lines.join()).toContain("gas wallet");
 });
+
+it("hosted: the shop says how much disk it takes with its copies, not only the database", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sudopay-hosted-"));
+  const shop = openDb(path.join(dir, "sudopay.db"));
+  migrate(shop);
+  const alone = applyHosting(shop, {}).bytes;
+  fs.mkdirSync(path.join(dir, "backups", "before-restore-1"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "backups", "before-restore-1", "sudopay.db"), Buffer.alloc(3_000_000));
+  expect(applyHosting(shop, {}).bytes - alone).toBeGreaterThanOrEqual(3_000_000);
+  shop.close();
+});

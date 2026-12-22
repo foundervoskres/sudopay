@@ -126,7 +126,7 @@ it("after a restore the shop gets the same event ids, so nothing is credited or 
   db.exec("CREATE TRIGGER sneaky AFTER INSERT ON settings BEGIN DELETE FROM settings; END");
   const from = dir();
   fs.writeFileSync(path.join(from, "receiving-seed.txt"), `${WORDS}\n`);
-  const copy = packBackup(db, from, newLock("pw"));
+  const copy = await packBackup(db, from, newLock("pw"));
 
   net.c.sent.push({ block: START + 50, tx: "01", to: deposit.address, units: usd(1000) }, { block: START + 51, tx: "02", to: address, units: usd(10) });
   const events = async (d: DB) => {

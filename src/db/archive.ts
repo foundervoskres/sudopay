@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
 import type { DB } from "./index.js";
 import { SEED_FILE } from "../chain/keys.js";
@@ -17,6 +18,7 @@ import { getXpubText, xpubFamily } from "../chain/merchant-xpub.js";
 const MAGIC = Buffer.from("SUDOPAY-BACKUP-1\n");
 const SCRYPT = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 const RESTORE_SUFFIX = ".restore";
+const TMP_PREFIX = "sudopay-backup-";
 
 const key = (password: string, salt: Buffer) => crypto.scryptSync(password.normalize("NFC"), salt, 32, SCRYPT);
 
@@ -31,21 +33,41 @@ export function newLock(password: string): Lock {
   return { salt, key: key(password, salt) };
 }
 
-export function packBackup(db: DB, dataDir: string, lock: Lock): Buffer {
-  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sudopay-backup-")), "db");
+export async function packBackup(db: DB, dataDir: string, lock: Lock): Promise<Buffer> {
+  dropLeftovers();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), TMP_PREFIX));
+  const tmp = path.join(dir, "db");
+  const packed = path.join(dir, "packed");
   try {
     db.prepare("VACUUM INTO ?").run(tmp);
-    const dbBytes = fs.readFileSync(tmp);
     const seed = Buffer.from(fs.readFileSync(path.join(dataDir, SEED_FILE), "utf8").trim(), "utf8");
     const len = Buffer.alloc(4);
     len.writeUInt32BE(seed.length);
-    const plain = zlib.gzipSync(Buffer.concat([len, seed, dbBytes]));
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv("aes-256-gcm", lock.key, iv);
-    const body = Buffer.concat([cipher.update(plain), cipher.final()]);
-    return Buffer.concat([MAGIC, lock.salt, iv, cipher.getAuthTag(), body]);
+    // Piece by piece: a big database held whole, and several times over, doesn't fit a hosted shop's 256 MB.
+    await pipeline(
+      async function* () {
+        yield len;
+        yield seed;
+        yield* fs.createReadStream(tmp);
+      },
+      zlib.createGzip(),
+      cipher,
+      fs.createWriteStream(packed),
+    );
+    return Buffer.concat([MAGIC, lock.salt, iv, cipher.getAuthTag(), fs.readFileSync(packed)]);
   } finally {
-    fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Copies of the whole database left by a server that was stopped while packing. */
+function dropLeftovers(): void {
+  for (const name of fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith(TMP_PREFIX))) {
+    const dir = path.join(os.tmpdir(), name);
+    const at = fs.statSync(dir, { throwIfNoEntry: false })?.mtimeMs;
+    if (at && Date.now() - at > 3_600_000) fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 

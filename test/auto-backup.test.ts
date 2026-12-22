@@ -144,3 +144,25 @@ it("shows about how much the file weighs", async () => {
   const { size } = (await call("GET", "/backup")).json();
   expect(Math.abs(size - real)).toBeLessThan(real * 0.2);
 });
+
+it("a try that brings the server down is not repeated at every start", async () => {
+  const { call } = await admin();
+  await call("PUT", "/backup/telegram", {});
+  const now = getAutoBackup(db)!.nextAt;
+  let whileSending = 0;
+  const slow = (async () => ((whileSending = getAutoBackup(db)!.nextAt), Response.json({ ok: true }))) as typeof fetch;
+  await autoBackupTick(db, dir, slow, now);
+  expect(whileSending).toBe(now + HOUR);
+  expect(getAutoBackup(db)).toMatchObject({ lastAt: now, nextAt: now + 24 * HOUR, error: null });
+});
+
+it("a copy left by a server that was stopped while packing doesn't stay on the disk", async () => {
+  const left = fs.mkdtempSync(path.join(os.tmpdir(), "sudopay-backup-"));
+  fs.writeFileSync(path.join(left, "db"), "the whole database");
+  const { call } = await admin();
+  await call("POST", "/backup", {});
+  expect(fs.existsSync(left)).toBe(true); // may be somebody's work in progress
+  fs.utimesSync(left, new Date(Date.now() - 2 * HOUR), new Date(Date.now() - 2 * HOUR));
+  await call("POST", "/backup", {});
+  expect(fs.existsSync(left)).toBe(false);
+});

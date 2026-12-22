@@ -356,7 +356,7 @@ it("a shop nobody has set up in two days is removed, and only such a shop", asyn
   status = { ...OK, set_up: false };
   await at(created_at + 1.9 * DAY);
   expect(removed).toEqual([]);
-  updateShop(db, 2, { set_up: 1 });
+  // Tea has worked before and says "not set up" now, too: its volume is not ours to delete.
   await at(created_at + 2.1 * DAY);
   expect(removed).toEqual(["coffee"]);
   expect(allShops(db).map((s) => s.name)).toEqual(["tea"]);
@@ -497,5 +497,5 @@ it("a free shop that floods the shared disk is stopped, a paying one is only rep
   status = { ...OK, bytes: 2 * 1024 ** 3 };
   await at(T0);
   expect(stopped).toEqual(["coffee"]);
-  expect(subjects("us")).toEqual(["coffee: база больше 1 ГБ", "tea: база больше 1 ГБ"]);
+  expect(subjects("us")).toEqual(["coffee: занимает больше 1 ГБ", "tea: занимает больше 1 ГБ"]);
 });

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { DB } from "./db/index.js";
 import { getOwner } from "./auth/owner.js";
 import { isTestnet } from "./chain/chains.js";
@@ -17,7 +19,7 @@ export interface HostedStatus {
   /** First real payment worth a dollar or more: the free month counts from it. */
   first_payment_at: number | null;
   stuck: Stuck[];
-  /** Size of the database. */
+  /** What the shop takes on the shared disk: the database and its copies. */
   bytes: number;
   /** The BNB gas wallet, when it is running low. */
   gas: { address: string; balance: string | null } | null;
@@ -34,13 +36,16 @@ export interface Subscription {
   year: string;
 }
 
+const diskUse = (dir: string): number =>
+  (fs.readdirSync(dir, { recursive: true }) as string[]).reduce((sum, f) => sum + (fs.statSync(path.join(dir, f), { throwIfNoEntry: false })?.size ?? 0), 0);
+
 export function applyHosting(db: DB, order: { paused?: boolean; pay_before?: number | null; subscription?: Subscription }): HostedStatus {
   if (order.subscription) setSetting(db, "subscription", order.subscription);
   if (order.paused !== undefined) setSetting(db, "paused", order.paused);
   if (order.pay_before !== undefined) setSetting(db, "pay_before", order.pay_before);
   const first = db.prepare("SELECT MIN(seen_at) FROM payments WHERE status = 'confirmed' AND testnet = 0 AND usd_cents >= 100").pluck().get() as number | null;
   const gas = isTestnet(db) ? undefined : lowGas(db).find((g) => g.network === "usdt_bep20");
-  return { set_up: !!getOwner(db), first_payment_at: first, stuck: isTestnet(db) ? [] : stuck(db), bytes: (db.pragma("page_count", { simple: true }) as number) * (db.pragma("page_size", { simple: true }) as number), gas: gas ? { address: gas.address, balance: gas.balance } : null };
+  return { set_up: !!getOwner(db), first_payment_at: first, stuck: isTestnet(db) ? [] : stuck(db), bytes: db.memory ? 0 : diskUse(path.dirname(db.name)), gas: gas ? { address: gas.address, balance: gas.balance } : null };
 }
 
 /**

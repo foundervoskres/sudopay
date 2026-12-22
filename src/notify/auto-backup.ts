@@ -74,7 +74,7 @@ export function stopAutoBackup(db: DB): void {
 /** Sends the first file to the bucket and only then turns it on; throws R2's own words when it refuses. */
 export async function startR2Backup(db: DB, dataDir: string, lock: Lock, bucket: R2Bucket, publicUrl: string, fetchImpl: typeof fetch = fetch, now = Date.now()): Promise<void> {
   const folder = new URL(publicUrl).hostname.replace(/[^a-z0-9.-]/g, "-");
-  await putToR2(bucket, `${folder}/${backupFileName(now)}`, packBackup(db, dataDir, lock), fetchImpl, now);
+  await putToR2(bucket, `${folder}/${backupFileName(now)}`, await packBackup(db, dataDir, lock), fetchImpl, now);
   setSetting(db, "backup_r2", { bucket, folder, lastAt: now, nextAt: now + DAY_MS, error: null } satisfies R2Backup);
 }
 
@@ -91,11 +91,14 @@ export async function autoBackupTick(db: DB, dataDir: string, fetchImpl: typeof 
 async function daily<T extends AutoBackup>(db: DB, name: string, now: number, send: (auto: T) => Promise<AutoBackup["error"]>): Promise<void> {
   const auto = getSetting<T>(db, name);
   if (!auto || now < auto.nextAt) return;
+  // Before the work: if it brings the server down, the next try is in an hour and not at every start.
+  const retryAt = now + RETRY_MS;
+  setSetting(db, name, { ...auto, nextAt: retryAt } satisfies T);
   const error = await send(auto);
   // Turned off, or the password changed, while the file was on its way.
   const cur = getSetting<T>(db, name);
-  if (!cur || cur.nextAt !== auto.nextAt) return;
-  setSetting(db, name, { ...cur, lastAt: error ? auto.lastAt : now, nextAt: now + (error ? RETRY_MS : DAY_MS), error } satisfies T);
+  if (!cur || cur.nextAt !== retryAt) return;
+  setSetting(db, name, { ...cur, lastAt: error ? auto.lastAt : now, nextAt: error ? retryAt : now + DAY_MS, error } satisfies T);
   // Telegram's own failures can't be told in Telegram; the admin shows them.
   if (error && error.code !== "telegram" && error.code !== auto.error?.code) notify(db, backupFailed, { reason: error.code, text: error.text });
 }
@@ -103,7 +106,7 @@ async function daily<T extends AutoBackup>(db: DB, name: string, now: number, se
 async function toTelegram(db: DB, dataDir: string, fetchImpl: typeof fetch, now: number): Promise<AutoBackup["error"]> {
   const lock = readLock(dataDir);
   if (!lock) return { code: "no_key", text: null };
-  const file = packBackup(db, dataDir, lock);
+  const file = await packBackup(db, dataDir, lock);
   if (file.length > MAX_FILE_BYTES) return { code: "too_big", text: null };
   try {
     await sendFile(db, file, backupFileName(now), backupFile(telegramLang(db), { bytes: file.length, hosted: getSetting<boolean>(db, HOST_PAYS_GAS) === true }), fetchImpl);
@@ -117,7 +120,7 @@ async function toR2(db: DB, dataDir: string, { bucket, folder }: R2Backup, fetch
   const lock = readLock(dataDir);
   if (!lock) return { code: "no_key", text: null };
   try {
-    await putToR2(bucket, `${folder}/${backupFileName(now)}`, packBackup(db, dataDir, lock), fetchImpl, now);
+    await putToR2(bucket, `${folder}/${backupFileName(now)}`, await packBackup(db, dataDir, lock), fetchImpl, now);
   } catch (err) {
     return { code: "r2", text: (err as Error).message };
   }

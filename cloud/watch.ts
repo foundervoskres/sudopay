@@ -13,7 +13,7 @@ import { letters } from "./texts.js";
 const DOWN_MS = 15 * 60_000;
 /** The link in the letter works for a day; a wizard nobody finished by then is an empty shop that holds a place. */
 const UNFINISHED_MS = 2 * DAY;
-/** Half a million invoices. The disk is shared, and a flood from one shop would stop them all. */
+/** With the copies beside it, about 80 thousand invoices. The disk is shared, and a flood from one shop would stop them all. */
 const MAX_SHOP_BYTES = 1024 ** 3;
 
 export interface Deps {
@@ -75,10 +75,11 @@ export async function checkShop(d: Deps, id: number, now = Date.now()): Promise<
   if (status.bytes > MAX_SHOP_BYTES) {
     const paying = everPaid(db, id);
     if (!paying) await host.stop(shop);
-    await alertAdmin(d, `${shop.name}: база больше 1 ГБ`, paying ? "Платит нам, поэтому работает дальше. Посмотри, чем она заполнена." : "Нам ни разу не платил, поэтому остановлен.", now);
+    await alertAdmin(d, `${shop.name}: занимает больше 1 ГБ`, paying ? "Платит нам, поэтому работает дальше. Посмотри, чем она заполнена." : "Нам ни разу не платил, поэтому остановлен.", now);
     if (!paying) return;
   }
-  updateShop(db, id, { seen_at: now, set_up: status.set_up ? 1 : 0 });
+  // Never back to 0: a shop that worked and now answers from an empty volume must not be removed as unfinished.
+  updateShop(db, id, { seen_at: now, set_up: status.set_up || shop.set_up ? 1 : 0 });
   if (status.first_payment_at && !shop.first_payment_at) {
     // The date is the shop's word. A shop moved here has old payments, and an owner can make one up in the future.
     const first = Math.min(now, Math.max(status.first_payment_at, shop.created_at));
