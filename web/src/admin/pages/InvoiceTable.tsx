@@ -1,6 +1,6 @@
 import type { Invoice } from "../api";
 import { assetOf, coin, coinOf, dt, priceOf, statusBadge, usd } from "../fmt";
-import { OtherMode } from "../NetworkMode";
+import { TestTag } from "../NetworkMode";
 import { navigate } from "../router";
 import { Badge, Money, Tag, useI18n } from "../ui";
 import { NetIcon } from "../../NetIcon";
@@ -24,7 +24,7 @@ export function StatusCell({ inv }: { inv: Invoice }) {
   return (
     <>
       <Badge tone={b.tone}>{b.label}</Badge>
-      <OtherMode testnet={inv.testnet} />
+      <TestTag testnet={inv.testnet} />
       {inv.status === "paid" && inv.late && <Tag>{t.tagLate}</Tag>}
       {inv.status === "paid" && !dec.isZero(inv.overpaid_amount) && <Tag>{t.tagOverpaid(usd(inv.overpaid_amount))}</Tag>}
     </>

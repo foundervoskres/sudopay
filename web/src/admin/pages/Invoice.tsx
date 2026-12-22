@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api, type Invoice, type Sweep, type WebhookEvent } from "../api";
 import { addressUrl, assetOf, chainOf, coin, dt, explorerName, priceOf, shortHash, statusBadge, txUrl, usd } from "../fmt";
-import { NetLabel, OtherMode } from "../NetworkMode";
+import { NetLabel, TestTag } from "../NetworkMode";
 import { Link } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
@@ -25,7 +25,7 @@ export function InvoicePage({ id }: { id: string }) {
         b && (
           <>
             <Badge tone={b.tone}>{b.label}</Badge>
-            <OtherMode testnet={inv!.testnet} />
+            <TestTag testnet={inv!.testnet} />
             <span>{whatNext(inv!, t, lang)}</span>
           </>
         )

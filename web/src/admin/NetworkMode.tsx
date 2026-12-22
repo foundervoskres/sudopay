@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { NetIcon } from "../NetIcon";
 import { assetOf, chainOf } from "./fmt";
-import { useSession } from "./session";
 import { Badge, useT } from "./ui";
 
 /** A coin with its logo, the same on every page: "USDT TRON", or any text given. */
@@ -20,10 +19,10 @@ export function NetLabel({ id, size = 20, children }: { id: string; size?: numbe
   );
 }
 
-/** On invoices and top-ups made in the other mode than the shop is in now. */
-export function OtherMode({ testnet }: { testnet: boolean }) {
+/** On invoices and top-ups made in test mode: test coins, not money. */
+export function TestTag({ testnet }: { testnet: boolean }) {
   const t = useT();
-  return testnet === useSession().testnet ? null : <Badge tone="amber">{testnet ? t.nets.testTag : t.nets.liveTag}</Badge>;
+  return testnet ? <Badge tone="amber">{t.nets.testTag}</Badge> : null;
 }
 
 /** Real money or test mode: one switch for the whole server, the same one on the Wallet page and in setup. */
