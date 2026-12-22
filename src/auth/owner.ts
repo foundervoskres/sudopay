@@ -134,6 +134,12 @@ export class LoginLimiter {
     else f.count += 1;
   }
 
+  /** Takes one attempt back: it turned out not to be a guess. */
+  undo(ip: string): void {
+    const f = this.failures.get(ip);
+    if (f) f.count -= 1;
+  }
+
   succeed(ip: string): void {
     this.failures.delete(ip);
   }

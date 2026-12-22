@@ -9,6 +9,7 @@ import { Keyring, seedPath } from "../src/chain/keys.js";
 import { totpCode } from "../src/auth/totp.js";
 import { getCollectAddress } from "../src/sweep/common.js";
 import { saveRules } from "../src/invoices/rules.js";
+import { getSetting, setSetting } from "../src/db/settings.js";
 
 const WORDS = "test test test test test test test test test test test junk";
 const PASSWORD = "correct horse battery";
@@ -49,6 +50,10 @@ describe("admin", () => {
     expect(getCollectAddress(db, "usdt_trc20")).toBe(tron);
     const bsc = await call("PUT", "/wallet/collect", { network: "usdt_bep20", address: "0x934abdd6314f273facfbf90f5c0df028c51d5952", password: PASSWORD });
     expect(bsc.json().address).toBe("0x934abdD6314f273FACFBf90F5c0df028C51D5952"); // checksummed
+    // One wrong character: the checksum in the capital letters gives it away.
+    const typo = await call("PUT", "/wallet/collect", { network: "usdt_bep20", address: "0x934abdD6314f273FACFBf90F5c0df028C51D5953", password: PASSWORD });
+    expect(typo.json().error.code).toBe("invalid_address");
+    expect(getCollectAddress(db, "usdt_bep20")).toBe("0x934abdD6314f273FACFBf90F5c0df028C51D5952");
   });
 
   it("shows the backup key with the password and confirms it by three words", async () => {
@@ -106,6 +111,37 @@ describe("admin", () => {
     await call("POST", "/2fa/enable", { code: totpCode(setup.secret, Date.now()) });
     for (let i = 0; i < 10; i++) expect((await call("POST", "/2fa/disable", { code: "abc" })).statusCode).toBe(403);
     expect((await call("POST", "/2fa/disable", { code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(429);
+  });
+
+  const login = (payload: object, remoteAddress = "10.0.0.1") =>
+    app.inject({ method: "POST", url: "/api/login", remoteAddress, payload: { username: "owner", password: PASSWORD, ...payload } }).then((r) => r.statusCode);
+
+  it("a burst of passwords gets no more tries than one after another", async () => {
+    const codes = await Promise.all(Array.from({ length: 30 }, (_, i) => login({ password: `guess number ${i}` })));
+    expect(codes.filter((c) => c === 401)).toHaveLength(10);
+    expect(codes.filter((c) => c === 429)).toHaveLength(20);
+    expect(await login({})).toBe(429);
+    expect(await login({}, "10.0.0.2")).toBe(200); // the owner's own address is free
+    const again = await Promise.all(Array.from({ length: 30 }, (_, i) => call("POST", "/password", { current: `guess number ${i}`, password: "another long password" })));
+    expect(again.filter((r) => r.statusCode === 403)).toHaveLength(10);
+  }, 30_000);
+
+  it("wrong 2FA codes are counted together, whatever address they come from", async () => {
+    const setup = (await call("POST", "/2fa/setup", { password: PASSWORD })).json();
+    await call("POST", "/2fa/enable", { code: totpCode(setup.secret, Date.now()) });
+    for (let i = 0; i < 12; i++) expect(await login({})).toBe(401); // asked for the code: not a guess
+    expect(await login({ code: totpCode(setup.secret, Date.now()) })).toBe(200);
+    const codes = await Promise.all(Array.from({ length: 30 }, (_, i) => login({ code: "abc" }, `10.0.1.${i}`)));
+    expect(codes.filter((c) => c === 401)).toHaveLength(10);
+    expect(await login({ code: totpCode(setup.secret, Date.now()) }, "10.0.2.1")).toBe(429);
+  }, 30_000);
+
+  it("a warning about the other mode's gas doesn't keep this one quiet", async () => {
+    setSetting(db, "low_gas_notified_usdt_trc20", Date.now());
+    setSetting(db, "stuck_notified_usdt_trc20", Date.now());
+    expect((await call("PUT", "/networks", { testnet: true })).statusCode).toBe(200);
+    expect(getSetting(db, "low_gas_notified_usdt_trc20") ?? null).toBeNull();
+    expect(getSetting(db, "stuck_notified_usdt_trc20") ?? null).toBeNull();
   });
 
   it("changes the password with 2FA on", async () => {

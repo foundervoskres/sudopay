@@ -22,6 +22,7 @@ import { registerCheckout } from "./checkout.js";
 import type { Keyring } from "../chain/keys.js";
 import { InvoiceError } from "../invoices/service.js";
 import { ApiError } from "./errors.js";
+import { OWNER } from "./reauth.js";
 import { BackupError, stageRestore, unpackBackup } from "../db/archive.js";
 import { readLock, setBackupPassword } from "../notify/auto-backup.js";
 import path from "node:path";
@@ -76,6 +77,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, trustProxy: ctx.trustProxy ?? false, bodyLimit: 256 * 1024 });
   await app.register(cookie);
   const limiter = new LoginLimiter();
+  const codes = new LoginLimiter();
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ApiError) return reply.status(err.status).send({ error: { code: err.code, message: err.message } });
@@ -197,14 +199,23 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   app.post("/api/login", async (req, reply) => {
     const body = LoginBody.parse(req.body);
     if (limiter.blocked(req.ip)) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again later");
-    if (!(await checkPassword(ctx.db, body.username, body.password))) {
-      limiter.fail(req.ip);
-      throw new ApiError(401, "invalid_credentials", "Wrong username or password");
-    }
+    // Counted before the slow check: a hundred requests at once are a hundred attempts.
+    limiter.fail(req.ip);
+    if (!(await checkPassword(ctx.db, body.username, body.password))) throw new ApiError(401, "invalid_credentials", "Wrong username or password");
     const totp = getOwner(ctx.db)!.totpSecret;
-    if (totp && !(body.code && verifyTotp(totp, body.code))) {
-      if (body.code) limiter.fail(req.ip);
-      throw new ApiError(401, "totp_required", "Enter the code from your authenticator app");
+    if (totp) {
+      const wrong = () => new ApiError(401, "totp_required", "Enter the code from your authenticator app");
+      if (!body.code) {
+        limiter.undo(req.ip); // the first step of a login, not a guess
+        throw wrong();
+      }
+      // Whoever gets here knows the password, so wrong codes are counted together, from whatever address they come.
+      if (codes.blocked(OWNER)) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again later");
+      if (!verifyTotp(totp, body.code)) {
+        codes.fail(OWNER);
+        throw wrong();
+      }
+      codes.succeed(OWNER);
     }
     limiter.succeed(req.ip);
     if (!readLock(ctx.dataDir)) setBackupPassword(ctx.db, ctx.dataDir, body.password);

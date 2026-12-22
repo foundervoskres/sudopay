@@ -3,6 +3,9 @@ import { checkReauth, getOwner, LoginLimiter, verifyPassword } from "../auth/own
 import type { DB } from "../db/index.js";
 import { ApiError } from "./errors.js";
 
+/** One owner, one counter: changing the IP gives no new attempts. */
+export const OWNER = "owner";
+
 export const Reauth = z.object({ password: z.string().max(256).optional(), code: z.string().max(10).optional() });
 
 /**
@@ -11,13 +14,10 @@ export const Reauth = z.object({ password: z.string().max(256).optional(), code:
  */
 export function reauthGuard(db: DB) {
   const limiter = new LoginLimiter();
-  const OWNER = "owner"; // one owner, one counter: changing the IP gives no new attempts
   const confirm = async (check: () => Promise<boolean>, message: () => string) => {
     if (limiter.blocked(OWNER)) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again later");
-    if (!(await check())) {
-      limiter.fail(OWNER);
-      throw new ApiError(403, "reauth_failed", message());
-    }
+    limiter.fail(OWNER); // before the slow check, so that a burst can't slip past
+    if (!(await check())) throw new ApiError(403, "reauth_failed", message());
     limiter.succeed(OWNER);
   };
   return {

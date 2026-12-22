@@ -347,6 +347,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       if (b.testnet) db.prepare("DELETE FROM chain_cursors WHERE mode = 'testnet'").run();
       // A repeated request must not get an invoice of the other mode: it can't be paid now.
       db.prepare("DELETE FROM idempotency_keys").run();
+      // What was said about gas and stuck money of the other mode must not keep this one quiet for a day.
+      db.prepare("DELETE FROM settings WHERE key LIKE 'low_gas_notified_%' OR key LIKE 'stuck_notified_%'").run();
       setSetting(db, "testnet", b.testnet);
       if (!b.testnet) {
         // A shop that has given out no real address yet: nothing to look for in the weeks spent in test mode,
@@ -441,7 +443,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     if (network === "usdt_trc20") {
       if (!isTronAddress(address)) throw new ApiError(400, "invalid_address", "Not a TRON address (starts with T)");
     } else {
-      if (!isAddress(address, { strict: false })) throw new ApiError(400, "invalid_address", "Not a BSC address (starts with 0x)");
+      if (!isAddress(address)) throw new ApiError(400, "invalid_address", "Not a BSC address (starts with 0x), or a character in it is wrong");
       address = getAddress(address);
     }
     const prev = getCollectAddress(db, network);
