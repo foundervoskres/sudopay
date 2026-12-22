@@ -109,12 +109,22 @@ describe("invoices", () => {
     expect((await app.inject({ url: `/api/pay/${inv.id}` })).json().shop.testnet).toBe(true);
   });
 
+  it("open test invoices are cancelled when the shop goes live, so shops don't send customers to them", async () => {
+    const real = await invoice();
+    await mode(true);
+    const [open, paid] = [await invoice(), await invoice()];
+    pay(paid.address, true);
+    await mode(false);
+    expect([open, paid, real].map((i) => status(i.id))).toEqual(["cancelled", "paid", "pending"]);
+    expect(events().at(-1)).toMatchObject({ type: "invoice.cancelled", invoice: { id: open.id, testnet: true } });
+  });
+
   it("real money sent to a test invoice doesn't pay it and waits for the owner", async () => {
     await mode(true);
     const inv = await invoice();
     await mode(false);
     const payment = pay(inv.address, false);
-    expect(status(inv.id)).toBe("pending");
+    expect(status(inv.id)).toBe("cancelled");
     const attention = async () => (await app.inject({ url: "/api/admin/overview", cookies })).json().attention;
     expect(await attention()).toMatchObject([{ kind: "payment_without_invoice", id: payment }]);
     expect((await app.inject({ method: "POST", url: `/api/admin/payments/${payment}/handled`, cookies })).statusCode).toBe(200);
@@ -127,7 +137,7 @@ describe("invoices", () => {
     const test = await v1("POST", "/invoices", { amount: "49.00" });
     expect((await pick(real.id)).json().error.code).toBe("network_unavailable");
     await mode(false);
-    expect((await pick(test.id)).json().error.code).toBe("network_unavailable");
+    expect((await pick(test.id)).json().error.code).toBe("invoice_closed");
     expect((await pick(real.id)).statusCode).toBe(200);
   });
 

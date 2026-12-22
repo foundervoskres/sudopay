@@ -79,6 +79,13 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST') 
         exit;
     }
 
+    if (!empty($invoice['testnet'])) {
+        // SudoPay is in test mode: these coins are free for anyone.
+        logTransaction($gateway['name'], $log, 'Test coins: the connection works, no payment recorded');
+        http_response_code(200);
+        exit;
+    }
+
     $whmcsId = checkCbInvoiceID((int) $whmcsId, $gateway['name']);
     // The SudoPay invoice id is the transaction id: a repeated call stops here.
     checkCbTransID($invoice['id']);

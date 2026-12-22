@@ -5,9 +5,13 @@ import hmac
 import json
 import os
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-SECRET = os.environ["SUDOPAY_WEBHOOK_SECRET"]  # without it anyone could sign an event
+SECRET = os.environ.get("SUDOPAY_WEBHOOK_SECRET")
+if not SECRET:
+    raise SystemExit("Set SUDOPAY_WEBHOOK_SECRET: without it anyone could sign an event")
+# Test coins are free for anyone: set SUDOPAY_ALLOW_TEST=1 only where you test, never on a live site.
+ALLOW_TEST = os.environ.get("SUDOPAY_ALLOW_TEST") == "1"
 TOLERANCE_SEC = 300
 
 
@@ -18,7 +22,7 @@ def verify(secret: str, body: bytes, header: str) -> bool:
     if not t.isdigit() or abs(time.time() - int(t)) > TOLERANCE_SEC:
         return False
     expected = hmac.new(secret.encode(), t.encode() + b"." + body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, parts.get("v1", ""))
+    return hmac.compare_digest(expected.encode(), parts.get("v1", "").encode())
 
 
 seen = set()  # in production: a unique column in your database
@@ -34,14 +38,17 @@ class Handler(BaseHTTPRequestHandler):
         event = json.loads(body)
         if event["id"] not in seen:
             seen.add(event["id"])
-            if event["type"] == "invoice.paid":
-                print("ship order", event["data"]["invoice"]["order_id"], flush=True)
-            if event["type"] == "deposit":
-                d = event["data"]["deposit"]
-                print("add", d["credited"], "to", d["customer_id"], flush=True)
+            invoice, deposit = event["data"].get("invoice"), event["data"].get("deposit")
+            if (invoice or deposit).get("testnet") and not ALLOW_TEST:
+                print("test coins, nothing to do:", event["type"], flush=True)
+            elif event["type"] == "invoice.paid":
+                # Compare the amount with your order's total: the order may have changed since the invoice was made.
+                print("ship order", invoice["order_id"], "if it costs", invoice["amount"], flush=True)
+            elif event["type"] == "deposit":
+                print("add", deposit["credited"], "to", deposit["customer_id"], flush=True)
         self.send_response(200)
         self.end_headers()
 
 
 if __name__ == "__main__":
-    HTTPServer(("", int(os.environ.get("PORT", 3000))), Handler).serve_forever()
+    ThreadingHTTPServer(("", int(os.environ.get("PORT", 3000))), Handler).serve_forever()

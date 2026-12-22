@@ -143,6 +143,16 @@ $gateway->sync_last( wc_get_order( $o ) );
 $is( 'no webhook: paid when the customer comes back', $status( $o ), 'processing' );
 
 $o = $order();
+$i = $invoice( $o );
+$sudopay[ $i ]['testnet'] = true;
+$hook( $i, 'detected' );
+$hook( $i, 'paid' );
+$is( 'test coins: the order stays unpaid', array( $status( $o ), wc_get_order( $o )->get_transaction_id() ), array( 'pending', '' ) );
+$has( 'and the owner sees that it works', $notes( $o ), 'The connection works' );
+$hook( $i, 'cancelled' );
+$is( 'real money again: a new invoice', $invoice( $o ) !== $i, true );
+
+$o = $order();
 $down = true;
 $n = count( $asked );
 $is( 'SudoPay is down: no redirect', $invoice( $o ), null );

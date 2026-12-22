@@ -102,7 +102,7 @@ curl https://pay.example.com/v1/invoices \
 
 Prices not in dollars? Add `"currency": "EUR"`, or any of about 150 others: SudoPay converts them at a fresh rate.
 
-When the money arrives, SudoPay calls your webhook with `invoice.paid`. Check the signature, find the order, fulfil it:
+When the money arrives, SudoPay calls your webhook with `invoice.paid`. Check the signature, find the order, compare the amount with its total and fulfil it, unless `testnet` says the coins were test ones:
 
 ```js
 import crypto from "node:crypto";
@@ -110,8 +110,9 @@ import crypto from "node:crypto";
 function verify(secret, rawBody, header) {
   const { t, v1 } = Object.fromEntries(header.split(",").map((p) => p.split("=")));
   if (Math.abs(Date.now() / 1000 - Number(t)) > 300) return false;
-  const expected = crypto.createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex");
-  return v1.length === expected.length && crypto.timingSafeEqual(Buffer.from(v1), Buffer.from(expected));
+  const expected = Buffer.from(crypto.createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex"));
+  const given = Buffer.from(v1);
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }
 ```
 

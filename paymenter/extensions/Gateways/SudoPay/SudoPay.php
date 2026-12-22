@@ -33,7 +33,7 @@ use Illuminate\Support\HtmlString;
 )]
 class SudoPay extends Gateway
 {
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.0.1';
 
     /** Signature tolerance, the same as in the SudoPay docs. */
     private const TOLERANCE_SEC = 300;
@@ -197,6 +197,13 @@ class SudoPay extends Gateway
             return response('OK', 200);
         }
 
+        if (!empty($sp['testnet'])) {
+            // SudoPay is in test mode: these coins are free for anyone.
+            Log::warning('SudoPay: test coins, the connection works, no payment recorded', $log);
+
+            return response('Test coins', 200);
+        }
+
         // The SudoPay invoice id is the transaction id: a repeated call stops here.
         if (InvoiceTransaction::where('transaction_id', $sp['id'])->exists()) {
             return response('Already recorded', 200);
@@ -222,7 +229,10 @@ class SudoPay extends Gateway
         // The whole price, also when you accepted less in SudoPay. A price smaller than the balance
         // (the invoice grew after the client pressed Pay) leaves the rest unpaid.
         ExtensionHelper::addPayment($invoice->id, 'SudoPay', $price['amount'], null, $sp['id']);
-        if ((float) ($sp['overpaid_amount'] ?? 0) > 0) {
+        if ($invoice->status === 'cancelled') {
+            // Paymenter keeps the payment, but doesn't bring a cancelled invoice back.
+            Log::warning('SudoPay: paid, but the invoice is cancelled: reopen it or return the money', $log);
+        } elseif ((float) ($sp['overpaid_amount'] ?? 0) > 0) {
             Log::warning('SudoPay: paid more than needed, return the extra or add it as credit', $log);
         } else {
             Log::info('SudoPay: payment recorded', $log);

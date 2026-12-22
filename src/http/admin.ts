@@ -348,6 +348,11 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       // A repeated request must not get an invoice of the other mode: it can't be paid now.
       db.prepare("DELETE FROM idempotency_keys").run();
       setSetting(db, "testnet", b.testnet);
+      if (!b.testnet) {
+        // Shops reuse an open invoice for the same order: they are told to make a new one, for real money.
+        const open = db.prepare("SELECT id FROM invoices i WHERE testnet = 1 AND status IN ('new', 'pending') AND NOT EXISTS (SELECT 1 FROM payments WHERE invoice_id = i.id)");
+        for (const id of open.pluck().all() as string[]) cancelInvoice(db, id, now());
+      }
       notify(db, modeChanged, { testnet: b.testnet });
     }
     return { testnet: isTestnet(db), enabled: getRules(db).enabledNetworks };

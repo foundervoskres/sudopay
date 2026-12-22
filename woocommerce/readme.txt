@@ -4,7 +4,7 @@ Tags: crypto, usdt, bitcoin, payment gateway, woocommerce
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -47,7 +47,7 @@ SudoPay is an open-source payment gateway. This plugin connects your shop to it.
 3. In WordPress open WooCommerce → Settings → Payments → SudoPay. Paste the address of your SudoPay and the key, and save.
 4. Copy the webhook URL from the same page into SudoPay: "API & webhooks" → Webhook URL.
 
-To try it with test coins, switch SudoPay to test mode first.
+To try it with test coins, switch SudoPay to test mode first. The payment appears in the order notes, but the order stays unpaid: test coins are free for anyone.
 
 == Frequently Asked Questions ==
 
@@ -71,6 +71,9 @@ The plugin talks to one service: the SudoPay server whose address you enter in t
 The customer's name, email and address are not sent. The customer pays on a page of that SudoPay server. Code and documentation: [github.com/foundervoskres/sudopay](https://github.com/foundervoskres/sudopay). For the hosted version: [terms](https://sudopay.app/terms), [privacy](https://sudopay.app/privacy).
 
 == Changelog ==
+
+= 1.0.1 =
+* Payments with test coins (SudoPay in test mode) no longer mark an order paid: they only leave a note. Needs SudoPay 1.3.1 or newer.
 
 = 1.0.0 =
 * First version.

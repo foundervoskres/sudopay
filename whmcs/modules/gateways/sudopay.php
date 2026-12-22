@@ -76,7 +76,7 @@ function sudopay_link($params)
 /** Shared by the button and the callback. A class, so no helper is taken for a WHMCS module function. */
 class SudoPayWhmcs
 {
-    const VERSION = '1.0.0';
+    const VERSION = '1.0.1';
 
     /** Signature tolerance, the same as in the SudoPay docs. */
     const TOLERANCE_SEC = 300;

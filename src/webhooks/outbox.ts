@@ -66,8 +66,9 @@ export function verifySignature(secret: string, body: string, header: string, no
   const t = Number(parts.t);
   if (!Number.isFinite(t) || !parts.v1) return false;
   if (Math.abs(nowSec - t) > SIGNATURE_TOLERANCE_SEC) return false;
-  const expected = sign(secret, body, t).split("v1=")[1]!;
-  return parts.v1.length === expected.length && crypto.timingSafeEqual(Buffer.from(parts.v1), Buffer.from(expected));
+  const expected = Buffer.from(sign(secret, body, t).split("v1=")[1]!);
+  const given = Buffer.from(parts.v1);
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }
 
 interface EventRow {

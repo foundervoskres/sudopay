@@ -5,7 +5,7 @@ Base URL: your SudoPay address, for example `https://pay.example.com/v1`.
 - **Key:** `Authorization: Bearer sk_...`. Create it in the admin: API in the menu. There is one key; a new one replaces the old one.
 - **Money** is sent and returned as strings: `"149.00"`. Amounts are in USD; payments also carry the amount in the coin. Prices can be [in other currencies](#other-currencies).
 - **Errors:** `{ "error": { "code": "amount_too_small", "message": "Minimum amount is $5.00" } }`.
-- **Retries:** send an `Idempotency-Key` header (any unique string, such as your order id) when you create something. The same key with the same body returns the first answer instead of creating a second invoice. Keys live for 24 hours.
+- **Retries:** send an `Idempotency-Key` header (any unique string, such as your order id and the attempt number) when you create something. The same key with the same body returns the first answer instead of creating a second invoice. Keys live for 24 hours, longer than an invoice: when the customer comes back to an expired one, use a new key.
 
 ## Invoices
 
@@ -15,7 +15,7 @@ Base URL: your SudoPay address, for example `https://pay.example.com/v1`.
 curl https://pay.example.com/v1/invoices \
   -H "Authorization: Bearer $SUDOPAY_KEY" \
   -H "Content-Type: application/json" \
-  -H "Idempotency-Key: order-1042" \
+  -H "Idempotency-Key: order-1042-1" \
   -d '{ "amount": "149.00", "order_id": "1042", "success_url": "https://shop.example.com/thanks" }'
 ```
 
@@ -105,7 +105,7 @@ Works until money arrives. Calling it twice is harmless.
 | `pending` | an address is given out, waiting for the transfer (or for the rest of it) |
 | `detected` | the transfer is seen, waiting for confirmations |
 | **`paid`** | **paid in full; final. Fulfil the order** |
-| `underpaid` | time is over and less than needed arrived; you decide in the admin |
+| `underpaid` | the 24 hours for late payments are over and less than needed arrived; you decide in the admin |
 | `expired` | nothing arrived in time |
 | `review` | held by the AML check (if you turned it on); you decide in the admin |
 | `refunded` | you returned the money and recorded it |
@@ -180,8 +180,9 @@ What to do in the handler:
 
 1. **Check the signature.** The `SudoPay-Signature` header looks like `t=1797036424,v1=5f2b…`. `v1` is the hex HMAC-SHA256 of `<t>.<raw body>` with your secret. Reject it when `t` is more than 5 minutes away.
 2. **Don't take test coins for money.** `testnet: true` in `data.invoice` or `data.deposit` means it was paid with free test coins: count it only where you test. See [Test mode](#test-mode).
-3. **Skip repeats.** The same event can arrive more than once; remember `id`.
-4. **Answer 2xx within 10 seconds.** Otherwise SudoPay repeats for 24 hours: after 10 seconds, 30 seconds, 1, 5, 15, 30 and 60 minutes, then every 2 hours. "Send again" is in the admin.
+3. **Compare the amount.** `amount` (or `price`, if it isn't in USD) is what the invoice was made for. If your order's total has changed since, don't fulfil it: ask the customer for the rest or return the money.
+4. **Skip repeats.** The same event can arrive more than once; remember `id`. Fulfil an order once, even if two of its invoices get paid.
+5. **Answer 2xx within 10 seconds.** Otherwise SudoPay repeats for 24 hours: after 10 seconds, 30 seconds, 1, 5, 15, 30 and 60 minutes, then every 2 hours. "Send again" is in the admin.
 
 Events of one invoice come strictly in order.
 
@@ -196,7 +197,7 @@ The switch is in the admin, in Wallet, and works for the whole server: the key, 
 
 Deposits have the same field. In test mode a customer gets a separate address, so ask for it again after a switch and don't keep the one from test mode. In a `deposit` event `testnet` tells which coins came.
 
-After a switch no addresses are given out for invoices of the other mode (`network_unavailable`): make a new invoice. Servers before 1.3.1 don't send the field.
+After a switch no addresses are given out for invoices of the other mode (`network_unavailable`): make a new invoice. Test invoices still open when you go live are cancelled. Servers before 1.3.1 don't send the field.
 
 ## Error codes
 

@@ -221,6 +221,13 @@ class SudoPay_Gateway extends WC_Payment_Gateway {
 		$order->update_meta_data( self::META, $known );
 
 		$link = sprintf( '<a href="%s" target="_blank">%s</a>', esc_url( $this->base() . '/admin/invoices/' . $id ), esc_html( $id ) );
+		if ( ! empty( $inv['testnet'] ) ) {
+			// SudoPay is in test mode: these coins are free for anyone, so nothing in the order changes.
+			/* translators: 1: invoice id, 2: status */
+			$order->add_order_note( sprintf( __( 'SudoPay, test mode: invoice %1$s is %2$s. The connection works. The order stays unpaid: test coins are not money.', 'sudopay-crypto-payments-for-woocommerce' ), $link, $inv['status'] ) );
+			$order->save();
+			return true;
+		}
 		switch ( $inv['status'] ) {
 			case 'paid':
 				if ( $order->is_paid() || $order->get_transaction_id() ) {

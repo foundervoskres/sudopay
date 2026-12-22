@@ -22,13 +22,19 @@ if (!verify($secret, $body, $_SERVER['HTTP_SUDOPAY_SIGNATURE'] ?? '')) {
     exit;
 }
 
+// Test coins are free for anyone: set SUDOPAY_ALLOW_TEST=1 only where you test, never on a live site.
+$allowTest = getenv('SUDOPAY_ALLOW_TEST') === '1';
+
 $event = json_decode($body, true);
 // Skip $event['id'] if you have already handled it: keep a unique column in your database.
-if ($event['type'] === 'invoice.paid') {
-    error_log('ship order ' . $event['data']['invoice']['order_id']);
-}
-if ($event['type'] === 'deposit') {
-    $d = $event['data']['deposit'];
-    error_log("add {$d['credited']} to {$d['customer_id']}");
+$invoice = $event['data']['invoice'] ?? null;
+$deposit = $event['data']['deposit'] ?? null;
+if (!empty(($invoice ?? $deposit)['testnet']) && !$allowTest) {
+    error_log("test coins, nothing to do: {$event['type']}");
+} elseif ($event['type'] === 'invoice.paid') {
+    // Compare the amount with your order's total: the order may have changed since the invoice was made.
+    error_log("ship order {$invoice['order_id']} if it costs {$invoice['amount']}");
+} elseif ($event['type'] === 'deposit') {
+    error_log("add {$deposit['credited']} to {$deposit['customer_id']}");
 }
 http_response_code(200);

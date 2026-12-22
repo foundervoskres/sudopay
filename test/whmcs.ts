@@ -125,9 +125,9 @@ const transfer = (id: string, cents: number, opts: { at?: number; confirmed?: bo
   ).run(id, address, index++, inv.amount_cents, String(BigInt(inv.amount_cents) * 10n ** 16n), inv.created_at);
   const tx = `0x${crypto.randomBytes(32).toString("hex")}`;
   db.prepare(
-    `INSERT INTO payments (id, invoice_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, confirmed_at, created_at, aml)
-     VALUES (?, ?, 'usdt_bep20', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 'off')`,
-  ).run(`usdt_bep20:${tx}:0`, id, address, tx, String(BigInt(cents) * 10n ** 16n), cents, confirmed ? "confirmed" : "detected", at, confirmed ? 20 : 0, confirmed ? at : null, at);
+    `INSERT INTO payments (id, invoice_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, confirmed_at, created_at, aml, testnet)
+     VALUES (?, ?, 'usdt_bep20', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 'off', ?)`,
+  ).run(`usdt_bep20:${tx}:0`, id, address, tx, String(BigInt(cents) * 10n ** 16n), cents, confirmed ? "confirmed" : "detected", at, confirmed ? 20 : 0, confirmed ? at : null, at, inv.testnet);
   return recomputeInvoice(db, id, at + 1000).status;
 };
 /** SudoPay's webhook sender; an event waits for the earlier ones of its invoice. */
@@ -238,6 +238,20 @@ try {
   is("the old price is recorded, the rest stays due", [(await paidOf(1005)).map((t) => t.amount), (await whmcsInvoice(1005)).status, (await whmcsInvoice(1005)).balance], [["50.00"], "Unpaid", 30]);
   const rest = getInvoiceRow(db, sudopayId((await press(1005)).to))!;
   is("Pay again: an invoice for the rest", [rest.id !== g, rest.amount_cents], [true, 3000]);
+
+  // SudoPay in test mode: the owner sees that it works, and nobody gets a service for free coins.
+  const mode = (testnet: boolean) => app.inject({ method: "PUT", url: "/api/admin/networks", cookies: { [SESSION_COOKIE]: session }, payload: { testnet } });
+  await mode(true);
+  await invoice(1009, 12);
+  await invoice(1010, 12);
+  is("paid with test coins", transfer(sudopayId((await press(1009)).to), 1200), "paid");
+  await deliver();
+  is("test coins: logged, not paid", [(await paidOf(1009)).length, (await whmcsInvoice(1009)).status, (await lastLog()).status], [0, "Unpaid", "Test coins: the connection works, no payment recorded"]);
+  const test = sudopayId((await press(1010)).to);
+  await mode(false);
+  await deliver();
+  const real = sudopayId((await press(1010)).to);
+  is("real money again: Pay makes a new invoice", [real !== test, getInvoiceRow(db, real)!.testnet], [true, 0]);
 
   is("SudoPay got 200 for every call", deliveries().every((d) => d.status === "delivered" && d.last_status === 200), true);
 

@@ -1,0 +1,82 @@
+<?php
+/**
+ * What the Paymenter extension does with an invoice when SudoPay calls. Paymenter is real, SudoPay is played
+ * by signed bodies. In a throwaway container with an empty database (it creates the tables):
+ *
+ *   docker run --rm --entrypoint php -e DB_CONNECTION=sqlite -e DB_DATABASE=/tmp/p.sqlite \
+ *     -v $PWD/paymenter/extensions/Gateways/SudoPay:/app/extensions/Gateways/SudoPay:ro -v $PWD/test:/t:ro \
+ *     ghcr.io/paymenter/paymenter:latest /t/paymenter.php
+ */
+
+use App\Models\Gateway;
+use App\Models\Invoice;
+use App\Models\InvoiceTransaction;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Paymenter\Extensions\Gateways\SudoPay\SudoPay;
+
+foreach (['APP_KEY' => 'base64:' . base64_encode(random_bytes(32)), 'CACHE_STORE' => 'array', 'QUEUE_CONNECTION' => 'sync', 'SESSION_DRIVER' => 'array', 'MAIL_MAILER' => 'array'] as $k => $v) {
+    putenv("$k=$v");
+    $_ENV[$k] = $_SERVER[$k] = $v;
+}
+touch(getenv('DB_DATABASE'));
+require '/app/vendor/autoload.php';
+$app = require '/app/bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+Artisan::call('migrate', ['--force' => true]);
+require_once '/app/extensions/Gateways/SudoPay/SudoPay.php';
+
+$secret = 'whsec_test';
+$gateway = new SudoPay(['server_url' => 'https://pay.test', 'api_key' => 'sk_test', 'signing_secret' => $secret]);
+Gateway::create(['name' => 'SudoPay', 'extension' => 'SudoPay', 'type' => 'gateway', 'enabled' => true]);
+DB::table('currencies')->insertOrIgnore(['code' => 'USD', 'name' => 'US Dollar', 'prefix' => '$', 'suffix' => '', 'format' => '1,000.00']);
+$user = User::create(['first_name' => 'A', 'last_name' => 'B', 'email' => 'a@shop.test', 'password' => 'x']);
+
+$said = [];
+Log::listen(function ($m) use (&$said) {
+    $said[] = $m->level . ' ' . $m->message;
+});
+$invoice = function (string $status = Invoice::STATUS_PENDING) use ($user) {
+    $i = Invoice::create(['user_id' => $user->id, 'currency_code' => 'USD', 'due_at' => now()->addDay(), 'status' => Invoice::STATUS_PENDING]);
+    $i->items()->create(['price' => '20.00', 'quantity' => 1, 'description' => 'Hosting']);
+    if ($status !== $i->status) {
+        $i->update(['status' => $status]);
+    }
+    return $i->id;
+};
+$hook = function (int $id, array $more = [], string $type = 'invoice.paid') use ($gateway, $secret) {
+    $sp = $more + ['id' => 'inv_' . $id, 'amount' => '20.00', 'price' => null, 'metadata' => ['paymenter_invoice' => $id], 'payments' => []];
+    $body = json_encode(['id' => 'evt_' . $id, 'type' => $type, 'data' => ['invoice' => $sp]]);
+    $t = time();
+    $r = Request::create('/extensions/sudopay/webhook', 'POST', [], [], [], ['HTTP_SUDOPAY_SIGNATURE' => "t=$t,v1=" . hash_hmac('sha256', "$t.$body", $secret)], $body);
+    return $gateway->webhook($r)->getStatusCode();
+};
+$after = fn (int $id) => [Invoice::find($id)->status, InvoiceTransaction::where('invoice_id', $id)->count()];
+$failed = 0;
+$is = function ($what, $got, $want) use (&$failed) {
+    $ok = $got === $want;
+    $failed += $ok ? 0 : 1;
+    echo $ok ? 'ok   ' : 'FAIL ', $what, $ok ? '' : ' got ' . json_encode($got) . ', want ' . json_encode($want), "\n";
+};
+
+$i = $invoice();
+$is('seen: not paid yet', [$hook($i, [], 'invoice.detected'), $after($i)], [200, ['pending', 0]]);
+$is('paid', [$hook($i, ['testnet' => false]), $after($i)], [200, ['paid', 1]]);
+$is('the same call again: recorded once', [$hook($i), $after($i)], [200, ['paid', 1]]);
+
+$i = $invoice();
+$is('a SudoPay older than 1.3.1 does not say "testnet": real money', [$hook($i), $after($i)], [200, ['paid', 1]]);
+
+$i = $invoice();
+$is('test coins: nothing is recorded', [$hook($i, ['testnet' => true]), $after($i)], [200, ['pending', 0]]);
+$is('and the log says why', end($said), 'warning SudoPay: test coins, the connection works, no payment recorded');
+
+$i = $invoice(Invoice::STATUS_CANCELLED);
+$is('money for a cancelled invoice is recorded', [$hook($i), $after($i)], [200, ['cancelled', 1]]);
+$is('and the owner is warned', end($said), 'warning SudoPay: paid, but the invoice is cancelled: reopen it or return the money');
+
+echo $failed ? "$failed failed\n" : "all passed\n";
+exit($failed ? 1 : 0);

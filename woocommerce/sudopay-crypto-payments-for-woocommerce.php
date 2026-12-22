@@ -3,7 +3,7 @@
  * Plugin Name: SudoPay – Crypto Payments for WooCommerce
  * Plugin URI: https://github.com/foundervoskres/sudopay/tree/main/woocommerce
  * Description: Accept USDT (TRON, BNB Chain), Bitcoin and Litecoin through your own SudoPay. No percentage fee.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Requires at least: 6.6
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -18,7 +18,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const SUDOPAY_WC_VERSION = '1.0.0';
+const SUDOPAY_WC_VERSION = '1.0.1';
 
 add_action(
 	'before_woocommerce_init',
