@@ -26,7 +26,7 @@ import { currencies, priceToCents } from "../rates/fiat.js";
 import { Currency, CustomerId, LinkBody } from "./schemas.js";
 import { connectBot, disconnectBot, getTelegram, notify, setTelegramLang, telegramLang } from "../notify/telegram.js";
 import { getUpdate } from "../notify/updates.js";
-import { collectAddressChanged, walletKeyChanged } from "../notify/messages.js";
+import { collectAddressChanged, modeChanged, walletKeyChanged } from "../notify/messages.js";
 import { explorerPrefix } from "../chain/explorer.js";
 import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
@@ -77,6 +77,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
   // ---- overview -----------------------------------------------------------------
 
   app.get("/overview", async () => {
+    const testnet = Number(isTestnet(db));
     const count = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { n: number }).n;
     const tg = getTelegram(db);
     const rules = getRules(db);
@@ -98,7 +99,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
         kind: "sweep_review",
         ...s,
       })),
-      ...(db.prepare("SELECT id, status FROM invoices WHERE status IN ('review', 'underpaid') ORDER BY updated_at DESC LIMIT 50").all() as {
+      ...(db.prepare("SELECT id, status FROM invoices WHERE status IN ('review', 'underpaid') AND testnet = ? ORDER BY updated_at DESC LIMIT 50").all(testnet) as {
         id: string;
         status: string;
       }[]).map((i) => ({ kind: `invoice_${i.status}`, id: i.id })),
@@ -135,11 +136,12 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       two_fa_skipped: getSetting<boolean>(db, "two_fa_skipped") ?? false,
       attention,
       counts: {
-        paid_today: count("SELECT COUNT(*) AS n FROM invoices WHERE status = 'paid' AND paid_at > ?", now() - 86_400_000),
-        open: count("SELECT COUNT(*) AS n FROM invoices WHERE status IN ('new', 'pending', 'detected')"),
+        paid_today: count("SELECT COUNT(*) AS n FROM invoices WHERE status = 'paid' AND testnet = ? AND paid_at > ?", testnet, now() - 86_400_000),
+        open: count("SELECT COUNT(*) AS n FROM invoices WHERE status IN ('new', 'pending', 'detected') AND testnet = ?", testnet),
       },
       volume_today: formatCents(
-        (db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM invoices WHERE status = 'paid' AND paid_at > ?").get(
+        (db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM invoices WHERE status = 'paid' AND testnet = ? AND paid_at > ?").get(
+          testnet,
           now() - 86_400_000,
         ) as { n: number }).n,
       ),
@@ -245,7 +247,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const q = PageQuery.extend({ customer_id: z.string().trim().optional() }).parse(req.query);
     const rows = db
       .prepare(
-        `SELECT id, customer_id, network, address, created_at FROM deposit_addresses
+        `SELECT id, customer_id, network, address, testnet, created_at FROM deposit_addresses
          WHERE (@customer IS NULL OR customer_id = @customer)
            AND (@before IS NULL OR (created_at, id) < (SELECT created_at, id FROM deposit_addresses WHERE id = @before))
          ORDER BY created_at DESC, id DESC LIMIT @limit`,
@@ -340,10 +342,13 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       if (noXpub.length) throw new ApiError(400, "xpub_required", `Add the wallet's public key (xpub) first: ${noXpub.join(", ")}`);
       saveRules(db, { enabledNetworks: b.enabled });
     }
-    if (b.testnet !== undefined) {
-      // The addresses are the same in both modes: test coins sent while the shop took real money must not count now.
-      if (b.testnet && !isTestnet(db)) db.prepare("DELETE FROM chain_cursors WHERE mode = 'testnet'").run();
+    if (b.testnet !== undefined && b.testnet !== isTestnet(db)) {
+      // The test networks are read from now on: what happened on them while the shop took real money is of no interest.
+      if (b.testnet) db.prepare("DELETE FROM chain_cursors WHERE mode = 'testnet'").run();
+      // A repeated request must not get an invoice of the other mode: it can't be paid now.
+      db.prepare("DELETE FROM idempotency_keys").run();
       setSetting(db, "testnet", b.testnet);
+      notify(db, modeChanged, { testnet: b.testnet });
     }
     return { testnet: isTestnet(db), enabled: getRules(db).enabledNetworks };
   });

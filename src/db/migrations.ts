@@ -257,6 +257,29 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE links ADD COLUMN currency TEXT;
     `,
   },
+  {
+    version: 8,
+    name: "test invoices and addresses apart from real ones",
+    sql: `
+      -- The mode it was made in, for good: test coins never pay a real invoice.
+      ALTER TABLE invoices ADD COLUMN testnet INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE deposit_addresses ADD COLUMN testnet INTEGER NOT NULL DEFAULT 0;
+
+      -- Invoices that test coins alone have closed.
+      UPDATE invoices SET testnet = 1 WHERE status IN ('paid', 'underpaid', 'review', 'refunded')
+        AND EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = invoices.id AND p.status != 'dropped' AND p.testnet = 1)
+        AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = invoices.id AND p.status != 'dropped' AND p.testnet = 0);
+
+      -- In test mode now: what was made since the real networks were last read is a test, too.
+      UPDATE invoices SET testnet = 1 WHERE (SELECT value FROM settings WHERE key = 'testnet') = 'true'
+        AND created_at > COALESCE((SELECT MAX(updated_at) FROM chain_cursors WHERE mode = 'mainnet'), 0)
+        AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = invoices.id AND p.status != 'dropped' AND p.testnet = 0);
+      UPDATE deposit_addresses SET testnet = 1, family = CASE WHEN family IN ('tron', 'evm') THEN family || ':testnet' ELSE family END
+        WHERE (SELECT value FROM settings WHERE key = 'testnet') = 'true'
+        AND created_at > COALESCE((SELECT MAX(updated_at) FROM chain_cursors WHERE mode = 'mainnet'), 0)
+        AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.deposit_id = deposit_addresses.id AND p.status != 'dropped' AND p.testnet = 0);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

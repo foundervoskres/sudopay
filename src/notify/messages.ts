@@ -41,6 +41,7 @@ function invoiceName(l: Lang, i: InvoiceRef): string {
   return i.description?.slice(0, 100) || t(`Invoice ${i.id}`, `Счёт ${i.id}`);
 }
 
+const testCoins = (l: Lang, testnet: boolean) => (testnet ? [pick(l)("Test coins, not real money", "Тестовые монеты, не настоящие деньги")] : []);
 const tx = (l: Lang, url: string | null) => (url ? [{ text: pick(l)("Transaction ↗", "Транзакция ↗"), url }] : []);
 const decide = (l: Lang, to = "/admin") => [{ text: pick(l)("Decide in the admin", "Решить в админке"), to }];
 const notYou = (l: Lang) => pick(l)("Wasn't you? Change your password and turn on 2FA now.", "Это были не вы? Сразу смените пароль и включите 2FA.");
@@ -55,23 +56,23 @@ export function linked(l: Lang): Message {
   };
 }
 
-export function paid(l: Lang, d: { invoice: InvoiceRef; amountCents: number; price?: { amount: string; currency: string } | null; late: boolean; payments: Coins[]; txUrl: string | null }): Message {
+export function paid(l: Lang, d: { invoice: InvoiceRef; amountCents: number; price?: { amount: string; currency: string } | null; late: boolean; payments: Coins[]; testnet: boolean; txUrl: string | null }): Message {
   const t = pick(l);
   const sum = d.price ? `${d.price.amount.replace(/\B(?=(\d{3})+(?!\d))(?<!\.\d*)/g, ",")} ${d.price.currency} (${usd(d.amountCents)})` : usd(d.amountCents);
   return {
     dot: "green",
     title: t(`Paid ${sum}`, `Оплачено ${sum}`),
-    lines: [invoiceName(l, d.invoice), ...d.payments.map(coins), ...(d.late ? [t("Paid after the invoice expired", "Оплата пришла после срока счёта")] : [])],
+    lines: [...testCoins(l, d.testnet), invoiceName(l, d.invoice), ...d.payments.map(coins), ...(d.late ? [t("Paid after the invoice expired", "Оплата пришла после срока счёта")] : [])],
     buttons: [{ text: t("Open invoice", "Открыть счёт"), to: `/admin/invoices/${d.invoice.id}` }, ...tx(l, d.txUrl)],
   };
 }
 
-export function topUp(l: Lang, d: { customerId: string; creditedCents: number; payment: Coins; txUrl: string | null }): Message {
+export function topUp(l: Lang, d: { customerId: string; creditedCents: number; payment: Coins; testnet: boolean; txUrl: string | null }): Message {
   const t = pick(l);
   return {
     dot: "green",
     title: t(`Top-up ${usd(d.creditedCents)}`, `Пополнение ${usd(d.creditedCents)}`),
-    lines: [t(`Customer ${d.customerId}`, `Клиент ${d.customerId}`), coins(d.payment)],
+    lines: [...testCoins(l, d.testnet), t(`Customer ${d.customerId}`, `Клиент ${d.customerId}`), coins(d.payment)],
     buttons: [{ text: t("Open top-ups", "Открыть пополнения"), to: "/admin/topups" }, ...tx(l, d.txUrl)],
   };
 }
@@ -94,7 +95,7 @@ export function closedInvoice(l: Lang, d: { invoice: InvoiceRef; payment: Coins 
     lines: [
       coins(d.payment),
       invoiceName(l, d.invoice),
-      t("The invoice no longer waits for money: it expired or was cancelled.", "Счёт уже не ждёт денег: он истёк или отменён."),
+      t("The invoice doesn't wait for this money: it expired, was cancelled or was made in test mode.", "Счёт не ждёт этих денег: он истёк, отменён или создан в тестовом режиме."),
     ],
     buttons: decide(l),
   };
@@ -164,6 +165,21 @@ export function collectAddressChanged(l: Lang, d: { network: NetworkId; address:
     dot: "red",
     title: t("Collection address changed", "Адрес сбора изменён"),
     lines: [assetOn(d.network), t("New", "Новый"), { code: d.address }, ...(d.prev ? [t("Was", "Был"), { code: d.prev }] : []), notYou(l)],
+    buttons: access(l),
+  };
+}
+
+export function modeChanged(l: Lang, d: { testnet: boolean }): Message {
+  const t = pick(l);
+  return {
+    dot: d.testnet ? "red" : "green",
+    title: d.testnet ? t("Test mode is on", "Включён тестовый режим") : t("Real money is on", "Включены настоящие деньги"),
+    lines: [
+      d.testnet
+        ? t("Real payments are not accepted, and new invoices are paid with free test coins.", "Настоящие платежи не принимаются, а новые счета оплачиваются бесплатными тестовыми монетами.")
+        : t("The shop takes real payments again.", "Магазин снова принимает настоящие платежи."),
+      notYou(l),
+    ],
     buttons: access(l),
   };
 }

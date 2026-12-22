@@ -57,15 +57,19 @@ const events = () =>
     data: JSON.parse(e.payload).data,
   }));
 
-it("tells the customer on every page that a shop in test mode takes testnet coins only", async () => {
-  const inv = (await v1("POST", "/invoices", { amount: "10.00" })).json();
+it("tells the customer on every page that takes testnet coins only", async () => {
   await v1("POST", "/links", { title: "Tips", slug: "tips" });
-  const deposit = (await v1("POST", "/deposits", { customer_id: "7", network: "usdt_trc20" })).json();
-  const pages = [`/api/pay/${inv.id}`, "/api/link/tips", `/api/deposit/${deposit.id}`];
-  const flags = async () => Promise.all(pages.map(async (url) => (await app.inject({ url })).json().shop.testnet));
-  expect(await flags()).toEqual([false, false, false]);
+  const pages = async () => {
+    const inv = (await v1("POST", "/invoices", { amount: "10.00" })).json();
+    const deposit = (await v1("POST", "/deposits", { customer_id: "7", network: "usdt_trc20" })).json();
+    return ["/api/link/tips", `/api/pay/${inv.id}`, `/api/deposit/${deposit.id}`];
+  };
+  const flags = (urls: string[]) => Promise.all(urls.map(async (url) => (await app.inject({ url })).json().shop.testnet));
+  const real = await pages();
+  expect(await flags(real)).toEqual([false, false, false]);
   setSetting(db, "testnet", true);
-  expect(await flags()).toEqual([true, true, true]);
+  expect(await flags(await pages())).toEqual([true, true, true]);
+  expect(await flags(real)).toEqual([true, false, false]); // made for real money, whatever the mode is now
 });
 
 describe("payment links", () => {

@@ -1,6 +1,7 @@
 import type { DB } from "../db/index.js";
 import type { Keyring } from "../chain/keys.js";
 import { randomToken } from "../auth/tokens.js";
+import { isTestnet } from "../chain/chains.js";
 import { getXpub, getXpubText, xpubFamily } from "../chain/merchant-xpub.js";
 import { deriveAddress } from "../chain/xpub.js";
 import { formatCents, fromUnits } from "../money/decimal.js";
@@ -25,38 +26,42 @@ export interface DepositAddress {
   customer_id: string;
   network: NetworkId;
   address: string;
+  /** Made in test mode: only such addresses are credited for test coins. */
+  testnet: 0 | 1;
   created_at: number;
 }
 
-/** The customer's address on this network; the same one on every call. */
+/** The customer's address on this network; the same one on every call. Test mode has its own: test coins must not reach a real balance. */
 export function depositAddress(db: DB, keyring: Keyring, customerId: string, network: NetworkId, now = Date.now()): DepositAddress {
   return db.transaction(() => {
     if (!getRules(db).enabledNetworks.includes(network)) {
       throw new InvoiceError("network_disabled", `Network not enabled: ${network}`);
     }
     if (!networkAvailable(db, network)) throw new InvoiceError("network_unavailable", `Network ${network} is not set up`);
+    const testnet = isTestnet(db) ? 1 : 0;
     const keys = familyOf(network);
     const coin = network === "btc" || network === "ltc" ? network : null;
-    const family = keys ?? xpubFamily(coin!, getXpubText(db, coin!)!.xpub);
+    const counter = keys ?? xpubFamily(coin!, getXpubText(db, coin!)!.xpub);
+    const family = keys && testnet ? `${keys}:testnet` : counter; // the xpub is another one in test mode anyway
     const existing = db
-      .prepare("SELECT id, customer_id, network, address, created_at FROM deposit_addresses WHERE customer_id = ? AND network = ? AND family = ?")
+      .prepare("SELECT id, customer_id, network, address, testnet, created_at FROM deposit_addresses WHERE customer_id = ? AND network = ? AND family = ?")
       .get(customerId, network, family) as DepositAddress | undefined;
     if (existing) return existing;
     assertNotPaused(db);
 
-    const index = nextIndex(db, family);
+    const index = nextIndex(db, counter);
     const address = keys ? keyring.receiving(keys, index).address : deriveAddress(getXpub(db, coin!)!, index);
-    const row = { id: `dep_${randomToken(12)}`, customer_id: customerId, network, address, created_at: now };
+    const row: DepositAddress = { id: `dep_${randomToken(12)}`, customer_id: customerId, network, address, testnet, created_at: now };
     db.prepare(
-      `INSERT INTO deposit_addresses (id, customer_id, network, family, address, derivation_index, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(row.id, customerId, network, family, address, index, now);
+      `INSERT INTO deposit_addresses (id, customer_id, network, family, address, derivation_index, testnet, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(row.id, customerId, network, family, address, index, testnet, now);
     return row;
   })();
 }
 
 export function getDepositAddress(db: DB, id: string): DepositAddress | undefined {
-  return db.prepare("SELECT id, customer_id, network, address, created_at FROM deposit_addresses WHERE id = ?").get(id) as
+  return db.prepare("SELECT id, customer_id, network, address, testnet, created_at FROM deposit_addresses WHERE id = ?").get(id) as
     | DepositAddress
     | undefined;
 }
@@ -66,6 +71,7 @@ export function depositAddressToApi(db: DB, d: DepositAddress, publicUrl: string
     id: d.id,
     customer_id: d.customer_id,
     network: d.network,
+    testnet: d.testnet === 1,
     address: d.address,
     /** A ready page with the address and QR to send the customer to. */
     url: `${publicUrl}/d/${d.id}`,
@@ -91,6 +97,7 @@ interface DepositPaymentRow {
   handled_at: number | null;
   confirmations: number;
   seen_at: number;
+  testnet: 0 | 1;
 }
 
 /** detected -> credited, or review -> credited | rejected; dropped = vanished from the network. */
@@ -109,6 +116,8 @@ export function depositToApi(p: DepositPaymentRow) {
     deposit_id: p.deposit_id,
     customer_id: p.customer_id,
     network: p.network,
+    /** Test coins: worth nothing. */
+    testnet: p.testnet === 1,
     address: p.address,
     tx_hash: p.tx_hash,
     amount: fromUnits(BigInt(p.amount), NETWORKS[p.network].decimals),
@@ -123,7 +132,7 @@ export function depositToApi(p: DepositPaymentRow) {
 }
 
 const PAYMENT_SQL = `SELECT p.id, p.deposit_id, d.customer_id, p.network, p.address, p.tx_hash, p.amount, p.usd_cents, p.status, p.aml,
-  p.fee_cents, p.credited_cents, p.handled_at, p.confirmations, p.seen_at
+  p.fee_cents, p.credited_cents, p.handled_at, p.confirmations, p.seen_at, p.testnet
   FROM payments p JOIN deposit_addresses d ON d.id = p.deposit_id`;
 
 /** Newest first; `before` is the payment id the previous page ended with. */
@@ -143,7 +152,7 @@ export function listDeposits(db: DB, f: { customerId?: string; depositId?: strin
  */
 export function settlePayments(db: DB, now = Date.now()): void {
   const deposits = db
-    .prepare(`${PAYMENT_SQL} WHERE p.status = 'confirmed' AND p.settled_at IS NULL AND p.handled_at IS NULL AND p.aml IN ('off', 'clear', 'accepted')`)
+    .prepare(`${PAYMENT_SQL} WHERE p.status = 'confirmed' AND p.settled_at IS NULL AND p.handled_at IS NULL AND p.aml IN ('off', 'clear', 'accepted') AND p.testnet <= d.testnet`)
     .all() as DepositPaymentRow[];
   for (const p of deposits) db.transaction(() => credit(db, p, now))();
 
@@ -156,9 +165,10 @@ export function settlePayments(db: DB, now = Date.now()): void {
   }
 }
 
-/** Money for an invoice past its late window, or cancelled: the invoice doesn't change. */
+/** Money for an invoice past its late window, cancelled, or made in test mode: the invoice doesn't change. Test coins on a real one are not money. */
 export const ORPHAN_SQL = `FROM payments p JOIN invoices i ON i.id = p.invoice_id
-  WHERE p.status = 'confirmed' AND p.usd_cents > 0 AND p.handled_at IS NULL AND (p.seen_at > i.late_until OR i.status = 'cancelled')`;
+  WHERE p.status = 'confirmed' AND p.usd_cents > 0 AND p.handled_at IS NULL AND p.testnet <= i.testnet
+    AND (p.seen_at > i.late_until OR i.status = 'cancelled' OR p.testnet < i.testnet)`;
 
 function credit(db: DB, p: DepositPaymentRow, now: number): void {
   const fee = Math.min(customerFeeCents(db, p.network), p.usd_cents);
@@ -167,7 +177,7 @@ function credit(db: DB, p: DepositPaymentRow, now: number): void {
   if (p.usd_cents === 0) return;
   const deposit = depositToApi({ ...p, fee_cents: fee, credited_cents: credited });
   enqueueEvent(db, { type: "deposit", invoiceId: null, paymentId: p.id, data: { deposit } }, now);
-  notify(db, topUp, { customerId: p.customer_id, creditedCents: credited, payment: p, txUrl: explorerUrl(db, p.network, p.tx_hash) });
+  notify(db, topUp, { customerId: p.customer_id, creditedCents: credited, payment: p, testnet: p.testnet === 1, txUrl: explorerUrl(db, p.network, p.tx_hash, p.testnet === 1) });
 }
 
 /**

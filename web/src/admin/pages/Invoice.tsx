@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api, type Invoice, type Sweep, type WebhookEvent } from "../api";
 import { addressUrl, assetOf, chainOf, coin, dt, explorerName, priceOf, shortHash, statusBadge, txUrl, usd } from "../fmt";
-import { NetLabel } from "../NetworkMode";
+import { NetLabel, OtherMode } from "../NetworkMode";
 import { Link } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
@@ -25,6 +25,7 @@ export function InvoicePage({ id }: { id: string }) {
         b && (
           <>
             <Badge tone={b.tone}>{b.label}</Badge>
+            <OtherMode testnet={inv!.testnet} />
             <span>{whatNext(inv!, t, lang)}</span>
           </>
         )
@@ -64,7 +65,8 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
   const [accepting, setAccepting] = useState(false);
   const [refunding, setRefunding] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const ex = s.networks?.explorer_tx ?? {};
+  // The explorers are those of the current mode: an invoice of the other one has no links.
+  const ex = (inv.testnet === s.testnet && s.networks?.explorer_tx) || {};
   const paidNet = inv.payments[0]?.network ?? null;
   const addr = (paidNet && inv.addresses.find((a) => a.network === paidNet)) || (inv.addresses.length === 1 ? inv.addresses[0]! : null);
   const total = invoiceTotal(inv);

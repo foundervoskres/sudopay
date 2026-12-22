@@ -79,14 +79,16 @@ const payment = { network: "usdt_trc20" as const, amount: "149000000" };
 
 it("writes in the chosen language, with buttons to the invoice and the transaction", async () => {
   setSetting(db, "telegram", { botToken: "1:a", botUsername: "b", chatId: 7, linkCode: null, user: { name: "Ann", username: null } });
-  const data = { invoice, amountCents: 14900, late: false, payments: [payment], txUrl: "https://tronscan.org/#/transaction/ab" };
+  const data = { invoice, amountCents: 14900, late: false, testnet: false, payments: [payment], txUrl: "https://tronscan.org/#/transaction/ab" };
   notify(db, paid, data);
   setTelegramLang(db, "ru");
   notify(db, paid, data);
+  notify(db, paid, { ...data, testnet: true });
   await telegramTick(db, URL_, telegram);
   expect(sent.map((m) => m.text)).toEqual([
     "🟢 <b>Paid $149.00</b>\nOrder &lt;1042&gt;\n149.00 USDT · TRON",
     "🟢 <b>Оплачено $149.00</b>\nЗаказ &lt;1042&gt;\n149.00 USDT · TRON",
+    "🟢 <b>Оплачено $149.00</b>\nТестовые монеты, не настоящие деньги\nЗаказ &lt;1042&gt;\n149.00 USDT · TRON",
   ]);
   expect(sent[1]).toMatchObject({
     parse_mode: "HTML",

@@ -1,4 +1,5 @@
 import type { DB } from "../db/index.js";
+import { isTestnet } from "../chain/chains.js";
 import { randomToken } from "../auth/tokens.js";
 import { formatCents } from "../money/decimal.js";
 import { centsToPrice, priceToCents } from "../rates/fiat.js";
@@ -76,8 +77,8 @@ const amountOf = (l: LinkRow) => l.price ?? (l.amount_cents === null ? null : fo
 
 export function linkToApi(db: DB, l: LinkRow, publicUrl: string) {
   const s = db
-    .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS sum FROM invoices WHERE link_id = ? AND status = 'paid'")
-    .get(l.id) as { n: number; sum: number };
+    .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS sum FROM invoices WHERE link_id = ? AND status = 'paid' AND testnet = ?")
+    .get(l.id, Number(isTestnet(db))) as { n: number; sum: number };
   return {
     id: l.id,
     slug: l.slug,

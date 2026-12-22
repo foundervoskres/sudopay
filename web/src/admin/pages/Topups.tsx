@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, type DepositAddress, type DepositStatus, type NetworkId } from "../api";
 import { assetOf, coin, coinOf, dt, shortHash, txUrl, usd } from "../fmt";
 import { useCloud } from "../hosting";
-import { NetLabel } from "../NetworkMode";
+import { NetLabel, OtherMode } from "../NetworkMode";
 import { navigate, type Loc } from "../router";
 import { Page } from "../Shell";
 import { useSession } from "../session";
@@ -107,7 +107,7 @@ function TopupList({ customer, empty }: { customer: string; empty: ReactNode }) 
                   <span>{t.col.status}</span>
                 </div>
                 {rows.map((p) => {
-                  const url = txUrl(s.networks?.explorer_tx[p.network], p.tx_hash);
+                  const url = p.testnet === s.testnet ? txUrl(s.networks?.explorer_tx[p.network], p.tx_hash) : null;
                   return (
                     <div key={p.payment_id} className="a-tr" role="row">
                       <span className="a-time a-sec">{dt(p.seen_at, lang)}</span>
@@ -124,6 +124,7 @@ function TopupList({ customer, empty }: { customer: string; empty: ReactNode }) 
                       <span className="a-mono">{url ? <ExtLink href={url}>{shortHash(p.tx_hash)}</ExtLink> : shortHash(p.tx_hash)}</span>
                       <span>
                         <Badge tone={TONE[p.status]}>{t.topups.status[p.status]}</Badge>
+                        <OtherMode testnet={p.testnet} />
                       </span>
                     </div>
                   );
@@ -164,6 +165,7 @@ function AddressList({ customer, empty }: { customer: string; empty: ReactNode }
                     </span>
                     <span className="a-sec">
                       <NetLabel id={a.network} />
+                      <OtherMode testnet={a.testnet} />
                     </span>
                     <span>
                       <Addr value={a.address} short />

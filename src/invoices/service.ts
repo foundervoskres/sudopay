@@ -10,6 +10,7 @@ import { explorerUrl } from "../chain/explorer.js";
 import { EVENT_STATUSES, evaluate, type InvoiceStatus, type PaymentFact } from "./lifecycle.js";
 import { getRules } from "./rules.js";
 import { networkAvailable } from "../chain/available.js";
+import { isTestnet } from "../chain/chains.js";
 
 export interface InvoiceRow {
   id: string;
@@ -35,6 +36,8 @@ export interface InvoiceRow {
   price: string | null;
   currency: string | null;
   price_rate: string | null;
+  /** Made in test mode: only test coins pay it, and only it is paid with them. */
+  testnet: 0 | 1;
   updated_at: number;
 }
 
@@ -130,13 +133,14 @@ export function createInvoice(db: DB, input: CreateInvoiceInput, now = Date.now(
     price: input.price?.amount ?? null,
     currency: input.price?.currency ?? null,
     price_rate: input.price?.rate ?? null,
+    testnet: isTestnet(db) ? 1 : 0,
     updated_at: now,
   };
   db.prepare(
     `INSERT INTO invoices (id, status, amount_cents, order_id, description, metadata, networks, success_url,
-       cancel_url, created_at, expires_at, late_until, paid_at, late, received_cents, link_id, price, currency, price_rate, updated_at)
+       cancel_url, created_at, expires_at, late_until, paid_at, late, received_cents, link_id, price, currency, price_rate, testnet, updated_at)
      VALUES (@id, @status, @amount_cents, @order_id, @description, @metadata, @networks, @success_url,
-       @cancel_url, @created_at, @expires_at, @late_until, @paid_at, @late, @received_cents, @link_id, @price, @currency, @price_rate, @updated_at)`,
+       @cancel_url, @created_at, @expires_at, @late_until, @paid_at, @late, @received_cents, @link_id, @price, @currency, @price_rate, @testnet, @updated_at)`,
   ).run(row);
   return row;
 }
@@ -178,11 +182,7 @@ export function cancelInvoice(db: DB, id: string, now = Date.now()): InvoiceRow 
     const inv = getInvoiceRow(db, id);
     if (!inv) throw new InvoiceError("not_found", "Invoice not found");
     if (inv.status === "cancelled") return inv;
-    const paymentCount = (
-      db.prepare("SELECT COUNT(*) AS n FROM payments WHERE invoice_id = ? AND status != 'dropped'").get(id) as {
-        n: number;
-      }
-    ).n;
+    const paymentCount = paymentsOf(db, inv).filter((p) => p.status !== "dropped").length;
     if (!["new", "pending", "expired"].includes(inv.status) || paymentCount > 0) {
       throw new InvoiceError("not_cancellable", `Invoice is ${inv.status} and has payments; it cannot be cancelled`);
     }
@@ -227,7 +227,7 @@ export function recomputeInvoice(db: DB, id: string, observedUntil: number, now 
   return db.transaction(() => {
     const inv = getInvoiceRow(db, id);
     if (!inv) throw new InvoiceError("not_found", "Invoice not found");
-    const payments = paymentsOf(db, id);
+    const payments = paymentsOf(db, inv);
     const dueRow = dueAddress(addressesOf(db, id), payments);
     const result = evaluate({
       status: inv.status,
@@ -283,10 +283,10 @@ function dueAddress(addresses: AddressRow[], payments: PaymentRow[]): AddressRow
 }
 
 function notifyStatus(db: DB, inv: InvoiceRow, r: { status: InvoiceStatus; receivedCents: number; late: boolean }): void {
-  const payments = paymentsOf(db, inv.id).filter((p) => p.status !== "dropped");
+  const payments = paymentsOf(db, inv).filter((p) => p.status !== "dropped");
   if (r.status === "paid") {
     const only = payments.length === 1 ? payments[0]! : null;
-    notify(db, paid, { invoice: inv, amountCents: inv.amount_cents, price: priceOf(inv), late: r.late, payments, txUrl: only && explorerUrl(db, only.network, only.tx_hash) });
+    notify(db, paid, { invoice: inv, amountCents: inv.amount_cents, price: priceOf(inv), late: r.late, payments, testnet: inv.testnet === 1, txUrl: only && explorerUrl(db, only.network, only.tx_hash, inv.testnet === 1) });
   } else if (r.status === "underpaid") {
     const totalCents = dueAddress(addressesOf(db, inv.id), payments)?.total_cents ?? inv.amount_cents;
     notify(db, underpaid, { invoice: inv, receivedCents: r.receivedCents, totalCents });
@@ -301,12 +301,13 @@ function addressesOf(db: DB, id: string): AddressRow[] {
     .all(id) as AddressRow[];
 }
 
-function paymentsOf(db: DB, id: string): PaymentRow[] {
+/** Payments of the invoice's own mode. USDT addresses are the same in both, so coins of the other one can come to it. */
+function paymentsOf(db: DB, inv: InvoiceRow): PaymentRow[] {
   return db
     .prepare(
-      "SELECT id, network, address, tx_hash, amount, usd_cents, status, seen_at, confirmations, confirmed_at, aml FROM payments WHERE invoice_id = ? ORDER BY seen_at",
+      "SELECT id, network, address, tx_hash, amount, usd_cents, status, seen_at, confirmations, confirmed_at, aml FROM payments WHERE invoice_id = ? AND testnet = ? ORDER BY seen_at",
     )
-    .all(id) as PaymentRow[];
+    .all(inv.id, inv.testnet) as PaymentRow[];
 }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -319,12 +320,13 @@ export function invoiceToApi(db: DB, id: string, checkoutBase?: string) {
   const inv = getInvoiceRow(db, id);
   if (!inv) throw new InvoiceError("not_found", "Invoice not found");
   const addresses = addressesOf(db, id);
-  const payments = paymentsOf(db, id);
+  const payments = paymentsOf(db, inv);
   const due = dueAddress(addresses, payments);
   const overpaidCents = inv.status === "paid" && due ? Math.max(0, inv.received_cents - due.total_cents) : 0;
   return {
     id: inv.id,
     status: inv.status,
+    testnet: inv.testnet === 1,
     amount: formatCents(inv.amount_cents),
     currency: "USD",
     price: priceOf(inv),

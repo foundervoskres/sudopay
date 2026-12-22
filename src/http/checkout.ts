@@ -72,7 +72,7 @@ export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: K
     markCheckoutOpen(id, now());
     const a = depositAddressToApi(db, d, "");
     return {
-      shop: shopView(db, ctx.publicUrl),
+      shop: shopView(db, ctx.publicUrl, d.testnet === 1),
       network: { id: d.network, title: NETWORKS[d.network].title, asset: NETWORKS[d.network].asset },
       address: a.address,
       min_amount: a.min_amount,
@@ -83,7 +83,7 @@ export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: K
         status: p.status,
         seen_at: p.seen_at,
         tx_hash: p.tx_hash,
-        explorer_url: explorerUrl(db, p.network, p.tx_hash),
+        explorer_url: explorerUrl(db, p.network, p.tx_hash, p.testnet),
       })),
     };
   });
@@ -107,10 +107,10 @@ class RateLimit {
 }
 
 /** Without a name the customer sees the address of the shop. */
-function shopView(db: DB, publicUrl: string) {
+function shopView(db: DB, publicUrl: string, testnet = isTestnet(db)) {
   const shop = getSetting<ShopSettings>(db, "shop") ?? {};
   const language = shop.language === "en" || shop.language === "ru" ? shop.language : null; // null: by the browser
-  return { name: shop.name || new URL(publicUrl).host, color: shop.color ?? null, logo: shop.logo ?? null, language, support: shop.support ?? null, testnet: isTestnet(db) };
+  return { name: shop.name || new URL(publicUrl).host, color: shop.color ?? null, logo: shop.logo ?? null, language, support: shop.support ?? null, testnet };
 }
 
 function publicView(db: DB, publicUrl: string, id: string) {
@@ -120,7 +120,7 @@ function publicView(db: DB, publicUrl: string, id: string) {
   const need = getRules(db).confirmations;
   return {
     id: api.id,
-    shop: shopView(db, publicUrl),
+    shop: shopView(db, publicUrl, api.testnet),
     order_id: api.order_id,
     status: api.status,
     amount: api.amount,
@@ -161,7 +161,7 @@ function publicView(db: DB, publicUrl: string, id: string) {
         confirmations_required: need[p.network] ?? null,
         seen_at: p.seen_at,
         tx_hash: p.tx_hash,
-        explorer_url: explorerUrl(db, p.network, p.tx_hash),
+        explorer_url: explorerUrl(db, p.network, p.tx_hash, api.testnet),
       })),
   };
 }

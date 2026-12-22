@@ -27,9 +27,10 @@ You are adding crypto payments to someone's project with a running SudoPay serve
 - `success_url` only means the customer came back. It proves nothing about the payment.
 - `invoice.detected` is not a payment yet.
 - `invoice.expired` can be followed by `invoice.paid` within 24 hours: keep the order reopenable.
+- `testnet: true` in an invoice or a deposit means free test coins. On a live site never ship or credit for it; count it only behind a setting that is off by default.
 - Compare money as strings or decimals, never as floats.
 - There is no refund or payout call: the owner sends refunds from their own wallet and records them in the admin.
 
 ## Test it
 
-In the admin open Wallet and switch to Test mode. The banner on top shows where to get free test coins. Pay an invoice in TRON Nile or BSC testnet and check that your handler gets `invoice.detected`, then `invoice.paid`.
+In the admin open Wallet and switch to Test mode. The banner on top shows where to get free test coins. Pay an invoice in TRON Nile or BSC testnet and check that your handler gets `invoice.detected`, then `invoice.paid`, both with `testnet: true`. Switch back when done: test mode is for the whole server, and a live site would sell for free coins.

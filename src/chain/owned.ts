@@ -1,20 +1,25 @@
 import type { DB } from "../db/index.js";
 import type { NetworkId } from "../money/networks.js";
+import { isTestnet } from "./chains.js";
 
 /** Addresses the watchers look at, and whose each one is: an invoice's or a customer's permanent one. */
 
 /** Invoice addresses stay watched this long after the late window ends ("payment without invoice"). */
 const WATCH_AFTER_LATE_MS = 30 * 24 * 3_600_000;
 
+/**
+ * In test mode only what was made in it: USDT addresses are the same on the real and the test network,
+ * and test coins sent to a real invoice are nobody's payment. Real money is looked for everywhere.
+ */
 export function ownedAddresses(db: DB, network: NetworkId, now: number): string[] {
   return db
     .prepare(
       `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
-       WHERE a.network = ? AND i.late_until > ?
-       UNION ALL SELECT address FROM deposit_addresses WHERE network = ?`,
+       WHERE a.network = @network AND i.late_until > @since AND i.testnet >= @testnet
+       UNION ALL SELECT address FROM deposit_addresses WHERE network = @network AND testnet >= @testnet`,
     )
     .pluck()
-    .all(network, now - WATCH_AFTER_LATE_MS, network) as string[];
+    .all({ network, since: now - WATCH_AFTER_LATE_MS, testnet: Number(isTestnet(db)) }) as string[];
 }
 
 export interface AddressOwner {

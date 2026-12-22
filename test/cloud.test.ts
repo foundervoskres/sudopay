@@ -253,10 +253,11 @@ it("free month from the first payment, a reminder, a pause, and payment turns it
   expect(order).toMatchObject({ description: "SudoPay hosting for a month, shop coffee" });
   expect(order!.order_id).toMatch(/^coffee_/); // what the cashier's bot shows us
 
-  const body = JSON.stringify({ type: "invoice.paid", data: { invoice: { order_id: order!.order_id } } });
-  const hook = (secret: string) =>
+  const paidEvent = (testnet: boolean) => JSON.stringify({ type: "invoice.paid", data: { invoice: { order_id: order!.order_id, testnet } } });
+  const hook = (secret: string, body = paidEvent(false)) =>
     app.inject({ method: "POST", url: "/webhook", headers: { "content-type": "application/json", [SIGNATURE_HEADER]: sign(secret, body, Math.floor(Date.now() / 1000)) }, payload: body });
   expect((await hook("whsec_wrong")).statusCode).toBe(401);
+  expect((await hook("whsec_test", paidEvent(true))).statusCode).toBe(200); // test coins buy nothing
   const unpaid = shopByName(db, "coffee")!.paid_until;
   expect(unpaid).toBe(T0 + 30 * DAY);
   await hook("whsec_test");

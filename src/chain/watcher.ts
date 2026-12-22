@@ -85,6 +85,7 @@ export class TokenWatcher {
   readonly chain: TokenChain;
   readonly pool: RpcPool;
   private readonly mode: "mainnet" | "testnet";
+  private readonly testnet: 0 | 1;
 
   constructor(
     private readonly db: DB,
@@ -93,7 +94,8 @@ export class TokenWatcher {
     pool?: RpcPool,
   ) {
     this.chain = tokenChain(db, network);
-    this.mode = isTestnet(db) ? "testnet" : "mainnet";
+    this.testnet = isTestnet(db) ? 1 : 0;
+    this.mode = this.testnet ? "testnet" : "mainnet";
     this.pool = pool ?? new RpcPool(this.chain.endpoints, { log });
   }
 
@@ -266,9 +268,9 @@ export class TokenWatcher {
     const rows = this.db
       .prepare(
         `SELECT id, invoice_id, address, from_address, tx_hash, output_index, amount, seen_at FROM payments
-         WHERE network = ? AND status = 'detected' AND block_height IS NOT NULL AND block_height <= ?`,
+         WHERE network = ? AND testnet = ? AND status = 'detected' AND block_height IS NOT NULL AND block_height <= ?`,
       )
-      .all(this.chain.network, to) as SeenPayment[];
+      .all(this.chain.network, this.testnet, to) as SeenPayment[];
     const found: Transfer[] = [];
     const gone: SeenPayment[] = [];
     for (const p of rows) {
@@ -347,9 +349,9 @@ export class TokenWatcher {
     const invoices = (this.db
       .prepare(
         `SELECT DISTINCT i.id FROM invoices i JOIN invoice_addresses a ON a.invoice_id = i.id
-         WHERE a.network = ? AND a.created_at <= ? AND i.late_until >= ?`,
+         WHERE a.network = ? AND i.testnet = ? AND a.created_at <= ? AND i.late_until >= ?`,
       )
-      .all(this.chain.network, toTime, fromTime) as { id: string }[]).map((r) => r.id);
+      .all(this.chain.network, this.testnet, toTime, fromTime) as { id: string }[]).map((r) => r.id);
     const gaps = getSetting<ChainGap[]>(this.db, "chain_gaps") ?? [];
     gaps.push({ network: this.chain.network, from: fromTime, to: toTime, invoices, at: now });
     setSetting(this.db, "chain_gaps", gaps);
@@ -437,7 +439,7 @@ export class TokenWatcher {
           status === "confirmed" ? t.time : null,
           now,
           initialAml(this.db),
-          this.mode === "testnet" ? 1 : 0,
+          this.testnet,
         );
       this.log(`${this.chain.network}: ${status} ${t.amount} to ${t.to} (tx ${t.txHash})`);
     } else if (status === "confirmed" && existing.status !== "confirmed") {
@@ -481,17 +483,20 @@ export class TokenWatcher {
 }
 
 /**
- * Chain time an invoice can be judged by: the slowest of the networks it has addresses on.
- * An invoice without addresses can't receive money, so the server clock is fine for it.
+ * Chain time an invoice can be judged by: the slowest of the networks it has addresses on, in its own mode.
+ * An invoice without addresses can't receive money, so the server clock is fine for it. So it is for a
+ * test invoice once the shop takes real money: nobody reads the test networks then.
  */
 export function observedUntilFor(db: DB, invoiceId: string, now: number): number {
+  const testnet = db.prepare("SELECT testnet FROM invoices WHERE id = ?").pluck().get(invoiceId) === 1;
+  if (testnet && !isTestnet(db)) return now;
   const row = db
     .prepare(
       `SELECT MIN(c.block_time) AS t, COUNT(c.block_time) AS seen, COUNT(a.network) AS n FROM invoice_addresses a
        LEFT JOIN chain_cursors c ON c.network = a.network AND c.mode = ?
        WHERE a.invoice_id = ?`,
     )
-    .get(isTestnet(db) ? "testnet" : "mainnet", invoiceId) as { t: number | null; seen: number; n: number };
+    .get(testnet ? "testnet" : "mainnet", invoiceId) as { t: number | null; seen: number; n: number };
   if (row.n === 0) return now;
   // A network not read yet holds the whole invoice: nothing is known about it.
   if (row.seen < row.n) return 0;

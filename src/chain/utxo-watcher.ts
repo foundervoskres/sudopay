@@ -47,6 +47,7 @@ export class UtxoWatcher {
   readonly chain: UtxoChain;
   readonly pool: EsploraPool;
   private readonly mode: "mainnet" | "testnet";
+  private readonly testnet: 0 | 1;
 
   constructor(
     private readonly db: DB,
@@ -57,7 +58,8 @@ export class UtxoWatcher {
     const chain = utxoChain(coin, isTestnet(db));
     if (!chain) throw new Error(`${coin}: no data source for this mode`);
     this.chain = chain;
-    this.mode = isTestnet(db) ? "testnet" : "mainnet";
+    this.testnet = isTestnet(db) ? 1 : 0;
+    this.mode = this.testnet ? "testnet" : "mainnet";
     this.pool = pool ?? new EsploraPool(utxoSources(db, coin, isTestnet(db)));
   }
 
@@ -145,8 +147,8 @@ export class UtxoWatcher {
   private async confirm(tip: number, chainTime: number, touched: Set<string>, now: number): Promise<void> {
     const need = getRules(this.db).confirmations[this.coin] ?? DEFAULT_CONFIRMATIONS[this.coin];
     const rows = this.db
-      .prepare("SELECT id, invoice_id, address, tx_hash, output_index, amount, block_height, confirmations FROM payments WHERE network = ? AND status = 'detected' AND block_height IS NOT NULL")
-      .all(this.coin) as { id: string; invoice_id: string | null; address: string; tx_hash: string; output_index: number; amount: string; block_height: number; confirmations: number }[];
+      .prepare("SELECT id, invoice_id, address, tx_hash, output_index, amount, block_height, confirmations FROM payments WHERE network = ? AND testnet = ? AND status = 'detected' AND block_height IS NOT NULL")
+      .all(this.coin, this.testnet) as { id: string; invoice_id: string | null; address: string; tx_hash: string; output_index: number; amount: string; block_height: number; confirmations: number }[];
     for (const p of rows) {
       const confs = tip - p.block_height + 1;
       if (confs !== p.confirmations) {
@@ -195,10 +197,10 @@ export class UtxoWatcher {
       const rows = this.db
         .prepare(
           `SELECT a.address FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id
-           WHERE a.network = ? AND a.invoice_id IN (${marks}) AND i.status IN ('pending', 'detected', 'expired')
-           UNION ALL SELECT address FROM deposit_addresses WHERE network = ? AND id IN (${marks})`,
+           WHERE a.network = ? AND i.testnet = ? AND a.invoice_id IN (${marks}) AND i.status IN ('pending', 'detected', 'expired')
+           UNION ALL SELECT address FROM deposit_addresses WHERE network = ? AND testnet = ? AND id IN (${marks})`,
         )
-        .all(this.coin, ...open, this.coin, ...open) as { address: string }[];
+        .all(this.coin, this.testnet, ...open, this.coin, this.testnet, ...open) as { address: string }[];
       for (const { address } of rows) {
         const script = addressScript(this.coin, this.chain.testnet, address);
         const txs = await this.pool.json<EsploraTx[]>(`/address/${address}/txs/mempool`);
@@ -212,8 +214,8 @@ export class UtxoWatcher {
       }
     }
     const stale = this.db
-      .prepare("SELECT id, invoice_id, tx_hash FROM payments WHERE network = ? AND status = 'detected' AND block_height IS NULL AND seen_at < ?")
-      .all(this.coin, now - DROP_CHECK_AFTER_MS) as { id: string; invoice_id: string | null; tx_hash: string }[];
+      .prepare("SELECT id, invoice_id, tx_hash FROM payments WHERE network = ? AND testnet = ? AND status = 'detected' AND block_height IS NULL AND seen_at < ?")
+      .all(this.coin, this.testnet, now - DROP_CHECK_AFTER_MS) as { id: string; invoice_id: string | null; tx_hash: string }[];
     for (const p of stale) {
       const tx = await this.pool.json<EsploraTx>(`/tx/${p.tx_hash}`).catch((err) => ((err as { status?: number }).status === 404 ? null : undefined));
       if (tx === undefined || tx) continue; // unknown or still there (mined ones are picked up by the block scan)
@@ -265,7 +267,7 @@ export class UtxoWatcher {
              status, seen_at, block_height, confirmations, confirmed_at, created_at, aml, testnet)
            VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'detected', ?, ?, 0, NULL, ?, ?, ?)`,
         )
-        .run(id, addr?.invoice_id ?? null, addr?.deposit_id ?? null, this.coin, t.address, t.txid, t.vout, t.value.toString(), unitsToCents(t.value, rate, 8), t.time, t.height, now, initialAml(this.db), this.mode === "testnet" ? 1 : 0);
+        .run(id, addr?.invoice_id ?? null, addr?.deposit_id ?? null, this.coin, t.address, t.txid, t.vout, t.value.toString(), unitsToCents(t.value, rate, 8), t.time, t.height, now, initialAml(this.db), this.testnet);
       this.log(`${this.coin}: seen ${t.value} sat to ${t.address} (tx ${t.txid}${t.height ? `, block ${t.height}` : ", mempool"})`);
       return addr?.invoice_id ?? null;
     }
@@ -283,8 +285,8 @@ export class UtxoWatcher {
     const to = from - REORG_STEP_BACK;
     this.log(`${this.coin}: chain reorganized at ${from}, re-reading from ${to + 1}`);
     const rows = this.db
-      .prepare("SELECT id, invoice_id FROM payments WHERE network = ? AND block_height > ? AND status IN ('detected', 'confirmed')")
-      .all(this.coin, to) as { id: string; invoice_id: string | null }[];
+      .prepare("SELECT id, invoice_id FROM payments WHERE network = ? AND testnet = ? AND block_height > ? AND status IN ('detected', 'confirmed')")
+      .all(this.coin, this.testnet, to) as { id: string; invoice_id: string | null }[];
     for (const r of rows) {
       this.db.prepare("UPDATE payments SET status = 'detected', block_height = NULL, confirmations = 0, confirmed_at = NULL WHERE id = ?").run(r.id);
       if (r.invoice_id) touched.add(r.invoice_id);

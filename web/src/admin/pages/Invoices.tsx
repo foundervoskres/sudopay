@@ -49,14 +49,14 @@ export function InvoicesPage({ loc }: { loc: Loc }) {
   const exportCsv = async () => {
     const all = await csv.run(() => readPages((before) => api.invoices({ ...query, limit: 100, before })));
     if (!all) return;
-    const head = [t.col.created, "id", t.col.order, t.col.description, `${t.col.price}, USD`, t.newInvoice.ownPrice, t.col.received, t.col.network, t.col.status, "paid_at"];
+    const head = [t.col.created, "id", t.col.order, t.col.description, `${t.col.price}, USD`, t.newInvoice.ownPrice, t.col.received, t.col.network, t.col.status, "paid_at", t.nets.mode];
     saveCsv(
       [
         head,
         ...all.data.map((inv) => {
           const got = receivedCoin(inv);
           const net = invoiceNetwork(inv);
-          return [inv.created_at, inv.id, inv.order_id, inv.description, inv.amount, inv.price ? `${inv.price.amount} ${inv.price.currency}` : "", got ? `${got.amount} ${assetOf(got.network)}` : "", net ? netShort(net) : "", inv.status, inv.paid_at];
+          return [inv.created_at, inv.id, inv.order_id, inv.description, inv.amount, inv.price ? `${inv.price.amount} ${inv.price.currency}` : "", got ? `${got.amount} ${assetOf(got.network)}` : "", net ? netShort(net) : "", inv.status, inv.paid_at, inv.testnet ? t.nets.test : t.nets.live];
         }),
       ],
       `sudopay-invoices-${new Date().toISOString().slice(0, 10)}.csv`,

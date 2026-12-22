@@ -78,11 +78,12 @@ export function dailySummary(db: DB, now = Date.now()): void {
   setSetting(db, "summary_day", today);
 
   const since = now - DAY_MS;
+  const testnet = Number(isTestnet(db));
   const one = (sql: string, ...args: unknown[]) => db.prepare(sql).get(...args) as { n: number; sum: number };
-  const paid = one("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS sum FROM invoices WHERE status = 'paid' AND paid_at > ?", since);
-  const topups = one("SELECT COUNT(*) AS n, COALESCE(SUM(credited_cents), 0) AS sum FROM payments WHERE credited_cents > 0 AND settled_at > ?", since);
+  const paid = one("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS sum FROM invoices WHERE status = 'paid' AND testnet = ? AND paid_at > ?", testnet, since);
+  const topups = one("SELECT COUNT(*) AS n, COALESCE(SUM(credited_cents), 0) AS sum FROM payments WHERE credited_cents > 0 AND testnet = ? AND settled_at > ?", testnet, since);
   const waiting = [
-    "FROM invoices WHERE status IN ('review', 'underpaid')",
+    `FROM invoices WHERE status IN ('review', 'underpaid') AND testnet = ${testnet}`,
     "FROM sweeps WHERE status = 'review'",
     "FROM payments WHERE deposit_id IS NOT NULL AND status = 'confirmed' AND aml IN ('hit', 'error') AND credited_cents IS NULL AND handled_at IS NULL",
     ORPHAN_SQL,

@@ -5,6 +5,7 @@ import { NETWORKS, type NetworkId } from "../money/networks.js";
 import { getRate } from "../rates/rates.js";
 import { customerFeeCents } from "./network-fee.js";
 import { getInvoiceRow, InvoiceError, recomputeInvoice } from "./service.js";
+import { isTestnet } from "../chain/chains.js";
 import { observedUntilFor } from "../chain/watcher.js";
 import { getXpub, getXpubText, xpubFamily } from "../chain/merchant-xpub.js";
 import { deriveAddress } from "../chain/xpub.js";
@@ -45,6 +46,9 @@ export function issueAddress(db: DB, keyring: Keyring, invoiceId: string, networ
       throw new InvoiceError("invoice_closed", `Invoice is ${inv.status}`);
     }
     if (now >= inv.expires_at) throw new InvoiceError("invoice_expired", "Invoice has expired");
+    if (inv.testnet !== Number(isTestnet(db))) {
+      throw new InvoiceError("network_unavailable", `The invoice was made ${inv.testnet ? "in test mode" : "for real money"} and can't be paid in the current mode`);
+    }
     const allowed = JSON.parse(inv.networks) as NetworkId[];
     if (!allowed.includes(network)) throw new InvoiceError("network_not_allowed", `Network ${network} is not offered`);
     const family = familyOf(network);

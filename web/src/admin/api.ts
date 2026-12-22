@@ -117,6 +117,7 @@ export interface PayLink {
 export type DepositStatus = "detected" | "credited" | "review" | "rejected" | "dropped";
 export interface Deposit {
   payment_id: string;
+  testnet: boolean;
   customer_id: string;
   network: NetworkId;
   address: string;
@@ -130,6 +131,7 @@ export interface Deposit {
 }
 export interface DepositAddress {
   id: string;
+  testnet: boolean;
   customer_id: string;
   network: NetworkId;
   address: string;
@@ -198,6 +200,8 @@ export interface InvoicePayment {
 export interface Invoice {
   id: string;
   status: InvoiceStatus;
+  /** Made in test mode: paid with test coins only. */
+  testnet: boolean;
   amount: string;
   currency: string;
   /** What was asked for, when it isn't in USD; `rate` is USD for one unit. */

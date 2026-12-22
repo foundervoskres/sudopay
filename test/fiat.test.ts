@@ -103,6 +103,6 @@ it("converts a reusable invoice at the rate of each payment", async () => {
 });
 
 it("tells the owner both sums", () => {
-  const m = paid("en", { invoice: { id: "i", order_id: "7", description: null }, amountCents: 2500, price: { amount: "1000.00", currency: "UAH" }, late: false, payments: [], txUrl: null });
+  const m = paid("en", { invoice: { id: "i", order_id: "7", description: null }, amountCents: 2500, price: { amount: "1000.00", currency: "UAH" }, late: false, testnet: false, payments: [], txUrl: null });
   expect(m.title).toBe("Paid 1,000.00 UAH ($25.00)");
 });

@@ -36,6 +36,7 @@ Send the customer to `checkout_url` from the answer:
 {
   "id": "inv_Em38Wn0dJsuWpiK0",
   "status": "new",
+  "testnet": false,
   "amount": "149.00",
   "currency": "USD",
   "price": null,
@@ -138,6 +139,7 @@ curl https://pay.example.com/v1/deposits \
   "id": "dep_PfiQe3hEISB-2T7F",
   "customer_id": "user-1042",
   "network": "usdt_trc20",
+  "testnet": false,
   "address": "THiDULYZm8NzwjeEYXbrCSf3Y9zCx2u1Ci",
   "url": "https://pay.example.com/d/dep_PfiQe3hEISB-2T7F",
   "min_amount": "5.00",
@@ -161,7 +163,7 @@ Set the URL and copy the secret on the same API page. SudoPay sends a POST:
   "id": "evt_kCH48U9Eh6LHQd6T",
   "type": "invoice.paid",
   "created_at": "2026-12-12T08:47:06.000Z",
-  "data": { "invoice": { "id": "inv_Em38Wn0dJsuWpiK0", "status": "paid", "order_id": "1042" } }
+  "data": { "invoice": { "id": "inv_Em38Wn0dJsuWpiK0", "status": "paid", "testnet": false, "order_id": "1042" } }
 }
 ```
 
@@ -177,12 +179,24 @@ Set the URL and copy the secret on the same API page. SudoPay sends a POST:
 What to do in the handler:
 
 1. **Check the signature.** The `SudoPay-Signature` header looks like `t=1797036424,v1=5f2b…`. `v1` is the hex HMAC-SHA256 of `<t>.<raw body>` with your secret. Reject it when `t` is more than 5 minutes away.
-2. **Skip repeats.** The same event can arrive more than once; remember `id`.
-3. **Answer 2xx within 10 seconds.** Otherwise SudoPay repeats for 24 hours: after 10 seconds, 30 seconds, 1, 5, 15, 30 and 60 minutes, then every 2 hours. "Send again" is in the admin.
+2. **Don't take test coins for money.** `testnet: true` in `data.invoice` or `data.deposit` means it was paid with free test coins: count it only where you test. See [Test mode](#test-mode).
+3. **Skip repeats.** The same event can arrive more than once; remember `id`.
+4. **Answer 2xx within 10 seconds.** Otherwise SudoPay repeats for 24 hours: after 10 seconds, 30 seconds, 1, 5, 15, 30 and 60 minutes, then every 2 hours. "Send again" is in the admin.
 
 Events of one invoice come strictly in order.
 
 Ready receivers without dependencies: [Node](../examples/webhook.mjs), [Python](../examples/webhook.py), [PHP](../examples/webhook.php).
+
+## Test mode
+
+The switch is in the admin, in Wallet, and works for the whole server: the key, the webhook URL and the secret stay the same. An invoice remembers the mode it was made in:
+
+- `testnet: false`: only real money pays it. Test coins sent to its address are ignored.
+- `testnet: true`: only test coins pay it, and they are free for anyone. Never ship an order or add to a balance for it on a live site.
+
+Deposits have the same field. In test mode a customer gets a separate address, so ask for it again after a switch and don't keep the one from test mode. In a `deposit` event `testnet` tells which coins came.
+
+After a switch no addresses are given out for invoices of the other mode (`network_unavailable`): make a new invoice. Servers before 1.3.1 don't send the field.
 
 ## Error codes
 
@@ -193,7 +207,7 @@ Ready receivers without dependencies: [Node](../examples/webhook.mjs), [Python](
 | `invalid_request`, `invalid_amount` | the body doesn't match this page; `message` says where |
 | `amount_too_small` | below the minimum of every network |
 | `rate_unavailable` | there is no reliable exchange rate for this `currency` right now |
-| `network_disabled`, `network_unavailable` | the network is off in the admin, or not set up |
+| `network_disabled`, `network_unavailable` | the network is off in the admin or not set up, or the invoice is of the [other mode](#test-mode) |
 | `not_cancellable` | money has already arrived |
 | `paused` | hosted shops only: the hosting is not paid for, so no new invoices or addresses |
 | `slug_taken` | another link uses this address |

@@ -284,8 +284,9 @@ export function buildCloud(d: Deps): FastifyInstance {
   app.post("/webhook", async (req, reply) => {
     const raw = String(req.body);
     if (!cfg.cashier || !verifySignature(cfg.cashier.secret, raw, String(req.headers[SIGNATURE_HEADER.toLowerCase()] ?? ""))) return reply.status(401).send({ ok: false });
-    const event = JSON.parse(raw) as { type: string; data: { invoice?: { order_id: string | null } } };
-    const shop = event.type === "invoice.paid" ? orderPaid(db, event.data.invoice?.order_id ?? "") : null;
+    const event = JSON.parse(raw) as { type: string; data: { invoice?: { order_id: string | null; testnet?: boolean } } };
+    // Test coins don't pay for the hosting, even if our own cashier is in test mode.
+    const shop = event.type === "invoice.paid" && !event.data.invoice?.testnet ? orderPaid(db, event.data.invoice?.order_id ?? "") : null;
     if (shop) {
       d.log(`${shop.name} paid until ${new Date(shop.paid_until!).toISOString()}`);
       // Back on at once; if the shop doesn't answer now, the next round of checks tells it.
