@@ -182,7 +182,7 @@ What to do in the handler:
 2. **Don't take test coins for money.** `testnet: true` in `data.invoice` or `data.deposit` means it was paid with free test coins: count it only where you test. See [Test mode](#test-mode).
 3. **Compare the amount.** `amount` (or `price`, if it isn't in USD) is what the invoice was made for. If your order's total has changed since, don't fulfil it: ask the customer for the rest or return the money.
 4. **Skip repeats.** The same event can arrive more than once; remember `id`. Fulfil an order once, even if two of its invoices get paid.
-5. **Answer 2xx within 10 seconds.** Otherwise SudoPay repeats for 24 hours: after 10 seconds, 30 seconds, 1, 5, 15, 30 and 60 minutes, then every 2 hours. "Send again" is in the admin.
+5. **Answer 2xx within 10 seconds.** Otherwise SudoPay repeats for 24 hours: after 10 seconds, 30 seconds, 1, 5, 15, 30 and 60 minutes, then every 2 hours. A redirect (301, 302) is not a 2xx: the event would arrive without its body, so set the final address. "Send again" is in the admin.
 
 Events of one invoice come strictly in order.
 

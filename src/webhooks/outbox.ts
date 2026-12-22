@@ -105,7 +105,7 @@ export async function deliverDue(
     let status: number | null = null;
     let error: string | null = null;
     try {
-      const res = await doFetch(cfg.url, {
+      const request: RequestInit = {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -114,9 +114,19 @@ export async function deliverDue(
         },
         body: ev.payload,
         signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+        redirect: "manual",
+      };
+      let url = cfg.url;
+      let res = await doFetch(url, request);
+      // 307 and 308 ask for the same request elsewhere. After any other redirect the event would arrive without
+      // its body, and the page that answers "200" knows nothing of it: that is not a delivery.
+      for (let hop = 0; hop < 3 && (res.status === 307 || res.status === 308) && res.headers.get("location"); hop++) {
+        url = new URL(res.headers.get("location")!, url).href;
+        res = await doFetch(url, request);
+      }
       status = res.status;
-      if (!res.ok) error = `HTTP ${res.status}`;
+      const to = res.headers.get("location");
+      if (!res.ok) error = `HTTP ${res.status}${res.status < 400 && to ? `: redirects to ${new URL(to, url).href.slice(0, 200)}, set that address instead` : ""}`;
     } catch (err) {
       error = (err as Error).message;
     }
