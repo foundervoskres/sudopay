@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { api, type Webhooks } from "../api";
 import { dt, shortId } from "../fmt";
+import { useSession } from "../session";
 import { Link, type Loc } from "../router";
 import { SaveRow, useSaved, useScrollToHash } from "../settings/parts";
 import { Page } from "../Shell";
-import { Async, Badge, Card, Cmd, ConfirmModal, CopyButton, Empty, Field, FormError, More, Spinner, useAction, useI18n, useLoad, usePages, useT, type Tone } from "../ui";
+import { Async, Badge, Card, Cmd, ConfirmModal, CopyButton, Empty, Field, FormError, More, ReauthModal, Spinner, useAction, useI18n, useLoad, usePages, useT, type Tone } from "../ui";
 
 /** For the developer who connects the shop: the key, webhooks and what was delivered. */
 export function ApiPage({ loc }: { loc: Loc }) {
@@ -66,6 +67,8 @@ function WebhooksCard({ h, reload }: { h: Webhooks; reload: () => void }) {
   const [url, setUrl] = useState(h.url ?? "");
   const [saved, flashSaved] = useSaved();
   const act = useAction();
+  const [asking, setAsking] = useState(false);
+  const twoFa = useSession().twoFa;
   const u = url.trim();
   const urlOk = !u || /^https?:\/\/\S+$/i.test(u);
   return (
@@ -94,7 +97,25 @@ function WebhooksCard({ h, reload }: { h: Webhooks; reload: () => void }) {
           <CopyButton text={h.secret} />
         </div>
         <span className="a-hint">{t.apiS.secretHint}</span>
+        <div className="a-row">
+          <button type="button" className="a-btn sm" onClick={() => setAsking(true)}>
+            {t.apiS.newSecret}
+          </button>
+        </div>
       </div>
+      <ReauthModal
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={t.apiS.newSecret}
+        text={t.apiS.newSecretText}
+        confirmLabel={t.apiS.newSecret}
+        twoFa={twoFa}
+        onConfirm={async (r) => {
+          await api.newWebhookSecret(r);
+          setAsking(false);
+          reload();
+        }}
+      />
       <span className="a-label">{t.apiS.journal}</span>
       {h.url && <p className="a-hint">{t.apiS.retries}</p>}
       <EventLog hasUrl={!!h.url} />

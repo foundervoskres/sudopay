@@ -65,7 +65,7 @@ docker logs sudopay   # the install code
 
 Open http://localhost:8080. Everything is kept in the `/data` volume: to update, pull the new image, remove the container and run the same command.
 
-Behind your own HTTPS proxy (Caddy, Traefik, Dokploy, Coolify), set `SUDOPAY_PUBLIC_URL` to the public address, like `https://pay.example.com`, and add `-e SUDOPAY_TRUST_PROXY=1`.
+Behind your own HTTPS proxy (Caddy, Traefik, Dokploy, Coolify), set `SUDOPAY_PUBLIC_URL` to the public address, like `https://pay.example.com`, and add `-e SUDOPAY_TRUST_PROXY=1`. With nginx, also set `proxy_set_header X-Forwarded-For $remote_addr;`: appending to that header lets anyone get past the login limit.
 </details>
 
 Want to try it without real money? Turn on test networks in the wizard.

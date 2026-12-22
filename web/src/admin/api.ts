@@ -484,6 +484,7 @@ export const api = {
   webhooks: () => get<Webhooks>("/api/admin/webhooks"),
   webhookEvents: (q: { invoice_id?: string; limit?: number; before?: string }) => getPage<WebhookEvent>("/api/admin/webhooks/events", q),
   saveWebhook: (url: string | null) => put<{ url: string | null }>("/api/admin/webhooks", { url }),
+  newWebhookSecret: (r: Reauth) => post<{ secret: string }>("/api/admin/webhooks/secret", r),
   resendWebhook: (id: string) => post<{ ok: true }>(`/api/admin/webhooks/${encodeURIComponent(id)}/resend`),
 };
 

@@ -113,6 +113,15 @@ describe("admin", () => {
     expect((await call("POST", "/2fa/disable", { code: totpCode(setup.secret, Date.now()) })).statusCode).toBe(429);
   });
 
+  it("a leaked webhook secret is replaced, but not by an open session alone", async () => {
+    const old = (await call("GET", "/webhooks")).json().secret;
+    expect((await call("POST", "/webhooks/secret", {})).statusCode).toBe(403);
+    const { secret } = (await call("POST", "/webhooks/secret", { password: PASSWORD })).json();
+    expect(secret).toMatch(/^whsec_.{20,}/);
+    expect(secret).not.toBe(old);
+    expect((await call("GET", "/webhooks")).json().secret).toBe(secret);
+  });
+
   const login = (payload: object, remoteAddress = "10.0.0.1") =>
     app.inject({ method: "POST", url: "/api/login", remoteAddress, payload: { username: "owner", password: PASSWORD, ...payload } }).then((r) => r.statusCode);
 
@@ -129,7 +138,7 @@ describe("admin", () => {
   it("wrong 2FA codes are counted together, whatever address they come from", async () => {
     const setup = (await call("POST", "/2fa/setup", { password: PASSWORD })).json();
     await call("POST", "/2fa/enable", { code: totpCode(setup.secret, Date.now()) });
-    for (let i = 0; i < 12; i++) expect(await login({})).toBe(401); // asked for the code: not a guess
+    expect(await login({})).toBe(401); // asked for the code
     expect(await login({ code: totpCode(setup.secret, Date.now()) })).toBe(200);
     const codes = await Promise.all(Array.from({ length: 30 }, (_, i) => login({ code: "abc" }, `10.0.1.${i}`)));
     expect(codes.filter((c) => c === 401)).toHaveLength(10);

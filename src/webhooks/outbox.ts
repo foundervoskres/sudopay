@@ -22,12 +22,15 @@ export interface WebhookConfig {
 }
 
 export function getWebhookConfig(db: DB): WebhookConfig {
-  let secret = getSetting<string>(db, "webhook_secret");
-  if (!secret) {
-    secret = `whsec_${randomToken(24)}`;
-    setSetting(db, "webhook_secret", secret);
-  }
+  const secret = getSetting<string>(db, "webhook_secret") ?? rotateWebhookSecret(db);
   return { url: getSetting<string>(db, "webhook_url") ?? null, secret };
+}
+
+/** Events waiting to be sent are signed when they go out, so they get the new one too. */
+export function rotateWebhookSecret(db: DB): string {
+  const secret = `whsec_${randomToken(24)}`;
+  setSetting(db, "webhook_secret", secret);
+  return secret;
 }
 
 /**

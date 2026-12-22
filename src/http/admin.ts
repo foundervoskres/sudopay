@@ -28,7 +28,7 @@ import { connectBot, disconnectBot, getTelegram, notify, setTelegramLang, telegr
 import { getUpdate } from "../notify/updates.js";
 import { collectAddressChanged, modeChanged, walletKeyChanged } from "../notify/messages.js";
 import { explorerPrefix } from "../chain/explorer.js";
-import { getWebhookConfig, resendEvent } from "../webhooks/outbox.js";
+import { getWebhookConfig, resendEvent, rotateWebhookSecret } from "../webhooks/outbox.js";
 import { ApiError } from "./errors.js";
 import { Reauth, reauthGuard } from "./reauth.js";
 import { saveAml, type AmlSettings } from "../aml/didit.js";
@@ -725,6 +725,11 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const b = z.object({ url: z.url({ protocol: /^https?$/ }).max(2048).nullable() }).parse(req.body);
     setSetting(db, "webhook_url", b.url);
     return { url: b.url };
+  });
+  // The old one leaked, or somebody who has left knows it: whoever holds it can tell the shop "paid".
+  app.post("/webhooks/secret", async (req) => {
+    await reauth(req.body);
+    return { secret: rotateWebhookSecret(db) };
   });
   app.post("/webhooks/:id/resend", async (req) => {
     if (!resendEvent(db, (req.params as { id: string }).id, now())) throw new ApiError(404, "not_found", "Event not found");
