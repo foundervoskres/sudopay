@@ -74,7 +74,10 @@ const DEMO_ALLOWED = [
 ];
 
 export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, trustProxy: ctx.trustProxy ?? false, bodyLimit: 256 * 1024 });
+  // The visitor's address is what the nearest proxy says, and a proxy is on this server or in its private network.
+  // Trusting anybody would let a visitor write any address, and so get past the login limit.
+  const trustProxy = ctx.trustProxy ? "loopback, linklocal, uniquelocal, 100.64.0.0/10" : false;
+  const app = Fastify({ logger: false, trustProxy, bodyLimit: 256 * 1024 });
   await app.register(cookie);
   const limiter = new LoginLimiter();
   const codes = new LoginLimiter();

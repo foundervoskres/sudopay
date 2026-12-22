@@ -125,6 +125,23 @@ describe("admin", () => {
   const login = (payload: object, remoteAddress = "10.0.0.1") =>
     app.inject({ method: "POST", url: "/api/login", remoteAddress, payload: { username: "owner", password: PASSWORD, ...payload } }).then((r) => r.statusCode);
 
+  it("behind a proxy, addresses written by the visitor don't give more tries", async () => {
+    const behind = await buildApp({ db, keyring: new Keyring(WORDS), dataDir: fs.mkdtempSync(path.join(os.tmpdir(), "sudopay-admin-")), publicUrl: "https://pay.example.com", trustProxy: true });
+    const guess = (i: number, visitor: string, proxy: string) =>
+      behind
+        .inject({ method: "POST", url: "/api/login", remoteAddress: proxy, headers: { "x-forwarded-for": visitor && `10.9.9.${i}, 198.51.100.${i}, ${visitor}` }, payload: { username: "owner", password: "wrong password" } })
+        .then((r) => r.statusCode);
+    const tries = async (visitor: string, proxy: string) => {
+      const got = [];
+      for (let i = 0; i < 12; i++) got.push(await guess(i, visitor, proxy));
+      return got.filter((c) => c === 401).length;
+    };
+    expect(await tries("203.0.113.5", "172.18.0.2")).toBe(10); // a proxy that adds to the header
+    expect(await tries("203.0.113.6", "203.0.113.7")).toBe(10); // straight to the port, past the proxy
+    expect(await guess(0, "203.0.113.8", "172.18.0.2")).toBe(401); // somebody else is not locked out
+    await behind.close();
+  });
+
   it("a burst of passwords gets no more tries than one after another", async () => {
     const codes = await Promise.all(Array.from({ length: 30 }, (_, i) => login({ password: `guess number ${i}` })));
     expect(codes.filter((c) => c === 401)).toHaveLength(10);
