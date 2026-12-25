@@ -8,9 +8,9 @@ import { createOrder, everPaid, orderPaid, pauseAt, PLANS, type Plan } from "./b
 import { allShops, shopByEmail, shopById, shopByName, type Shop } from "./db.js";
 import { shopUrl } from "./docker.js";
 import { COMPARE } from "./comparisons.js";
-import { comparePage, foot, front, head, legalPage } from "./front.js";
+import { comparePage, contactPage, foot, front, head, legalPage } from "./front.js";
 import { html, LETTER, LOCK, OOPS, page, SHOP, type Html } from "./html.js";
-import { legal, LEGAL_PAGES } from "./legal.js";
+import { contact, legal, LEGAL_PAGES } from "./legal.js";
 import { LANGS, letters, pages, type Lang, type PageError } from "./texts.js";
 import { alertAdmin, checkShop, news, type Deps } from "./watch.js";
 
@@ -131,6 +131,7 @@ export function buildCloud(d: Deps): FastifyInstance {
     const t = pages[langOf(req)];
     return show(req, reply, t.title, front(cfg, langOf(req)), 200, { tab: t.front.tab, text: t.front.about });
   });
+  app.get("/contact", (req, reply) => show(req, reply, contact[langOf(req)].title, contactPage(langOf(req)), 200, undefined, "/contact"));
   for (const name of LEGAL_PAGES) app.get(`/${name}`, (req, reply) => show(req, reply, legal[langOf(req)][name].title, legalPage(name, langOf(req)), 200, undefined, `/${name}`));
   for (const { path } of COMPARE.en.pages) {
     app.get(path, (req, reply) => {

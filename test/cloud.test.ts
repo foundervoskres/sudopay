@@ -94,6 +94,16 @@ it("sign-up: a letter, a button, then the shop's own wizard with the code in the
   expect(new Set(opened)).toEqual(new Set(["coffee"])); // the browser is sent there only once HTTPS works
 });
 
+it("the contact page opens without an account, in every language, from every page", async () => {
+  for (const [lang, title] of [["en", "Contact"], ["ru", "Контакты"], ["uk", "Контакти"]] as const) {
+    const res = await app.inject(`/contact?lang=${lang}`);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain(`<h1>${title}</h1>`);
+    expect(res.body).toContain('<p><a href="mailto:hello@sudopay.app">');
+    expect((await app.inject(`/?lang=${lang}`)).body).toContain(`href="/contact?lang=${lang}"`);
+  }
+});
+
 it("the terms and the privacy page are under every page, in every language", async () => {
   const front = (await app.inject("/?lang=en")).body;
   for (const [page, en, ru] of [["terms", "$29 a month", "$29 в месяц"], ["privacy", "seed phrase is never asked for", "Сид-фразу"]] as const) {

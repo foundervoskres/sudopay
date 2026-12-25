@@ -2,7 +2,7 @@ import { shopUrl } from "./docker.js";
 import type { CloudConfig } from "./config.js";
 import { Html, html, MARK } from "./html.js";
 import { LANG_LABEL, LANGS, pages, type Lang } from "./texts.js";
-import { legal, LEGAL_PAGES, type LegalPage } from "./legal.js";
+import { contact, legal, LEGAL_PAGES, type LegalPage } from "./legal.js";
 import { at, CHECKED, type Compare, type Part, type Table } from "./compare.js";
 import { COMPARE } from "./comparisons.js";
 
@@ -78,9 +78,15 @@ export function legalPage(name: LegalPage, lang: Lang): Html {
   return html`<article><h1>${title}</h1><p class="note">${legal[lang].updated}</p>${parts.map(([h, ...text]) => html`<h2>${h}</h2>${text.map((p) => html`<p>${p}</p>`)}`)}</article>`;
 }
 
+/** How to reach us, for those without an account too. */
+export function contactPage(lang: Lang): Html {
+  const c = contact[lang];
+  return html`<article><h1>${c.title}</h1><p>${c.intro}</p><h2>${c.email}</h2><p><a href="mailto:hello@sudopay.app">hello@sudopay.app</a></p><p>${c.help}</p><p><a href="${GITHUB}/issues">${c.bugs}</a></p></article>`;
+}
+
 /** Under every page of the cloud. */
 export const foot = (lang: Lang): Html =>
-  html`<footer><a href="${GITHUB}">GitHub</a><a href="${GITHUB}/blob/main/docs/API.md">API</a>${COMPARE[lang].pages.map((c) => html`<a href="${at(c.path, lang)}">${c.link}</a>`)}${LEGAL_PAGES.map((p) => html`<a href="/${p}?lang=${lang}">${legal[lang][p].link}</a>`)}<a href="mailto:hello@sudopay.app">hello@sudopay.app</a><span>${pages[lang].madeBy} <a href="https://moway.dev/${lang === "uk" ? "ua" : lang}/">MOWAY</a></span></footer>`;
+  html`<footer><a href="${GITHUB}">GitHub</a><a href="${GITHUB}/blob/main/docs/API.md">API</a>${COMPARE[lang].pages.map((c) => html`<a href="${at(c.path, lang)}">${c.link}</a>`)}${LEGAL_PAGES.map((p) => html`<a href="/${p}?lang=${lang}">${legal[lang][p].link}</a>`)}<a href="/contact?lang=${lang}">${contact[lang].title}</a><a href="mailto:hello@sudopay.app">hello@sudopay.app</a><span>${pages[lang].madeBy} <a href="https://moway.dev/${lang === "uk" ? "ua" : lang}/">MOWAY</a></span></footer>`;
 
 /** `path` null: the page is in one language, so there is nothing to switch. */
 export const head = (lang: Lang, path: string | null = "/"): Html =>

@@ -150,3 +150,28 @@ export const legal: Record<Lang, { updated: string } & Record<LegalPage, Doc>> =
     },
   },
 };
+
+/** /contact: the way to a person, without an account. */
+export const contact: Record<Lang, { title: string; intro: string; email: string; help: string; bugs: string }> = {
+  en: {
+    title: "Contact",
+    intro: "Questions before you start, or help with SudoPay, its hosting and the plugins for WHMCS, WooCommerce and Paymenter: write to us. You don't need an account.",
+    email: "Email",
+    help: "If something doesn't work, tell us the version, what you did and what you saw. Never send a password, an API key or a seed phrase.",
+    bugs: "Report a bug on GitHub",
+  },
+  ru: {
+    title: "Контакты",
+    intro: "Вопросы до начала работы и помощь с SudoPay, хостингом и плагинами для WHMCS, WooCommerce и Paymenter: напишите нам. Регистрироваться не нужно.",
+    email: "Почта",
+    help: "Если что-то не работает, напишите версию, что вы сделали и что увидели. Никогда не присылайте пароль, API-ключ или сид-фразу.",
+    bugs: "Сообщить об ошибке на GitHub",
+  },
+  uk: {
+    title: "Контакти",
+    intro: "Питання перед початком роботи й допомога із SudoPay, хостингом і плагінами для WHMCS, WooCommerce та Paymenter: напишіть нам. Реєструватися не потрібно.",
+    email: "Пошта",
+    help: "Якщо щось не працює, напишіть версію, що ви зробили і що побачили. Ніколи не надсилайте пароль, API-ключ або сид-фразу.",
+    bugs: "Повідомити про помилку на GitHub",
+  },
+};
