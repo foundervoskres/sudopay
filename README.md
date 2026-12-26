@@ -85,7 +85,7 @@ customer ───────────────────────�
 
 **Without code:** press "Create invoice" in the admin and send the link to the customer. For a price on your site or a donation, pick "Many times" there: one link, any number of payments.
 
-**WooCommerce:** [a plugin](woocommerce/readme.txt) adds crypto to the checkout. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/woocommerce-v1.0.1) and upload it in WordPress: Plugins → Add → Upload.
+**WooCommerce:** [a plugin](woocommerce/readme.txt) adds crypto to the checkout. Get it [from WordPress.org](https://wordpress.org/plugins/sudopay-crypto-payments-for-woocommerce/), or search for "SudoPay" in WordPress: Plugins → Add.
 
 **WHMCS:** [a payment gateway module](whmcs/README.md) lets clients pay their invoices in crypto. Unpack it into the WHMCS folder and activate SudoPay in Payment Gateways.
 
