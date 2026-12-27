@@ -298,6 +298,10 @@ describe("admin", () => {
     expect((await call("PUT", "/aml", { enabled: true, api_key: "dk_test" })).json()).toMatchObject({ enabled: true, has_key: true });
     expect((await call("PUT", "/energy", { enabled: true, api_key: "k" })).json().error.code).toBe("api_key_required");
     expect((await call("GET", "/energy")).json().enabled).toBe(false);
+    // Tronergy has one key and no secret
+    expect((await call("PUT", "/energy", { enabled: true, provider: "tronergy" })).json().error.code).toBe("api_key_required");
+    expect((await call("PUT", "/energy", { enabled: true, provider: "tronergy", api_key: "k" })).json()).toMatchObject({ provider: "tronergy", enabled: true, has_key: true });
+    expect((await call("PUT", "/energy", { provider: "catfee" })).json().error.code).toBe("api_key_required");
   });
 
   it("serves the web app for the admin pages with the strict CSP", async () => {

@@ -342,7 +342,7 @@ export interface Aml {
   threshold: number;
 }
 
-export type EnergyProvider = "catfee" | "tronpool";
+export type EnergyProvider = "catfee" | "tronpool" | "tronergy";
 export interface Energy {
   provider: EnergyProvider;
   providers: { id: EnergyProvider; available: boolean }[];

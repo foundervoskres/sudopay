@@ -281,7 +281,7 @@ export class TronSweeper {
       } catch (err) {
         // Unknown outcome (timeout) is waited out like a placed order; a clear refusal falls back now.
         const msg = (err as Error).message;
-        if (/^(TronPool|CatFee) /.test(msg)) return fallBack(`order refused: ${msg}`);
+        if (/^(TronPool|CatFee|Tronergy) /.test(msg)) return fallBack(`order refused: ${msg}`);
         this.log(`usdt_trc20 sweep ${s.id}: energy order outcome unknown (${msg}), waiting for energy`);
       }
       return false;

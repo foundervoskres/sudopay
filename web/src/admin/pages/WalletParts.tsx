@@ -260,7 +260,8 @@ export function LevelModal({ coin: c, rules, onClose, onDone }: { coin: "btc" | 
 
 // ---- TRON energy rental ---------------------------------------------------------------
 
-const PROVIDER_SITES: Record<EnergyProvider, string> = { catfee: "https://catfee.io", tronpool: "https://tronpoolenergy.com" };
+const PROVIDER_SITES: Record<EnergyProvider, string> = { catfee: "https://catfee.io", tronpool: "https://tronpoolenergy.com", tronergy: "https://tronergy.io" };
+const PROVIDER_NAMES: Record<EnergyProvider, string> = { catfee: "CatFee", tronpool: "TronPool", tronergy: "Tronergy" };
 
 /** One rental, about: the same number as in the text below the form. */
 const RENT_TRX = 3;
@@ -318,7 +319,7 @@ function EnergyForm({ e, rent, onClose }: { e: Energy; rent: boolean; onClose: (
       {mode === "rent" && (
         <div className="a-stack">
           <div className="a-choice-grid">
-            {(["catfee", "tronpool"] as const).map((p) => {
+            {(["catfee", "tronpool", "tronergy"] as const).map((p) => {
               const ok = available(p);
               return (
                 <button
@@ -329,8 +330,8 @@ function EnergyForm({ e, rent, onClose }: { e: Energy; rent: boolean; onClose: (
                   aria-pressed={provider === p}
                   onClick={() => setProvider(p)}
                 >
-                  <span className="a-strong">{p === "catfee" ? "CatFee" : "TronPool"}</span>
-                  <span className="a-sub">{p === "catfee" ? t.wallet.catfeeSub : ok ? t.wallet.tronpoolSub : t.wallet.tronpoolMainnetOnly}</span>
+                  <span className="a-strong">{PROVIDER_NAMES[p]}</span>
+                  <span className="a-sub">{p === "catfee" ? t.wallet.catfeeSub : !ok ? t.wallet.tronpoolMainnetOnly : p === "tronpool" ? t.wallet.tronpoolSub : t.wallet.tronergySub}</span>
                 </button>
               );
             })}
@@ -339,9 +340,11 @@ function EnergyForm({ e, rent, onClose }: { e: Energy; rent: boolean; onClose: (
             <Field label={t.wallet.apiKey} hint={e.has_key && e.provider === provider ? t.wallet.keySaved : undefined}>
               <input className="a-input a-mono" type="password" autoComplete="off" value={key} onChange={(ev) => setKey(ev.target.value)} placeholder={e.has_key && e.provider === provider ? "••••••••" : ""} />
             </Field>
-            <Field label={t.wallet.apiSecret}>
-              <input className="a-input a-mono" type="password" autoComplete="off" value={secret} onChange={(ev) => setSecret(ev.target.value)} placeholder={e.has_key && e.provider === provider ? "••••••••" : ""} />
-            </Field>
+            {provider !== "tronergy" && (
+              <Field label={t.wallet.apiSecret}>
+                <input className="a-input a-mono" type="password" autoComplete="off" value={secret} onChange={(ev) => setSecret(ev.target.value)} placeholder={e.has_key && e.provider === provider ? "••••••••" : ""} />
+              </Field>
+            )}
             <Field label={t.wallet.maxTrx} hint={t.wallet.maxTrxHint}>
               <input className="a-input a-mono a-w-sm" inputMode="decimal" value={max} onChange={(ev) => setMax(ev.target.value)} />
             </Field>

@@ -26,7 +26,7 @@ USDT lands on a one-time address on your server, and the server sends it on to y
 | Network | One collection | |
 |---|---|---|
 | BNB Chain | less than $0.01 | 0.01 BNB lasts for months |
-| TRON | about 7.5 TRX, or about 3 TRX with rented energy | rental: your own CatFee or TronPool account |
+| TRON | about 7.5 TRX, or about 3 TRX with rented energy | rental: your own CatFee, TronPool or Tronergy account |
 
 The first collection on TRON costs about 14 TRX: the network charges almost double when the receiving wallet holds no USDT. Keep at least 0.01 USDT in your wallet and it stays at 7.5. The admin shows how many collections the gas wallet still covers.
 

@@ -39,7 +39,7 @@ import { R2_URL } from "../notify/r2.js";
 import { getXpubText, setXpub } from "../chain/merchant-xpub.js";
 import { XpubError } from "../chain/xpub.js";
 import type { Subscription } from "../hosted.js";
-import { ENERGY_PROVIDERS, energyProvider, getEnergy, providerAvailable, providerOf, saveEnergy, type EnergySettings } from "../sweep/energy.js";
+import { ENERGY_PROVIDERS, energyProvider, getEnergy, hasKeys, providerAvailable, providerOf, saveEnergy, type EnergySettings } from "../sweep/energy.js";
 import type { ChainGap } from "../chain/watcher.js";
 
 /**
@@ -635,7 +635,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     return { enabled: next.enabled, has_key: !!next.apiKey, threshold: next.threshold };
   });
 
-  // ---- TRON energy rental (CatFee or TronPool) ----------------------------------------------------
+  // ---- TRON energy rental (CatFee, TronPool or Tronergy) ------------------------------------------
 
   app.get("/energy", async () => {
     const s = getSetting<EnergySettings>(db, "energy_rental");
@@ -645,13 +645,13 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     return {
       provider: s ? providerOf(s) : "catfee",
       providers: ENERGY_PROVIDERS.map((id) => ({ id, available: providerAvailable(db, id) })),
-      enabled: !!s?.enabled, has_key: !!(s?.apiKey && s?.apiSecret), max_trx: s?.maxTrx ?? "5", balance_trx: balance };
+      enabled: !!s?.enabled, has_key: !!s && hasKeys(s), max_trx: s?.maxTrx ?? "5", balance_trx: balance };
   });
   app.put("/energy", async (req) => {
     const b = z
       .object({
         enabled: z.boolean().optional(),
-        provider: z.enum(ENERGY_PROVIDERS as ["catfee", "tronpool"]).optional(),
+        provider: z.enum(ENERGY_PROVIDERS as ["catfee", "tronpool", "tronergy"]).optional(),
         api_key: z.string().trim().max(200).optional(),
         api_secret: z.string().trim().max(200).optional(),
         max_trx: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
@@ -660,12 +660,12 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       .parse(req.body);
     const cur = getSetting<EnergySettings>(db, "energy_rental");
     const willEnable = b.enabled ?? !!cur?.enabled;
-    if (willEnable && !((b.api_key ?? cur?.apiKey) && (b.api_secret ?? cur?.apiSecret))) {
-      throw new ApiError(400, "api_key_required", "Paste the rental service's API key and secret first");
-    }
     const provider = b.provider ?? (cur ? providerOf(cur) : "catfee");
+    if (willEnable && !hasKeys({ provider, apiKey: b.api_key ?? cur?.apiKey ?? "", apiSecret: b.api_secret ?? cur?.apiSecret ?? "" })) {
+      throw new ApiError(400, "api_key_required", "Paste the rental service's API key (and secret, if it has one) first");
+    }
     if (willEnable && !providerAvailable(db, provider)) {
-      throw new ApiError(400, "provider_mainnet_only", "TronPool works on mainnet only; use CatFee on testnet");
+      throw new ApiError(400, "provider_mainnet_only", "This rental service works on mainnet only; use CatFee on testnet");
     }
     const next = saveEnergy(db, {
       ...(b.enabled !== undefined ? { enabled: b.enabled } : {}),
@@ -674,7 +674,7 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
       ...(b.api_secret !== undefined ? { apiSecret: b.api_secret } : {}),
       ...(b.max_trx !== undefined ? { maxTrx: b.max_trx } : {}),
     });
-    return { provider: providerOf(next), enabled: next.enabled, has_key: !!(next.apiKey && next.apiSecret), max_trx: next.maxTrx };
+    return { provider: providerOf(next), enabled: next.enabled, has_key: hasKeys(next), max_trx: next.maxTrx };
   });
 
   // ---- telegram -------------------------------------------------------------------

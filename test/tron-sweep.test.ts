@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Keyring } from "../src/chain/keys.js";
 import { migrate, openDb, type DB } from "../src/db/index.js";
 import { createSweep, setCollectAddress, updateSweep, type SweepRow } from "../src/sweep/common.js";
-import { saveEnergy } from "../src/sweep/energy.js";
+import { energyProvider, getEnergy, saveEnergy } from "../src/sweep/energy.js";
 import { TronSweeper } from "../src/sweep/tron.js";
 
 const MIN = 60_000;
@@ -136,4 +136,99 @@ it("energy that has become dearer than the owner's limit is not rented", async (
   await advance(T0 + 60_000);
   expect(orders).toEqual([]);
   expect(row()).toMatchObject({ energy_order: "burn", energy_sun: null, status: "gas" });
+});
+
+/** A collection that rents from Tronergy: `execute` answers the order, `energy()` is what the address has. */
+async function rentFromTronergy(execute: () => Response, energy = () => 0) {
+  saveEnergy(db, { enabled: true, provider: "tronergy", apiKey: "k", maxTrx: "4" });
+  updateSweep(db, sweep.id, { status: "gas", transfer_raw: null, transfer_tx: null, expires_at: null }, T0);
+  const orders: Record<string, unknown>[] = [];
+  let mined = false;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const u = new URL(url), p = u.pathname;
+    if (u.host === "apiv2.tronergy.io") {
+      expect(new Headers(init?.headers).get("x-api-key")).toBe("k");
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if (p === "/api/chain_relayers/portal/estimate") {
+        // Until the top-up is mined the address isn't active, and the quote has the activation in it.
+        const breakdown = mined ? { recipientActivated: true } : { recipientActivated: false, bandwidthActivationFeeSun: "1100000" };
+        return Response.json({ ok: true, estimatedCostNative: mined ? "3.500000" : "4.600000", unit: "TRX", breakdown });
+      }
+      if (p === "/api/chain_relayers/portal/execute") { orders.push(body); return execute(); }
+    }
+    if (p === "/wallet/triggerconstantcontract") return Response.json({ result: { result: true }, energy_used: 65_000, ...usdt(5_000_000) });
+    if (p === "/wallet/getchainparameters") return Response.json({ chainParameter: [{ key: "getEnergyFee", value: 100 }] });
+    if (p === "/wallet/getaccount") return Response.json({ balance: mined ? 1_000_000 : 0 });
+    if (p === "/wallet/getaccountresource") return Response.json({ EnergyLimit: energy() });
+    if (p === "/wallet/getnowblock") return Response.json({ blockID: "ab".repeat(32), block_header: { raw_data: { number: 1, timestamp: T0 } } });
+    if (p === "/wallet/broadcasthex") return Response.json({ result: true });
+    if (p === "/walletsolidity/gettransactioninfobyid") return Response.json(mined ? MINED : {});
+    if (p === "/walletsolidity/gettransactionbyid") return Response.json(mined ? { ret: [{ contractRet: "SUCCESS" }] } : {});
+    return Response.json({});
+  });
+  await advance(T0 + 1000);
+  expect(row().energy_order).toBe("rent"); // 3.5 TRX without the activation is under the limit of 4
+  mined = true;
+  await advance(T0 + 60_000);
+  return orders;
+}
+
+it("Tronergy: energy is ordered once, and the transfer goes when it has arrived", async () => {
+  let energy = 0;
+  const orders = await rentFromTronergy(
+    () => Response.json({ ok: true, operationId: "op-1", status: "pending", estimate: { estimatedCostNative: "3.500000", unit: "TRX" } }, { status: 202 }),
+    () => energy,
+  );
+  expect(orders).toEqual([
+    {
+      chain: "tron",
+      mode: "delegate_energy",
+      idempotencyKey: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/),
+      payload: { target_address: sweep.address, energy_amount: 68_250, duration_seconds: 3600 },
+    },
+  ]);
+  expect(row()).toMatchObject({ energy_order: `order:op-1:${T0 + 60_000}`, energy_sun: "3500000" });
+  energy = 68_250;
+  await advance(T0 + 70_000);
+  expect(orders).toHaveLength(1);
+  expect(row()).toMatchObject({ energy_order: "got:op-1", status: "done" });
+  expect(row().transfer_tx).toBeTruthy();
+});
+
+it("Tronergy: a refused order burns TRX at once", async () => {
+  await rentFromTronergy(() => Response.json({ ok: false, error: "INSUFFICIENT_BALANCE" }, { status: 422 }));
+  expect(row()).toMatchObject({ energy_order: "burn", energy_sun: null, status: "gas" });
+});
+
+it("Tronergy: an order without a clear answer is waited out, not repeated or burned at once", async () => {
+  const orders = await rentFromTronergy(() => Response.json({ ok: false, error: "UPSTREAM" }, { status: 502 }));
+  expect(row().energy_order).toBe(`order:?:${T0 + 60_000}`);
+  await advance(T0 + 2 * MIN);
+  expect(row().energy_order).toBe(`order:?:${T0 + 60_000}`);
+  await advance(T0 + 5 * MIN);
+  expect(row().energy_order).toBe("burn");
+  expect(orders).toHaveLength(1);
+});
+
+it("Tronergy: the same collection always has the same order key, and the balance is what can be spent", async () => {
+  const keys: unknown[] = [];
+  const s = saveEnergy(db, { enabled: true, provider: "tronergy", apiKey: "k", maxTrx: "4" });
+  const p = energyProvider(db, s, (async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/gas_tank/portal/balance")) return Response.json({ ok: true, currency: "TRX", available: "125.5", inflight: "2.95", total: "128.45" });
+    keys.push(JSON.parse(String(init?.body)).idempotencyKey);
+    return Response.json({ ok: true, operationId: "op-1", status: "completed" }); // a repeated order: no estimate
+  }) as typeof fetch);
+  expect(await p.order(65_000, "T1", "swp_a")).toEqual({ id: "op-1", paidSun: 0n });
+  await p.order(65_000, "T1", "swp_a");
+  await p.order(65_000, "T1", "swp_b");
+  expect(keys[0]).toBe(keys[1]);
+  expect(keys[2]).not.toBe(keys[0]);
+  expect(await p.balanceSun()).toBe(125_500_000n);
+});
+
+it("Tronergy needs no secret; the other services still do", () => {
+  saveEnergy(db, { enabled: true, provider: "tronergy", apiKey: "k", apiSecret: "" });
+  expect(getEnergy(db)?.provider).toBe("tronergy");
+  saveEnergy(db, { provider: "catfee" });
+  expect(getEnergy(db)).toBeNull();
 });
