@@ -5,7 +5,7 @@ import type { RpcPool } from "../src/chain/rpc.js";
 import { migrate, openDb, type DB } from "../src/db/index.js";
 import { setSetting } from "../src/db/settings.js";
 import { telegramTick } from "../src/notify/telegram.js";
-import { createSweep, setCollectAddress, type SweepRow } from "../src/sweep/common.js";
+import { createSweep, recheckSweep, setCollectAddress, type SweepRow } from "../src/sweep/common.js";
 import { EvmSweeper } from "../src/sweep/evm.js";
 
 const MIN = 60_000;
@@ -286,4 +286,45 @@ it("\"withdraw everything\" makes no second collection when the loop has just ma
   };
   expect(await sweeper.startAll("0x1")).toBe(0);
   expect(db.prepare("SELECT COUNT(*) FROM sweeps").pluck().get()).toBe(1);
+});
+
+const NEXT = "0x934abdD6314f273FACFBf90F5c0df028C51D5952";
+it("the address changed while a transfer was under review: checked again, it goes to the new one", async () => {
+  const { c, wallet, all } = onChain(1);
+  c.bnb.set(wallet, 10n ** 18n);
+  await run(0.5); c.mine();
+  c.price = 1_050_000_000n; // the network's minimum moved 5% up
+  const real = c.answer; c.answer = (m, p, f) => (m === "eth_gasPrice" ? "0x3b9aca00" : real(m, p, f));
+  await run(50);
+  expect(all()[0]).toMatchObject({ status: "review" });
+  setCollectAddress(db, "usdt_bep20", NEXT); // days later: the old wallet is compromised
+  await run(60 * 24);
+  recheckSweep(db, all()[0]!.id, Date.now());
+  c.price = 1_000_000_000n;
+  await runMining(c, 10);
+  expect(all()[0]!.status).toBe("done");
+  expect(parseTransaction(all()[0]!.transfer_raw as Hex).data).toContain(NEXT.slice(2).toLowerCase());
+});
+it("the address changed while the network refused the transfer: it goes to the new one", async () => {
+  const { c, wallet, all } = onChain(1);
+  const a = all()[0]!.address.toLowerCase();
+  c.bnb.set(wallet, 10n ** 18n); c.bnb.set(a, 10n ** 16n); // BNB left from earlier collections (permanent address)
+  let low = true; const real = c.answer;
+  c.answer = (m, p, f) => (m === "eth_gasPrice" && low ? "0x1dcd6500" : real(m, p, f));
+  await run(0.5);
+  const first = all()[0]!.transfer_raw; expect(first).toBeTruthy(); expect(c.pool.size).toBe(0);
+  setCollectAddress(db, "usdt_bep20", NEXT); low = false;
+  await runMining(c, 10);
+  expect(all()[0]!.status).toBe("done");
+  expect(parseTransaction(all()[0]!.transfer_raw as Hex).data).toContain(NEXT.slice(2).toLowerCase());
+});
+it("a source that names an absurd gas price doesn't get the gas wallet burned", async () => {
+  const { c, wallet, all } = onChain(1);
+  c.bnb.set(wallet, 10n ** 18n); // 1 BNB
+  const real = c.answer;
+  c.answer = (m, p, f) => (m === "eth_gasPrice" ? `0x${(5_000n * 10n ** 9n).toString(16)}` : real(m, p, f));
+  await runMining(c, 5);
+  expect(c.bnb.get(wallet)).toBe(10n ** 18n);
+  expect(all()[0]).toMatchObject({ status: "gas", gas_raw: null });
+  expect(all()[0]!.error).toContain("not believable");
 });

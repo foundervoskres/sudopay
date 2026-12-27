@@ -51,6 +51,8 @@ const REBROADCAST_AFTER_MS = 3 * 60_000;
 const REVIEW_AFTER_MS = 30 * 60_000;
 /** Resends further apart than this mean the connection was gone in between. */
 const RESEND_GAP_MS = 10 * 60_000;
+/** BNB Chain asks for far less. A source that names more is wrong, and paying it would only burn the gas wallet. */
+const MAX_GAS_PRICE = 20_000_000_000n;
 /** The network won't take these bytes as they are, now or later. */
 const REFUSED = /underpriced|insufficient funds|gas price|fee too low/i;
 
@@ -192,7 +194,7 @@ export class EvmSweeper {
 
   /** Signs the BNB top-up, or returns null when the address already has enough gas. */
   private async prepareGas(s: SweepRow, sameNonce?: number): Promise<{ raw: Hex; hash: Hex } | null> {
-    const gasPrice = BigInt(await this.rpc<string>("eth_gasPrice", []));
+    const gasPrice = await this.gasPrice();
     const limit = await this.transferGasLimit(s);
     const need = limit * gasPrice;
     const have = BigInt(await this.rpc<string>("eth_getBalance", [s.address, "latest"]));
@@ -217,7 +219,7 @@ export class EvmSweeper {
     const key = this.keyring.receiving("evm", s.derivation_index);
     if (key.address !== s.address) throw new Error(`key ${s.derivation_index} does not match ${s.address}`);
     const account = privateKeyToAccount(toHex(key.privateKey));
-    const gasPrice = BigInt(await this.rpc<string>("eth_gasPrice", []));
+    const gasPrice = await this.gasPrice();
     const limit = await this.transferGasLimit(s);
     // Fit the price to the gas the address actually holds (gas price may have moved since the top-up).
     const have = BigInt(await this.rpc<string>("eth_getBalance", [s.address, "latest"]));
@@ -235,6 +237,12 @@ export class EvmSweeper {
       nonce,
     });
     return { raw, hash: keccak256(raw) };
+  }
+
+  private async gasPrice(): Promise<bigint> {
+    const price = BigInt(await this.rpc<string>("eth_gasPrice", []));
+    if (price > MAX_GAS_PRICE) throw new Error(`gas price of ${price / 1_000_000_000n} gwei is not believable`);
+    return price;
   }
 
   private transferData(s: SweepRow): Hex {
@@ -300,6 +308,8 @@ export class EvmSweeper {
       return null;
     }
     this.resends.set(s.id, { since: going.since, last: now });
+    const current = getCollectAddress(this.db, "usdt_bep20");
+    if (!isGas && current && current !== s.destination && (await this.redirect(s, current, nonce, now))) return null;
     try {
       await this.broadcast(raw);
     } catch (err) {
@@ -326,6 +336,24 @@ export class EvmSweeper {
     if (!next) return this.shortOfGas(s, now);
     updateSweep(this.db, s.id, { transfer_raw: next.raw, transfer_tx: next.hash, error: null }, s.updated_at);
     return this.broadcast(next.raw);
+  }
+
+  /**
+   * The merchant's address changed and the transfer to the old one was never mined: the same nonce goes to the
+   * new one, so only one of the two can pass. False: the old one still waits in the network and can't be replaced.
+   */
+  private async redirect(s: SweepRow, destination: string, nonce: number, now: number): Promise<boolean> {
+    const next = await this.prepareTransfer({ ...s, destination }, nonce);
+    if (!next) return false;
+    updateSweep(this.db, s.id, { destination, transfer_raw: next.raw, transfer_tx: next.hash, error: null }, now);
+    try {
+      await this.broadcast(next.raw);
+      return true;
+    } catch (err) {
+      if (!/replacement|underpriced/i.test((err as Error).message)) throw err;
+      updateSweep(this.db, s.id, { destination: s.destination, transfer_raw: s.transfer_raw, transfer_tx: s.transfer_tx }, s.updated_at);
+      return false;
+    }
   }
 
   /** The node may have answered with an old balance: try again, and after a while top up the difference. */

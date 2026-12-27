@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Keyring } from "../src/chain/keys.js";
 import { migrate, openDb, type DB } from "../src/db/index.js";
 import { createSweep, setCollectAddress, updateSweep, type SweepRow } from "../src/sweep/common.js";
+import { saveEnergy } from "../src/sweep/energy.js";
 import { TronSweeper } from "../src/sweep/tron.js";
 
 const MIN = 60_000;
@@ -109,4 +110,30 @@ it("\"withdraw everything\" makes no second collection when the loop has just ma
   });
   expect(await sweeper.startAll("T1", T0)).toBe(0);
   expect(made()).toBe(1);
+});
+
+it("energy that has become dearer than the owner's limit is not rented", async () => {
+  saveEnergy(db, { enabled: true, provider: "catfee", apiKey: "k", apiSecret: "s", maxTrx: "4" });
+  updateSweep(db, sweep.id, { status: "gas", transfer_raw: null, transfer_tx: null, expires_at: null }, T0);
+  let energy = 65_000; const orders: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    const u = new URL(url), p = u.pathname;
+    if (p === "/v1/estimate") return Response.json({ code: 0, data: Number(u.searchParams.get("quantity")) * 45 });
+    if (p === "/v1/order") { orders.push(u.search); return Response.json({ code: 0, data: { id: "o", pay_amount_sun: Number(u.searchParams.get("quantity")) * 45 } }); }
+    if (p === "/wallet/triggerconstantcontract") return Response.json({ result: { result: true }, energy_used: energy });
+    if (p === "/wallet/getchainparameters") return Response.json({ chainParameter: [{ key: "getEnergyFee", value: 100 }] });
+    if (p === "/wallet/getaccount") return Response.json({ balance: 0 });
+    if (p === "/wallet/getnowblock") return Response.json({ blockID: "ab".repeat(32), block_header: { raw_data: { number: 1, timestamp: T0 } } });
+    if (p === "/wallet/broadcasthex") return Response.json({ result: true });
+    if (p === "/walletsolidity/gettransactioninfobyid") return Response.json(mined ? MINED : {});
+    if (p === "/walletsolidity/gettransactionbyid") return Response.json(mined ? { ret: [{ contractRet: "SUCCESS" }] } : {});
+    return Response.json({});
+  });
+  let mined = false;
+  await advance(T0 + 1000);
+  expect(row().energy_order).toBe("rent");
+  mined = true; energy = 2_000_000; // second answer: another node, or an emptied wallet (131k)
+  await advance(T0 + 60_000);
+  expect(orders).toEqual([]);
+  expect(row()).toMatchObject({ energy_order: "burn", energy_sun: null, status: "gas" });
 });

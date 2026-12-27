@@ -1,7 +1,7 @@
 import { loadConfig } from "./config.js";
 import { migrate, openDb } from "./db/index.js";
 import { DAILY_KEEP, HOSTED_KEEP, scheduleBackups } from "./db/backup.js";
-import { applyPendingRestore, dropTriggers, skipAddressIndexes } from "./db/archive.js";
+import { afterRestore, applyPendingRestore } from "./db/archive.js";
 import fs from "node:fs";
 import { createOwner, getOwner } from "./auth/owner.js";
 import { hostedDefaults, releaseFromHosting } from "./hosted.js";
@@ -19,7 +19,8 @@ import { EvmSweeper } from "./sweep/evm.js";
 import { TronSweeper } from "./sweep/tron.js";
 import { withSweepLock } from "./sweep/lock.js";
 import { getCollectAddress } from "./sweep/common.js";
-import { telegramTick } from "./notify/telegram.js";
+import { notify, telegramTick } from "./notify/telegram.js";
+import { restoredFromBackup } from "./notify/messages.js";
 import { autoBackupTick } from "./notify/auto-backup.js";
 import { checkSources, checkStuck, dailySummary } from "./notify/reports.js";
 import { checkUpdate } from "./notify/updates.js";
@@ -41,12 +42,12 @@ async function main() {
   if (cfg.demo) for (const f of ["", "-wal", "-shm"]) fs.rmSync(cfg.dbFile + f, { force: true });
   const restored = applyPendingRestore(cfg.dataDir, cfg.dbFile, cfg.backupDir);
   const db = openDb(cfg.dbFile);
-  if (restored) dropTriggers(db);
+  if (restored) afterRestore(db);
   const m = migrate(db, { snapshotDir: cfg.backupDir });
   if (m.from !== m.to) log(`database migrated v${m.from} -> v${m.to}${m.snapshot ? ` (snapshot: ${m.snapshot})` : ""}`);
   if (restored) {
-    skipAddressIndexes(db);
     log("restored from backup (previous files kept in the backups folder)");
+    notify(db, restoredFromBackup, { addresses: TOKEN_NETWORKS.flatMap((network) => ({ network, address: getCollectAddress(db, network) ?? "" })).filter((a) => a.address) });
   }
 
   if (cfg.cloudUrl) hostedDefaults(db);

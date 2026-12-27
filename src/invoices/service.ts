@@ -280,7 +280,9 @@ function setStatus(
 
 /** The address whose total the customer owes: the network most of the money came through, so dust in a free one doesn't lift the fee. */
 function dueAddress(addresses: AddressRow[], payments: PaymentRow[]): AddressRow | undefined {
-  const main = payments.filter((p) => p.status !== "dropped").sort((a, b) => b.usd_cents - a.usd_cents || a.seen_at - b.seen_at)[0];
+  // One that isn't confirmed can still be taken back, so it doesn't choose while there are confirmed ones.
+  const confirmed = payments.filter((p) => p.status === "confirmed");
+  const main = (confirmed.length ? confirmed : payments.filter((p) => p.status !== "dropped")).sort((a, b) => b.usd_cents - a.usd_cents || a.seen_at - b.seen_at)[0];
   // Nothing paid yet: the network the customer picked last (addresses are ordered by issue time).
   return main ? addresses.find((a) => a.network === main.network) : addresses.at(-1);
 }

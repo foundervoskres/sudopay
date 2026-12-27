@@ -22,6 +22,22 @@ export function ownedAddresses(db: DB, network: NetworkId, now: number, testnet 
     .all({ network, since: now - WATCH_AFTER_LATE_MS, testnet }) as string[];
 }
 
+/**
+ * Where to start on a network nobody has read yet: its first real address, if one was given out before a
+ * source answered. A day back at most. Null: nothing to look for (test coins of the past never matter).
+ */
+export function readFrom(db: DB, network: NetworkId, now: number): number | null {
+  if (isTestnet(db)) return null;
+  const first = db
+    .prepare(
+      `SELECT MIN(t) FROM (SELECT a.created_at AS t FROM invoice_addresses a JOIN invoices i ON i.id = a.invoice_id WHERE a.network = @network AND i.testnet = 0
+       UNION ALL SELECT created_at FROM deposit_addresses WHERE network = @network AND testnet = 0)`,
+    )
+    .pluck()
+    .get({ network }) as number | null;
+  return first && Math.max(first, now - 24 * 3_600_000);
+}
+
 export interface AddressOwner {
   invoice_id: string | null;
   deposit_id: string | null;

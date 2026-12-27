@@ -3,10 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { builtinChain } from "../src/chain/chains.js";
-import { Keyring } from "../src/chain/keys.js";
+import { checkSession, createOwner, createSession } from "../src/auth/owner.js";
+import { Keyring, loadOrCreateMnemonic } from "../src/chain/keys.js";
+import { MIGRATIONS } from "../src/db/migrations.js";
 import { RpcPool } from "../src/chain/rpc.js";
 import { TRANSFER_TOPIC, TokenWatcher } from "../src/chain/watcher.js";
-import { applyPendingRestore, dropTriggers, newLock, packBackup, skipAddressIndexes, stageRestore, unpackBackup } from "../src/db/archive.js";
+import { afterRestore, applyPendingRestore, dropTriggers, newLock, packBackup, skipAddressIndexes, stageRestore, unpackBackup } from "../src/db/archive.js";
 import { migrate, openDb, type DB } from "../src/db/index.js";
 import { setSetting } from "../src/db/settings.js";
 import { issueAddress } from "../src/invoices/addresses.js";
@@ -33,7 +35,7 @@ interface Sent {
 
 /** One chain read through two sources. Like the real ones, they refuse a range with too many logs. */
 function network() {
-  const c = { head: START, sent: [] as Sent[], receipts: 0, maxLogs: 20_000, lie: null as Sent | null };
+  const c = { head: START, fin: 0, down: false, sent: [] as Sent[], receipts: 0, maxLogs: 20_000, lie: null as Sent | null };
   const log = (s: Sent) => ({
     address: builtinChain("usdt_bep20", false).token,
     topics: [TRANSFER_TOPIC, pad("bb"), pad(s.to)],
@@ -45,9 +47,10 @@ function network() {
   });
   const fetchImpl = (async (url: string, init: RequestInit) => {
     const { method, params } = JSON.parse(String(init.body));
+    if (c.down) throw new Error("down");
     if (method === "eth_blockNumber") return Response.json({ result: hex(c.head) });
     if (method === "eth_getBlockByNumber") {
-      const n = params[0] === "finalized" ? c.head : Number(params[0]);
+      const n = params[0] === "finalized" ? c.fin || c.head : Number(params[0]);
       return Response.json({ result: { number: hex(n), timestamp: hex(Math.floor(timeOf(n) / 1000)), hash: "0x" } });
     }
     if (method === "eth_getLogs") {
@@ -153,3 +156,98 @@ it("after a restore the shop gets the same event ids, so nothing is credited or 
   expect(await events(restored)).toEqual(before);
   restored.close();
 });
+
+/** The finalized chain may hold another transfer under the id of one seen before: another fork, or a lie of the only source asked. */
+it("the amount confirmed is the final one, not the one seen before it was final", async () => {
+  const { id, address } = order(50_000);
+  const d = depositAddress(db, keys, "u", "usdt_bep20", T0);
+  net.c.fin = START + 5;
+  net.c.sent = [{ block: START + 10, tx: "77", to: address, units: usd(500) }];
+  const cent = { block: START + 10, tx: "78", to: d.address, units: usd(1) / 100n };
+  net.c.lie = { ...cent, units: usd(1000) }; // the first source alone says so
+  await net.watch(db, START + 12);
+  expect(status(id)).toBe("detected");
+  net.c.sent = [{ block: START + 11, tx: "77", to: address, units: usd(1) / 100n }, cent];
+  net.c.lie = null;
+  net.c.fin = START + 20;
+  await net.watch(db, START + 20);
+  settlePayments(db);
+  expect(status(id)).toBe("pending");
+  expect(getInvoiceRow(db, id)!.received_cents).toBe(1);
+  expect(db.prepare("SELECT credited_cents FROM payments WHERE deposit_id = ?").pluck().get(d.id)).toBe(1);
+});
+
+it("the money goes to whom the final transfer names", async () => {
+  const [a, b] = [order(50_000), order(50_000)];
+  net.c.fin = START + 5;
+  net.c.sent = [{ block: START + 10, tx: "77", to: a.address, units: usd(500) }];
+  await net.watch(db, START + 12);
+  net.c.sent = [{ block: START + 11, tx: "77", to: b.address, units: usd(500) }];
+  net.c.fin = START + 20;
+  await net.watch(db, START + 20);
+  expect([status(a.id), status(b.id)]).toEqual(["pending", "paid"]);
+});
+
+it("a payment made before any source answered for the first time is found", async () => {
+  db = openDb(":memory:");
+  migrate(db);
+  const { id, address } = order(1000);
+  net.c.down = true;
+  await expect(net.watch(db, START + 10)).rejects.toThrow();
+  net.c.sent = [{ block: START + 50, tx: "01", to: address, units: usd(10) }];
+  net.c.down = false;
+  await net.watch(db, START + 2400);
+  expect(status(id)).toBe("paid");
+});
+
+it("an invoice paid just before weeks without reading is still found", async () => {
+  const { id, address } = order(1000);
+  net.c.sent = [{ block: START + 50, tx: "01", to: address, units: usd(10) }];
+  await net.watch(db, START + 40 * 86_400 * 2);
+  expect(status(id)).toBe("paid");
+});
+
+it("a spare source doesn't confirm its own transfer while another one can be asked", async () => {
+  const { address } = order(50_000);
+  const made = { block: START + 5, tx: "77", to: address, units: usd(500) };
+  const said = (via: string, receipt: unknown) => (async (url: string, init: RequestInit) => {
+    const { method, params } = JSON.parse(String(init.body));
+    if (url.includes("first")) throw new Error("down");
+    const n = params[0] === "finalized" || method === "eth_blockNumber" ? START + 50 : Number(params[0]);
+    const log = { address: builtinChain("usdt_bep20", false).token, topics: [TRANSFER_TOPIC, pad("bb"), pad(made.to)], data: hex(made.units), blockNumber: hex(made.block), blockTimestamp: hex(Math.floor(timeOf(made.block) / 1000)), transactionHash: pad(made.tx), logIndex: "0x0" };
+    if (method === "eth_getBlockByNumber") return Response.json({ result: { number: hex(n), timestamp: hex(Math.floor(timeOf(n) / 1000)), hash: "0x" } });
+    if (method === "eth_getLogs") return Response.json({ result: [log] });
+    return Response.json({ result: url.includes(via) ? { status: "0x1", blockNumber: hex(made.block), logs: [log] } : receipt });
+  }) as unknown as typeof fetch;
+  const tick = (names: string[], f: typeof fetch) => new TokenWatcher(db, "usdt_bep20", () => {}, new RpcPool(names.map((name) => ({ name, url: `http://${name}/`, minIntervalMs: 0 })), { fetchImpl: f })).tick(timeOf(START + 50));
+  await expect(tick(["first", "second", "third"], said("second", null))).rejects.toThrow("not confirmed by a second source");
+  // With nobody else to ask the shop goes on: two sources, the first one is down.
+  expect((await tick(["first", "second"], said("second", null))).confirmed).toBe(1);
+});
+
+it("a start that fails after a restore doesn't give the same addresses out again, and ended sessions stay ended", async () => {
+  const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), "sudopay-restore-"));
+  const [from, to] = [dir(), dir()];
+  /** The order of main(). */
+  const start = (at: string, migrations = MIGRATIONS) => {
+    const file = path.join(at, "sudopay.db");
+    const restored = applyPendingRestore(at, file, path.join(at, "backups"));
+    const d = openDb(file);
+    if (restored) afterRestore(d);
+    migrate(d, { migrations });
+    return d;
+  };
+  const old = start(from);
+  const seed = new Keyring(loadOrCreateMnemonic(from));
+  await createOwner(old, "owner", "first password 1");
+  const stolen = createSession(old);
+  const copy = await packBackup(old, from, newLock("first password 1"));
+  const ann = depositAddress(old, seed, "ann", "usdt_bep20");
+  old.close();
+  stageRestore(to, path.join(to, "sudopay.db"), unpackBackup(copy, "first password 1"));
+  expect(() => start(to, MIGRATIONS.slice(0, -1))).toThrow("newer"); // an older version of SudoPay
+  const db2 = start(to);
+  expect(depositAddress(db2, new Keyring(loadOrCreateMnemonic(to)), "bob", "usdt_bep20").address).not.toBe(ann.address);
+  expect(checkSession(db2, stolen)).toBeFalsy();
+  db2.close();
+}, 30_000);

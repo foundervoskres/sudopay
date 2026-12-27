@@ -180,11 +180,13 @@ What to do in the handler:
 
 1. **Check the signature.** The `SudoPay-Signature` header looks like `t=1797036424,v1=5f2b…`. `v1` is the hex HMAC-SHA256 of `<t>.<raw body>` with your secret. Reject it when `t` is more than 5 minutes away.
 2. **Don't take test coins for money.** `testnet: true` in `data.invoice` or `data.deposit` means it was paid with free test coins: count it only where you test. See [Test mode](#test-mode).
-3. **Compare the amount.** `amount` (or `price`, if it isn't in USD) is what the invoice was made for. If your order's total has changed since, don't fulfil it: ask the customer for the rest or return the money.
+3. **Compare the amount and the currency.** `amount` (or `price.amount` and `price.currency`, if the price isn't in USD) is what the invoice was made for. If your order's total or currency has changed since, don't fulfil it: ask the customer for the rest or return the money.
 4. **Skip repeats.** The same event can arrive more than once; remember `id`. Fulfil an order once, even if two of its invoices get paid.
 5. **Answer 2xx within 10 seconds.** Otherwise SudoPay repeats for 24 hours: after 10 seconds, 30 seconds, 1, 5, 15, 30 and 60 minutes, then every 2 hours. A redirect (301, 302) is not a 2xx: the event would arrive without its body, so set the final address. "Send again" is in the admin.
 
 Events of one invoice come strictly in order.
+
+One SudoPay serves one shop: it has one key and one webhook URL. Two shops on it have orders with the same numbers, and a payment for one would look like a payment for the other.
 
 Ready receivers without dependencies: [Node](../examples/webhook.mjs), [Python](../examples/webhook.py), [PHP](../examples/webhook.php).
 

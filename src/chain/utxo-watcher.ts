@@ -8,7 +8,7 @@ import { getAml, initialAml } from "../aml/didit.js";
 import { isTestnet } from "./chains.js";
 import { observedUntilFor } from "./watcher.js";
 import { openCheckouts } from "./open-checkouts.js";
-import { ownedAddresses, ownerOf } from "./owned.js";
+import { ownedAddresses, ownerOf, readFrom } from "./owned.js";
 import { parseBlock } from "./utxo-block.js";
 import { EsploraPool, utxoChain, utxoSources, type UtxoChain } from "./utxo-sources.js";
 import { addressScript, type Coin } from "./xpub.js";
@@ -37,6 +37,9 @@ const FEE_REFRESH_MS = 30 * 60_000;
 const ALIVE_MARK_MS = 5 * 60_000;
 /** A late payment is valued at today's rate; an older one than this is not today's. */
 const RATE_MAX_AGE_MS = 3 * 3_600_000;
+/** A transfer that waits longer than this to be mined loses the rate it was sent at: whoever sent it could still take it back. */
+const RATE_HOLD_MS = 24 * 3_600_000;
+const BLOCK_SEC: Record<Coin, number> = { btc: 600, ltc: 150 };
 export const DEFAULT_CONFIRMATIONS: Record<Coin, number> = { btc: 2, ltc: 6 };
 
 interface EsploraTx {
@@ -74,13 +77,18 @@ export class UtxoWatcher {
     const tip = Number(await this.pool.text("/blocks/tip/height"));
     let cursor = this.cursor();
     if (!cursor) {
-      const hash = await this.pool.text(`/block-height/${tip}`);
+      // Begin at the tip, unless addresses were given out while no source answered. Blocks come unevenly: some to spare.
+      const since = readFrom(this.db, this.coin, now);
+      const from = since ? Math.max(1, tip - Math.ceil(((now - since) / 1000 / BLOCK_SEC[this.coin]) * 1.5) - 6) : tip;
+      const hash = await this.pool.text(`/block-height/${from}`);
       const header = await this.pool.json<{ timestamp: number }>(`/block/${hash}`);
-      this.saveCursor(tip, hash, header.timestamp * 1000, now);
-      return { tip, scannedTo: tip };
+      cursor = { block: from, hash, block_time: header.timestamp * 1000 };
+      this.saveCursor(from, hash, cursor.block_time, now);
+      if (from === tip) return { tip, scannedTo: tip };
     }
 
-    const scripts = this.watchedScripts(now);
+    // By the time read up to, not by the clock: after weeks off, an invoice paid back then is still looked for.
+    const scripts = this.watchedScripts(Math.min(now, cursor.block_time));
     const touched = new Set<string>();
     let blocks = 0;
     let countTo = tip;
@@ -177,21 +185,24 @@ export class UtxoWatcher {
 
   /**
    * The same output, mined at the same height, in a second source. A coin with a single second
-   * source (LTC) doesn't stop when that one is down: the confirmations are enough then.
+   * source (LTC) doesn't stop when that one is down: the confirmations are enough then. With more, two have
+   * to agree: the block may have come from any of them, and a source must not confirm itself.
    */
   private async recheck(p: { address: string; tx_hash: string; output_index: number; amount: string; block_height: number }): Promise<boolean> {
-    const others = this.pool.sources.slice(1);
-    for (const s of others) {
+    const few = this.pool.sources.length < 3;
+    let agree = 0;
+    for (const s of few ? this.pool.sources.slice(1) : this.pool.sources) {
       try {
         const tx = await this.pool.jsonFrom<EsploraTx>(s.name, `/tx/${p.tx_hash}`);
         if (!tx) return false;
         const out = tx.vout[p.output_index];
-        return tx.status.confirmed && tx.status.block_height === p.block_height && String(out?.value) === p.amount && out?.scriptpubkey === addressScript(this.coin, this.chain.testnet, p.address);
+        if (!(tx.status.confirmed && tx.status.block_height === p.block_height && String(out?.value) === p.amount && out?.scriptpubkey === addressScript(this.coin, this.chain.testnet, p.address))) return false;
+        if (few || ++agree === 2) return true;
       } catch {
         // try the next one
       }
     }
-    if (others.length < 2) return true;
+    if (few) return true;
     this.log(`${this.coin}: second source unavailable, ${p.tx_hash} waits`);
     return false;
   }
@@ -260,8 +271,8 @@ export class UtxoWatcher {
   private upsert(t: { txid: string; vout: number; address: string; value: bigint; height: number | null; time: number }, now: number): string | null {
     const id = `${this.coin}:${t.txid}:${t.vout}`;
     const addr = ownerOf(this.db, this.coin, t.address);
-    const existing = this.db.prepare("SELECT status, block_height, seen_at FROM payments WHERE id = ?").get(id) as
-      | { status: string; block_height: number | null; seen_at: number }
+    const existing = this.db.prepare("SELECT status, block_height, seen_at, usd_cents FROM payments WHERE id = ?").get(id) as
+      | { status: string; block_height: number | null; seen_at: number; usd_cents: number }
       | undefined;
     if (!existing) {
       // In time: the rate fixed when the customer picked the network. Late, or a deposit: today's rate.
@@ -280,9 +291,15 @@ export class UtxoWatcher {
       return addr?.invoice_id ?? null;
     }
     if (t.height !== null && existing.block_height !== t.height && existing.status !== "confirmed") {
+      let cents = existing.usd_cents;
+      if (t.time - existing.seen_at > RATE_HOLD_MS) {
+        const rate = getRate(this.db, this.coin === "btc" ? "BTC" : "LTC", RATE_MAX_AGE_MS, now);
+        if (!rate) throw new Error(`${this.coin}: no exchange rate yet`);
+        cents = Math.min(cents, unitsToCents(t.value, rate, 8));
+      }
       this.db
-        .prepare("UPDATE payments SET block_height = ?, status = 'detected', seen_at = MIN(seen_at, ?) WHERE id = ?")
-        .run(t.height, t.time, id);
+        .prepare("UPDATE payments SET block_height = ?, status = 'detected', seen_at = MIN(seen_at, ?), usd_cents = ? WHERE id = ?")
+        .run(t.height, t.time, cents, id);
       return addr?.invoice_id ?? null;
     }
     return null;

@@ -54,7 +54,7 @@ export function InvoiceDecision({ inv, onDone }: { inv: Invoice; onDone: () => v
         open={confirm}
         onClose={() => setConfirm(false)}
         title={under ? t.dec.accept : t.dec.acceptManual}
-        text={t.dec.acceptConfirm(orderLabel(inv), usd(inv.received))}
+        text={t.dec.acceptConfirm(orderLabel(inv), usd(inv.received), usd(invoiceTotal(inv)))}
         confirmLabel={under ? t.dec.accept : t.dec.acceptManual}
         onConfirm={async () => {
           await api.accept(inv.id);

@@ -68,6 +68,7 @@ it("a first source stuck on an old block is reported", async () => {
 
 it("an invoice left open by a long outage is closed when the server comes back", async () => {
   tips = { "mempool.space": 100, "blockstream.info": 100, "mempool.emzy.de": 100 };
+  await silentAfter(0); // the network was being read before the invoice was made
   db.prepare(
     `INSERT INTO invoices (id, status, amount_cents, networks, created_at, expires_at, late_until, updated_at)
      VALUES ('inv_1', 'pending', 1000, '["btc"]', ?, ?, ?, ?)`,

@@ -290,3 +290,17 @@ export function backupFailed(l: Lang, d: { reason: "no_key" | "too_big" | "r2"; 
     buttons: [{ text: t("Open backup", "Открыть бэкап"), to: "/admin/settings/backup" }],
   };
 }
+
+/** Settings are as old as the copy: an address changed since then is the old one again. */
+export function restoredFromBackup(l: Lang, d: { addresses: { network: NetworkId; address: string }[] }): Message {
+  const t = pick(l);
+  return {
+    dot: "yellow",
+    title: t("Restored from a backup", "Магазин восстановлен из бэкапа"),
+    lines: [
+      t("The password, keys and settings are as they were when the copy was made. Check your wallets:", "Пароль, ключи и настройки теперь такие, как в день копии. Проверьте свои кошельки:"),
+      ...d.addresses.flatMap((a) => [assetOn(a.network), { code: a.address }]),
+    ],
+    buttons: [{ text: t("Open wallet", "Открыть кошелёк"), to: "/admin/wallet" }],
+  };
+}

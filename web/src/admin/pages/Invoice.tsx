@@ -281,7 +281,7 @@ function InvoiceBody({ inv, events, sweeps, onChange, reloadEvents }: { inv: Inv
         open={accepting}
         onClose={() => setAccepting(false)}
         title={inv.status === "underpaid" ? t.dec.accept : t.dec.acceptManual}
-        text={t.dec.acceptConfirm(inv.order_id ? `#${inv.order_id}` : inv.id, usd(inv.received))}
+        text={t.dec.acceptConfirm(inv.order_id ? `#${inv.order_id}` : inv.id, usd(inv.received), usd(invoiceTotal(inv)))}
         confirmLabel={inv.status === "underpaid" ? t.dec.accept : t.dec.acceptManual}
         onConfirm={async () => {
           onChange(await api.accept(inv.id));

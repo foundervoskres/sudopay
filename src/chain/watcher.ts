@@ -9,7 +9,7 @@ import { notify } from "../notify/telegram.js";
 import { chainGap } from "../notify/messages.js";
 import { initialAml } from "../aml/didit.js";
 import { getAddress } from "viem";
-import { ownedAddresses, ownerOf } from "./owned.js";
+import { ownedAddresses, ownerOf, readFrom } from "./owned.js";
 import { openCheckouts } from "./open-checkouts.js";
 
 /**
@@ -59,6 +59,8 @@ export interface Transfer {
   amount: bigint;
   block: number;
   time: number;
+  /** Who it was read from: the second-source check asks another one. */
+  source?: string;
 }
 
 /** A payment already in the database. */
@@ -86,6 +88,7 @@ export class TokenWatcher {
   readonly pool: RpcPool;
   private readonly mode: "mainnet" | "testnet";
   private readonly testnet: 0 | 1;
+  private passBegan = 0;
 
   constructor(
     private readonly db: DB,
@@ -103,14 +106,20 @@ export class TokenWatcher {
   async tick(now = Date.now()): Promise<TickResult> {
     const head = await this.block("finalized");
     const finalized = Number(head.number);
+    this.passBegan = Date.now();
     let cursor = this.cursor();
     if (!cursor) {
-      // First start on this network: begin at the current head, history is not scanned.
-      this.saveCursor(finalized, Number(head.timestamp) * 1000, now);
-      return { finalized, scannedTo: finalized, confirmed: 0, detected: 0, dropped: 0 };
+      // First start on this network: begin at the current head, unless addresses were given out while no source answered.
+      const at = Number(head.timestamp) * 1000;
+      const since = readFrom(this.db, this.chain.network, now);
+      const block = since && since < at ? Math.max(1, finalized - Math.ceil((at - since) / 1000 / this.chain.blockTimeSec)) : finalized;
+      cursor = { block, block_time: block === finalized ? at : await this.blockTime(block) };
+      this.saveCursor(cursor.block, cursor.block_time, now);
+      if (block === finalized) return { finalized, scannedTo: finalized, confirmed: 0, detected: 0, dropped: 0 };
     }
 
-    const watched = this.watchedAddresses(now);
+    // By the time read up to, not by the clock: after weeks off, an invoice paid back then is still looked for.
+    const watched = this.watchedAddresses(Math.min(now, cursor.block_time));
     let confirmed = 0;
     let dropped = 0;
     let scannedTo = cursor.block;
@@ -211,10 +220,11 @@ export class TokenWatcher {
   }
 
   /** Sources refuse a range with too many logs (20,000 at publicnode): read it in halves, or one flood stops the network. */
-  private async logs(from: number, to: number, addresses: string[], only?: (e: Endpoint) => boolean): Promise<Log[]> {
+  private async logs(from: number, to: number, addresses: string[], only?: (e: Endpoint) => boolean): Promise<(Log & { source: string })[]> {
     const filter = { address: this.chain.token, fromBlock: `0x${from.toString(16)}`, toBlock: `0x${to.toString(16)}`, topics: [TRANSFER_TOPIC, null, addresses] };
     try {
-      return (await this.pool.call<Log[]>("eth_getLogs", [filter], { only })).result;
+      const { result, source } = await this.pool.call<Log[]>("eth_getLogs", [filter], { only });
+      return result.map((l) => ({ ...l, source }));
     } catch (err) {
       if (from >= to || !/max results|response size|more than \d+ (results|logs)/i.test((err as Error).message)) throw err;
       const middle = Math.floor((from + to) / 2);
@@ -222,7 +232,7 @@ export class TokenWatcher {
     }
   }
 
-  private parse(l: Log, watched: Map<string, string>): Transfer | null {
+  private parse(l: Log & { source: string }, watched: Map<string, string>): Transfer | null {
     if (l.removed) return null;
     if (l.address.toLowerCase() !== this.chain.token) return null;
     if (l.topics.length !== 3 || l.topics[0]!.toLowerCase() !== TRANSFER_TOPIC) return null;
@@ -239,6 +249,7 @@ export class TokenWatcher {
       amount,
       block: Number(l.blockNumber),
       time: l.blockTimestamp ? Number(l.blockTimestamp) * 1000 : 0,
+      source: l.source,
     };
   }
 
@@ -250,10 +261,17 @@ export class TokenWatcher {
   async recheck(t: Transfer, receipts = new Map<string, Receipt>()): Promise<void> {
     if (this.pool.endpoints.length < 2) return;
     let receipt: Receipt | null = receipts.get(t.txHash) ?? null;
-    for (const ep of receipt ? [] : this.pool.endpoints.slice(1)) {
+    // Not the one the transfer was read from. A spare source confirms itself only when no other answers.
+    const [first] = this.pool.endpoints;
+    const others = this.pool.endpoints.filter((e) => e.name !== t.source);
+    const spare = this.pool.endpoints.filter((e) => e.name === t.source && e !== first);
+    let unknown = false; // another source answered that there is no such transaction
+    for (const ep of receipt ? [] : [...others, ...spare]) {
+      if (unknown && spare.includes(ep)) break;
       try {
         receipt = await this.pool.callSource<Receipt | null>(ep.name, "eth_getTransactionReceipt", [this.rpcHash(t.txHash)]);
         if (receipt) break;
+        unknown = true;
       } catch {
         // try the next one
       }
@@ -437,17 +455,21 @@ export class TokenWatcher {
           t.block,
           status === "confirmed" ? 1 : 0,
           status === "confirmed" ? t.time : null,
-          now,
+          now + Date.now() - this.passBegan, // when it was written, not when the pass began: a collection may have started in between
           initialAml(this.db),
           this.testnet,
         );
       this.log(`${this.chain.network}: ${status} ${t.amount} to ${t.to} (tx ${t.txHash})`);
     } else if (status === "confirmed" && existing.status !== "confirmed") {
+      // Everything the second source checked, not only the status: the unfinalized transfer came from one source
+      // and one fork, and the final one under the same id may carry another amount, recipient or sender.
       this.db
         .prepare(
-          "UPDATE payments SET status = 'confirmed', confirmations = 1, confirmed_at = ?, block_height = ?, seen_at = MIN(seen_at, ?) WHERE id = ?",
+          `UPDATE payments SET status = 'confirmed', confirmations = 1, confirmed_at = ?, block_height = ?, seen_at = MIN(seen_at, ?),
+             aml = CASE WHEN from_address IS ? THEN aml ELSE ? END,
+             invoice_id = ?, deposit_id = ?, address = ?, from_address = ?, amount = ?, usd_cents = ? WHERE id = ?`,
         )
-        .run(t.time, t.block, t.time, id);
+        .run(t.time, t.block, t.time, t.from, initialAml(this.db), owner?.invoice_id ?? null, owner?.deposit_id ?? null, t.to, t.from, t.amount.toString(), usdCents, id);
       this.log(`${this.chain.network}: confirmed ${t.amount} to ${t.to} (tx ${t.txHash})`);
     } else {
       return null;

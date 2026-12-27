@@ -7,7 +7,7 @@ import { countRequest } from "../chain/source-stats.js";
 import { getRules, sweepThresholdCents } from "../invoices/rules.js";
 import { notify } from "../notify/telegram.js";
 import { sweepReview } from "../notify/messages.js";
-import { energyProvider, getEnergy, rentAmount } from "./energy.js";
+import { energyProvider, getEnergy, rentAmount, type EnergySettings } from "./energy.js";
 import {
   createSweep,
   getCollectAddress,
@@ -230,8 +230,7 @@ export class TronSweeper {
         const { energy, energyFee } = await this.transferEnergy(s);
         const quote = await energyProvider(this.db, settings).quoteSun(rentAmount(energy), s.address);
         const burn = BigInt(energy) * energyFee;
-        const cap = BigInt(Math.round(Number(settings.maxTrx) * 1e6));
-        if (quote < burn && quote <= cap) mode = "rent";
+        if (this.worthRenting(quote, { energy, energyFee }, settings)) mode = "rent";
         this.log(`usdt_trc20 sweep ${s.id}: energy ${energy}, rent ${fromUnits(quote, 6)} TRX vs burn ${fromUnits(burn, 6)} TRX -> ${mode}`);
       } catch (err) {
         this.log(`usdt_trc20 sweep ${s.id}: rental quote failed, burning: ${(err as Error).message}`);
@@ -240,6 +239,11 @@ export class TronSweeper {
     updateSweep(this.db, s.id, { energy_order: mode }, now);
     s.energy_order = mode;
     return mode;
+  }
+
+  /** Cheaper than burning, and within what the merchant agreed to pay for one rental. */
+  private worthRenting(quote: bigint, need: { energy: number; energyFee: bigint }, settings: EnergySettings): boolean {
+    return quote < BigInt(need.energy) * need.energyFee && quote <= BigInt(Math.round(Number(settings.maxTrx) * 1e6));
   }
 
   /**
@@ -261,7 +265,11 @@ export class TronSweeper {
       if (!settings) return fallBack("turned off");
       let energy: number;
       try {
-        energy = (await this.transferEnergy(s)).energy;
+        const need = await this.transferEnergy(s);
+        energy = need.energy;
+        // Asked again: the wallet may need more energy than when renting was chosen, before the top-up.
+        const quote = await energyProvider(this.db, settings).quoteSun(rentAmount(energy), s.address);
+        if (!this.worthRenting(quote, need, settings)) return fallBack(`now costs ${fromUnits(quote, 6)} TRX`);
       } catch (err) {
         return fallBack(`estimate failed: ${(err as Error).message}`);
       }

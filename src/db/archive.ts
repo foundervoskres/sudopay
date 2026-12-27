@@ -127,6 +127,8 @@ export function applyPendingRestore(dataDir: string, dbFile: string, backupDir: 
  * before the first address of a network has no counter for it yet.
  */
 export function skipAddressIndexes(db: DB, by = 1000): void {
+  // Copies older than USDT addresses have no counters: nothing was given out from the seed yet.
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'key_counters'").get()) return;
   const families = ["tron", "evm"];
   for (const coin of ["btc", "ltc"] as const) {
     const key = getXpubText(db, coin);
@@ -134,6 +136,16 @@ export function skipAddressIndexes(db: DB, by = 1000): void {
   }
   for (const family of families) db.prepare("INSERT OR IGNORE INTO key_counters (family, next_index) VALUES (?, 0)").run(family);
   db.prepare("UPDATE key_counters SET next_index = next_index + ?").run(by);
+}
+
+/**
+ * Right after the files are swapped and before anything that can fail: the next start doesn't know there was a
+ * restore. Sessions ended since the copy was made (a changed password, a stolen browser) must not come back.
+ */
+export function afterRestore(db: DB): void {
+  dropTriggers(db);
+  skipAddressIndexes(db);
+  db.prepare("DELETE FROM sessions").run();
 }
 
 /** SudoPay has no triggers of its own: one in a restored file was put there to undo what the server writes. */

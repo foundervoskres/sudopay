@@ -10,7 +10,7 @@ import { setXpub } from "../src/chain/merchant-xpub.js";
 import { migrate, openDb, type DB } from "../src/db/index.js";
 import { setSetting } from "../src/db/settings.js";
 import { issueAddress } from "../src/invoices/addresses.js";
-import { depositAddress } from "../src/invoices/deposits.js";
+import { depositAddress, settlePayments } from "../src/invoices/deposits.js";
 import { saveRules } from "../src/invoices/rules.js";
 import { createInvoice, getInvoiceRow, invoiceToApi } from "../src/invoices/service.js";
 
@@ -152,4 +152,52 @@ it("switched to test mode in the middle of a pass: the block it reads still coun
   await tick(w, T0 + 3 * MIN);
   expect(db.prepare("SELECT block FROM chain_cursors WHERE mode = 'mainnet'").pluck().get()).toBe(101);
   expect(db.prepare("SELECT address FROM payments").pluck().all()).toEqual([address]);
+});
+
+it("a transfer that waited for days to be mined is worth what the coin is worth now", async () => {
+  const w = watcher();
+  await tick(w, T0);
+  const { id, address } = invoice();
+  const dep = depositAddress(db, keys, "u", "btc", T0);
+  markCheckoutOpen(id, T0 + MIN); markCheckoutOpen(dep.id, T0 + MIN);
+  c.txs.push({ address, sats: 500_000, seen: T0 + MIN }, { address: dep.address, sats: 500_000, seen: T0 + MIN });
+  await tick(w, T0 + MIN);
+  const D = 5 * 24 * 60 * MIN;
+  rate("70000", T0 + D);
+  c.txs.forEach((t) => (t.block = 101));
+  mine(T0 + D); mine(T0 + D + MIN);
+  await tick(w, T0 + D + 2 * MIN);
+  settlePayments(db);
+  const inv = invoiceToApi(db, id);
+  expect([inv.status, inv.received]).toEqual(["underpaid", "350.00"]);
+  expect(db.prepare("SELECT credited_cents FROM payments WHERE deposit_id IS NOT NULL").pluck().get()).toBe(35_000);
+});
+
+it("a payment made before any source answered for the first time is found", async () => {
+  const { id, address } = invoice();
+  await expect(tick(watcher((async () => { throw new Error("down"); }) as typeof fetch), T0)).rejects.toThrow();
+  c.txs.push({ address, sats: 500_000, seen: T0 + MIN, block: 101 });
+  mine(T0 + 5 * MIN); mine(T0 + 10 * MIN);
+  const w = watcher();
+  await tick(w, T0 + 11 * MIN);
+  for (let i = 1; i < 5; i++) { mine(T0 + (10 + i) * MIN); await tick(w, T0 + (11 + i) * MIN); }
+  mine(T0 + 26 * 60 * MIN); await tick(w, T0 + 26 * 60 * MIN);
+  expect(getInvoiceRow(db, id)!.status).toBe("paid");
+});
+
+it("an unconfirmed transfer in a free network doesn't take the fee off the confirmed one", async () => {
+  saveRules(db, { enabledNetworks: ["btc", "usdt_trc20"], clientPaysNetworkFee: true, networkFeeOverride: { btc: "0", usdt_trc20: "8" } });
+  db.prepare("INSERT INTO rates VALUES ('TRX','0.3','{}',?)").run(T0);
+  const w = watcher();
+  await tick(w, T0);
+  const { id } = createInvoice(db, { amountCents: 500 }, T0);
+  const tron = issueAddress(db, keys, id, "usdt_trc20", T0);
+  const btc = issueAddress(db, keys, id, "btc", T0 + 1);
+  db.prepare("INSERT INTO chain_cursors (network, mode, block, block_time, updated_at) VALUES ('usdt_trc20','mainnet',1,?,?)").run(T0, T0);
+  db.prepare("INSERT INTO payments (id, invoice_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, confirmations, confirmed_at, created_at, aml) VALUES ('t', ?, 'usdt_trc20', ?, 't', 0, '5000000', 500, 'confirmed', ?, 1, ?, ?, 'off')").run(id, tron, T0 + MIN, T0 + MIN, T0 + MIN);
+  await tick(w, T0 + MIN);
+  markCheckoutOpen(id, T0 + 2 * MIN);
+  c.txs.push({ address: btc, sats: 5_100, seen: T0 + 2 * MIN });
+  await tick(w, T0 + 2 * MIN);
+  expect(getInvoiceRow(db, id)!.status).not.toBe("paid");
 });
