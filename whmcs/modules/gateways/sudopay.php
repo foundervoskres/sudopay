@@ -76,7 +76,7 @@ function sudopay_link($params)
 /** Shared by the button and the callback. A class, so no helper is taken for a WHMCS module function. */
 class SudoPayWhmcs
 {
-    const VERSION = '1.0.1';
+    const VERSION = '1.0.2';
 
     /** Signature tolerance, the same as in the SudoPay docs. */
     const TOLERANCE_SEC = 300;
@@ -97,6 +97,32 @@ class SudoPayWhmcs
             return false;
         }
         return hash_equals(hash_hmac('sha256', $t . '.' . $body, $secret), $v1);
+    }
+
+    /** Where a client comes back to after paying: says which WHMCS and which invoice a payment was made for. */
+    public static function returnUrl($invoiceId)
+    {
+        $system = localAPI('GetConfigurationValue', array('setting' => 'SystemURL'));
+        return rtrim(isset($system['value']) ? $system['value'] : '', '/') . '/viewinvoice.php?id=' . (int) $invoiceId . '&paymentsuccess=true';
+    }
+
+    /** Another WHMCS on the same SudoPay has invoices with the same numbers. Moving to https or www keeps it ours. */
+    public static function isOurs(array $invoice, $invoiceId)
+    {
+        $plain = function ($url) {
+            return preg_replace('~^https?://(www\.)?~i', '', $url);
+        };
+        return isset($invoice['success_url']) && is_string($invoice['success_url'])
+            && $plain($invoice['success_url']) === $plain(self::returnUrl($invoiceId));
+    }
+
+    /** What the client's invoices are in, like "EUR"; empty when WHMCS doesn't say. */
+    public static function currency($userId)
+    {
+        $client = localAPI('GetClientsDetails', array('clientid' => $userId, 'stats' => false));
+        // Older WHMCS versions answer without the "client" level.
+        $code = isset($client['client']['currency_code']) ? $client['client']['currency_code'] : (isset($client['currency_code']) ? $client['currency_code'] : '');
+        return strtoupper((string) $code);
     }
 
     public static function base(array $gateway)

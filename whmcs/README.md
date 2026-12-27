@@ -51,13 +51,14 @@ To try it with test coins, switch SudoPay to test mode first. The Gateway Log wi
 - **Not paid in time:** the invoice stays unpaid and the client can press Pay again. Money that arrives within a day after that still counts.
 - **Paid twice** (two SudoPay invoices, or crypto after another way to pay): recorded once; the Gateway Log says "Paid twice: check whether to return it".
 - **The invoice grew after the client pressed Pay:** what the client paid is recorded and the rest stays due.
+- **The payment doesn't belong to the invoice** (it was made in another currency, or by another WHMCS on the same SudoPay): nothing is recorded, and the Gateway Log says why. If you changed the WHMCS address or the client's currency in between, record it by hand.
 
 ## What the module sends and receives
 
 The module talks to one service: the SudoPay server whose address you enter in the settings, your own or one hosted at sudopay.app. Without it there is nothing to pay with.
 
 - **When a client presses Pay,** it asks SudoPay for the open invoices of this WHMCS invoice, and if there is none for the same amount, creates one with: the balance due and its currency, the WHMCS invoice id (as `order_id` and in `metadata`), the text "Invoice #1042", and links back to the invoice.
-- **SudoPay calls the webhook URL** when the invoice changes. The module believes only calls signed with your signing secret (`SudoPay-Signature`: HMAC-SHA256 of the body, at most 5 minutes old), and records a payment only on `invoice.paid`. A call without a valid signature gets `400` and a line in the Gateway Log.
+- **SudoPay calls the webhook URL** when the invoice changes. The module believes only calls signed with your signing secret (`SudoPay-Signature`: HMAC-SHA256 of the body, at most 5 minutes old), and records a payment only on `invoice.paid`, for this WHMCS and in the invoice's currency. A call without a valid signature gets `400` and a line in the Gateway Log.
 
 The client's name, email and address are not sent. The client pays on a page of that SudoPay server. Code and documentation: [github.com/foundervoskres/sudopay](https://github.com/foundervoskres/sudopay). For the hosted version: [terms](https://sudopay.app/terms), [privacy](https://sudopay.app/privacy).
 
@@ -65,6 +66,7 @@ The client's name, email and address are not sent. The client pays on a page of 
 
 - Invoices in SudoPay are in USD. If an invoice is in another currency, SudoPay converts the price at a fresh rate (needs SudoPay 1.3.0 or newer). When it has no reliable rate for the currency, the client sees "Crypto payment is not available right now".
 - Refunds are sent by you from your own wallet. The module can't return money: mark the refund in SudoPay and record it in WHMCS without processing.
+- Use one SudoPay for one shop: it has one webhook URL, so a second shop on it never hears of its payments.
 - Needs WHMCS 8 or newer and PHP 7.4 or newer with curl.
 
 ## Questions

@@ -22,6 +22,9 @@ import { deliverDue, getWebhookConfig, resendEvent, sign } from "../src/webhooks
 
 const DOCKER = process.env.DOCKER ?? "docker";
 const PHP = process.env.PHP_IMAGE ?? "php:8.2-cli";
+/** How PHP in the container reaches SudoPay out here. On Linux (CI) it shares the network instead. */
+const linux = process.platform === "linux";
+const here = linux ? "127.0.0.1" : "host.docker.internal";
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 interface Invoice { userid: number; status: string; total: number; balance: number }
@@ -66,7 +69,7 @@ const secret = getWebhookConfig(db).secret;
 fs.cpSync(path.join(repo, "test/whmcs-stub"), path.join(root, "whmcs"), { recursive: true });
 fs.cpSync(path.join(repo, "whmcs/modules"), path.join(root, "whmcs/modules"), { recursive: true });
 const wport = await freePort();
-const container = execFileSync(DOCKER, ["run", "-d", "--rm", "-p", `127.0.0.1:${wport}:8080`, "-v", `${path.join(root, "whmcs")}:/whmcs:ro`, "-w", "/whmcs", PHP, "php", "-d", "display_errors=0", "-d", "log_errors=1", "-d", "error_reporting=-1", "-S", "0.0.0.0:8080"])
+const container = execFileSync(DOCKER, ["run", "-d", "--rm", ...(linux ? ["--network", "host"] : ["-p", `127.0.0.1:${wport}:8080`]), "-v", `${path.join(root, "whmcs")}:/whmcs:ro`, "-w", "/whmcs", PHP, "php", "-d", "display_errors=0", "-d", "log_errors=1", "-d", "error_reporting=-1", "-S", linux ? `127.0.0.1:${wport}` : "0.0.0.0:8080"])
   .toString()
   .trim();
 const whmcs = `http://127.0.0.1:${wport}`;
@@ -90,7 +93,7 @@ for (let i = 0; !(await fetch(`${whmcs}/state.php`).then(() => true, () => false
 await change((s) => {
   Object.assign(s, {
     config: { SystemURL: `${whmcs}/` },
-    gateway: { active: true, serverUrl: `http://host.docker.internal:${sport}/`, apiKey, webhookSecret: secret },
+    gateway: { active: true, serverUrl: `http://${here}:${sport}/`, apiKey, webhookSecret: secret },
     clients: { 1: { currency_code: "USD" }, 2: { currency_code: "EUR" } },
     invoices: {},
     transactions: [],
@@ -111,6 +114,8 @@ const press = async (id: number, k = key(id)) => {
   const res = await fetch(`${callback}?invoice=${id}&key=${k}`, { redirect: "manual" });
   return { status: res.status, to: res.headers.get("location") ?? "", text: await res.text() };
 };
+/** Where a client comes back to: says which WHMCS and which invoice a payment was made for. */
+const returnTo = (id: number, base = whmcs) => `${base}/viewinvoice.php?id=${id}&paymentsuccess=true`;
 const sudopayId = (to: string) => to.split("/pay/")[1]!;
 let index = 0;
 /** A transfer as the watchers record it; returns the invoice's new status. */
@@ -182,7 +187,7 @@ try {
 
   // Signatures.
   await invoice(1006, 99);
-  const forged = JSON.stringify({ id: "evt_forged", type: "invoice.paid", created_at: new Date().toISOString(), data: { invoice: { id: "inv_forged", status: "paid", amount: "99.00", price: null, metadata: { whmcs_invoice: 1006 } } } });
+  const forged = JSON.stringify({ id: "evt_forged", type: "invoice.paid", created_at: new Date().toISOString(), data: { invoice: { id: "inv_forged", status: "paid", amount: "99.00", price: null, metadata: { whmcs_invoice: 1006 }, success_url: returnTo(1006) } } });
   is("no signature: 400", await post(forged), 400);
   is("signed with another secret: 400", await post(forged, sign("whsec_other", forged, now())), 400);
   is("an old signature: 400", await post(forged, sign(secret, forged, now() - 600)), 400);
@@ -239,6 +244,37 @@ try {
   const rest = getInvoiceRow(db, sudopayId((await press(1005)).to))!;
   is("Pay again: an invoice for the rest", [rest.id !== g, rest.amount_cents], [true, 3000]);
 
+  // A payment counts only for the WHMCS, the invoice and the currency it was made for.
+  await invoice(1011, 100, 3);
+  await change((s) => void (s.clients[3] = { currency_code: "EUR" }));
+  const c = sudopayId((await press(1011)).to);
+  await change((s) => void (s.clients[3] = { currency_code: "USD" }));
+  transfer(c, 10800);
+  await deliver();
+  is("the client's currency changed since: logged, not recorded", [(await paidOf(1011)).length, (await whmcsInvoice(1011)).status, (await lastLog()).status], [0, "Unpaid", "Paid in another currency than the invoice: record it by hand"]);
+  const back = sudopayId((await press(1011)).to);
+  is("and Pay makes an invoice in the new currency", [back !== c, getInvoiceRow(db, back)!.currency], [true, null]);
+
+  await invoice(1012, 40);
+  const paidEventFor = (more: object) => JSON.stringify({ id: "evt_o", type: "invoice.paid", data: { invoice: { id: "inv_other", status: "paid", amount: "40.00", price: null, metadata: { whmcs_invoice: 1012 }, ...more } } });
+  const elsewhere = [{ success_url: returnTo(1012, "https://other.example.com") }, { success_url: returnTo(1001) }, { success_url: null }, {}];
+  for (const more of elsewhere) await post(paidEventFor(more), sign(secret, paidEventFor(more), now()));
+  is("made for another WHMCS or another invoice: not recorded", [(await paidOf(1012)).length, (await lastLog()).status], [0, "Made for another WHMCS or another address of this one: record it by hand if it is yours"]);
+  const theirs = await app.inject({ method: "POST", url: "/v1/invoices", headers: { authorization: `Bearer ${apiKey}` }, payload: { amount: "40.00", order_id: "1012", metadata: { whmcs_invoice: 1012 }, success_url: returnTo(1012, "https://other.example.com") } });
+  const own = await press(1012);
+  is("Pay never leads to another WHMCS's invoice with the same number", [own.status, own.to !== theirs.json().checkout_url], [303, true]);
+  await change((s) => void (s.config.SystemURL = `${whmcs.replace("http:", "https:")}/`));
+  transfer(sudopayId(own.to), 4000);
+  await deliver();
+  is("WHMCS moved to https meanwhile: still its own payment", (await paidOf(1012)).map((t) => t.amount), ["40.00"]);
+  await change((s) => void (s.config.SystemURL = `${whmcs}/`));
+
+  // WHMCS can't say what the invoice is: nothing is recorded blindly, SudoPay calls again.
+  await invoice(1013, 7);
+  await change((s) => void (s.invoices[1013]!.userid = 99));
+  const blind = JSON.stringify({ id: "evt_b", type: "invoice.paid", data: { invoice: { id: "inv_blind", status: "paid", amount: "7.00", price: null, metadata: { whmcs_invoice: 1013 }, success_url: returnTo(1013) } } });
+  is("no currency from WHMCS: call again", [await post(blind, sign(secret, blind, now())), (await paidOf(1013)).length], [503, 0]);
+
   // SudoPay in test mode: the owner sees that it works, and nobody gets a service for free coins.
   const mode = (testnet: boolean) => app.inject({ method: "PUT", url: "/api/admin/networks", cookies: { [SESSION_COOKIE]: session }, payload: { testnet } });
   await mode(true);
@@ -259,7 +295,7 @@ try {
   await invoice(1007, 0.5);
   const small = await press(1007);
   is("too small: the client sees why", [small.status, small.text.includes("Minimum amount")], [503, true]);
-  await change((s) => void (s.gateway.serverUrl = "http://host.docker.internal:1"));
+  await change((s) => void (s.gateway.serverUrl = `http://${here}:1`));
   await invoice(1008, 15);
   const down = await press(1008);
   is("SudoPay is down: a plain message", [down.status, down.text.includes("not available right now"), (await lastLog()).status], [503, true, "No SudoPay invoice made"]);

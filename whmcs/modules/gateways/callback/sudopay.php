@@ -86,6 +86,12 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST') 
         exit;
     }
 
+    if (!SudoPayWhmcs::isOurs($invoice, $whmcsId)) {
+        logTransaction($gateway['name'], $log, 'Made for another WHMCS or another address of this one: record it by hand if it is yours');
+        http_response_code(200);
+        exit;
+    }
+
     $whmcsId = checkCbInvoiceID((int) $whmcsId, $gateway['name']);
     // The SudoPay invoice id is the transaction id: a repeated call stops here.
     checkCbTransID($invoice['id']);
@@ -94,6 +100,18 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST') 
     if (isset($current['status']) && $current['status'] === 'Paid') {
         // Paid twice, by crypto or another way: the money is in your wallet, WHMCS is not told twice.
         logTransaction($gateway['name'], $log, 'Paid twice: check whether to return it');
+        http_response_code(200);
+        exit;
+    }
+    $currency = isset($current['userid']) ? SudoPayWhmcs::currency($current['userid']) : '';
+    if ($currency === '') {
+        // Not 2xx: SudoPay calls again.
+        logTransaction($gateway['name'], $log, 'WHMCS did not say the currency of this invoice');
+        http_response_code(503);
+        exit;
+    }
+    if ($price['currency'] !== $currency) {
+        logTransaction($gateway['name'], $log, 'Paid in another currency than the invoice: record it by hand');
         http_response_code(200);
         exit;
     }
@@ -127,8 +145,8 @@ if ($invoiceId <= 0 || !hash_equals(SudoPayWhmcs::payKey($gateway, $invoiceId), 
     $page(403, 'This payment link is not valid. Open the invoice again and press the button there.', null);
 }
 
-$system = localAPI('GetConfigurationValue', array('setting' => 'SystemURL'));
-$back = rtrim(isset($system['value']) ? $system['value'] : '', '/') . '/viewinvoice.php?id=' . $invoiceId;
+$success = SudoPayWhmcs::returnUrl($invoiceId);
+$back = str_replace('&paymentsuccess=true', '', $success);
 $whmcs = localAPI('GetInvoice', array('invoiceid' => $invoiceId));
 if (!isset($whmcs['result']) || $whmcs['result'] !== 'success') {
     $page(404, 'Invoice not found.', null);
@@ -137,10 +155,7 @@ $amount = number_format((float) $whmcs['balance'], 2, '.', '');
 if ($whmcs['status'] !== 'Unpaid' || (float) $amount <= 0) {
     $go($back);
 }
-$client = localAPI('GetClientsDetails', array('clientid' => $whmcs['userid'], 'stats' => false));
-// Older WHMCS versions answer without the "client" level.
-$currency = isset($client['client']['currency_code']) ? $client['client']['currency_code'] : (isset($client['currency_code']) ? $client['currency_code'] : '');
-$currency = strtoupper((string) $currency);
+$currency = SudoPayWhmcs::currency($whmcs['userid']);
 
 $fail = function ($code, $message) use ($gateway, $invoiceId, $page, $back) {
     logTransaction($gateway['name'], array('whmcs_invoice' => $invoiceId, 'error' => $code . ': ' . $message), 'No SudoPay invoice made');
@@ -158,7 +173,8 @@ if (isset($known['error'])) {
 }
 $ours = 0;
 foreach (isset($known['data']) && is_array($known['data']) ? $known['data'] : array() as $inv) {
-    if (!isset($inv['metadata']['whmcs_invoice']) || (string) $inv['metadata']['whmcs_invoice'] !== (string) $invoiceId) {
+    if (!isset($inv['metadata']['whmcs_invoice']) || (string) $inv['metadata']['whmcs_invoice'] !== (string) $invoiceId
+        || !SudoPayWhmcs::isOurs($inv, $invoiceId)) {
         continue;
     }
     $ours++;
@@ -174,13 +190,13 @@ $body = array(
     'order_id' => (string) $invoiceId,
     'description' => 'Invoice #' . (isset($whmcs['invoicenum']) && $whmcs['invoicenum'] !== '' ? $whmcs['invoicenum'] : $invoiceId),
     'metadata' => array('whmcs_invoice' => $invoiceId),
-    'success_url' => $back . '&paymentsuccess=true',
+    'success_url' => $success,
     'cancel_url' => $back,
 );
 if ($currency !== 'USD') {
     $body['currency'] = $currency;
 }
-$created = SudoPayWhmcs::request($gateway, 'POST', '/v1/invoices', $body, 'whmcs-' . $invoiceId . '-' . $ours . '-' . $amount . $currency);
+$created = SudoPayWhmcs::request($gateway, 'POST', '/v1/invoices', $body, 'whmcs-' . substr(sha1($success), 0, 8) . '-' . $invoiceId . '-' . $ours . '-' . $amount . $currency);
 if (isset($created['error'])) {
     $fail($created['error']['code'], $created['error']['message']);
 }

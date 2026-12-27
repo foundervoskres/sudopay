@@ -48,6 +48,9 @@ function localAPI($command, $values = array(), $adminUser = '')
                 'total' => number_format($i['total'], 2, '.', ''), 'balance' => number_format($i['balance'], 2, '.', ''),
             );
         case 'GetClientsDetails':
+            if (!isset($s['clients'][(string) $values['clientid']])) {
+                return array('result' => 'error', 'message' => 'Client Not Found');
+            }
             return array('result' => 'success', 'client' => array('id' => $values['clientid'], 'currency_code' => $s['clients'][(string) $values['clientid']]['currency_code']));
     }
     return array('result' => 'error', 'message' => 'Unknown command ' . $command);
