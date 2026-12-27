@@ -4,6 +4,8 @@
  * In any test shop with WooCommerce and the plugin on (it creates orders and changes settings):
  *
  *   wp eval-file test/woocommerce.php
+ *
+ * or test/woocommerce.sh, which makes such a shop in Docker.
  */
 
 $sudopay = array();  // invoices by id, as SudoPay would return them
@@ -13,6 +15,7 @@ $converts = null;    // currencies SudoPay has rates for; null: it doesn't know 
 
 update_option( 'woocommerce_currency', 'USD' );
 $gateway = WC()->payment_gateways()->payment_gateways()['sudopay'];
+$gateway->init_settings(); // a fresh shop has none yet
 $gateway->settings = array_merge( $gateway->settings, array( 'enabled' => 'yes', 'url' => 'https://pay.test/', 'api_key' => 'sk_test' ) );
 $gateway->enabled  = 'yes';
 
@@ -38,7 +41,9 @@ add_filter(
 				return $reply( 422, array( 'error' => array( 'code' => 'amount_too_small', 'message' => 'Minimum amount is $1.00' ) ) );
 			}
 			$id             = 'inv_' . wp_generate_password( 12, false );
-			$sudopay[ $id ] = $b + array( 'id' => $id, 'status' => 'new', 'checkout_url' => "https://pay.test/pay/$id", 'expires_at' => gmdate( 'c', time() + 1800 ) );
+			// Like SudoPay: everything in USD, the price as it was sent in "price".
+			$price          = isset( $b['currency'] ) ? array( 'amount' => $b['amount'], 'currency' => $b['currency'], 'rate' => '1.1' ) : null;
+			$sudopay[ $id ] = array( 'price' => $price, 'sent' => $b ) + $b + array( 'id' => $id, 'status' => 'new', 'checkout_url' => "https://pay.test/pay/$id", 'expires_at' => gmdate( 'c', time() + 1800 ) );
 			return $reply( 201, $sudopay[ $id ] );
 		}
 		$id = basename( $url );
@@ -182,6 +187,22 @@ $is( 'the price goes as it is, with its currency', array( $sudopay[ $i ]['amount
 $is( 'pressing Pay again gives the same invoice', $invoice( $o ), $i );
 $hook( $i, 'paid' );
 $is( 'paid', $status( $o ), 'processing' );
+
+$recoin = function ( $order_id, $currency ) {
+	$x = wc_get_order( $order_id );
+	$x->set_currency( $currency );
+	$x->save();
+};
+$o = $order( '100.00' );
+$recoin( $o, 'EUR' );
+$i = $invoice( $o );
+$recoin( $o, 'USD' );
+$second = $invoice( $o );
+$is( 'the same number in another currency: a new invoice', array( $second !== $i, isset( $sudopay[ $second ]['sent']['currency'] ) ), array( true, false ) );
+$hook( $i, 'paid' );
+$is( 'paid in the old currency: does not close the order', array( $status( $o ), wc_get_order( $o )->get_transaction_id() ), array( 'on-hold', '' ) );
+$hook( $second, 'paid' );
+$is( 'paid in the right one: does', $status( $o ), 'processing' );
 delete_transient( 'sudopay_currencies' );
 update_option( 'woocommerce_currency', 'USD' );
 

@@ -123,7 +123,8 @@ class SudoPay_Gateway extends WC_Payment_Gateway {
 
 		// A live invoice is used again, at the rate it was made with.
 		foreach ( $known as $inv ) {
-			if ( $inv['total'] === $order->get_total() && in_array( $inv['status'], array( 'new', 'pending' ), true ) && $inv['expires'] > time() + 2 * MINUTE_IN_SECONDS ) {
+			// Invoices made before 1.0.2 don't say their currency; sync() checks it anyway.
+			if ( $inv['total'] === $order->get_total() && ( $inv['currency'] ?? $currency ) === $currency && in_array( $inv['status'], array( 'new', 'pending' ), true ) && $inv['expires'] > time() + 2 * MINUTE_IN_SECONDS ) {
 				return $this->go( $inv['url'] );
 			}
 		}
@@ -144,7 +145,7 @@ class SudoPay_Gateway extends WC_Payment_Gateway {
 			'/v1/invoices',
 			$body,
 			// A lost answer must not make a second invoice.
-			$order->get_order_key() . '-' . count( $known ) . '-' . $amount
+			$order->get_order_key() . '-' . count( $known ) . '-' . $amount . $currency
 		);
 		if ( is_wp_error( $inv ) ) {
 			wc_get_logger()->error( 'Order ' . $order->get_id() . ': ' . $inv->get_error_message(), array( 'source' => 'sudopay' ) );
@@ -157,10 +158,11 @@ class SudoPay_Gateway extends WC_Payment_Gateway {
 		}
 
 		$known[ $inv['id'] ] = array(
-			'status'  => $inv['status'],
-			'total'   => $order->get_total(),
-			'url'     => $inv['checkout_url'],
-			'expires' => strtotime( $inv['expires_at'] ),
+			'status'   => $inv['status'],
+			'total'    => $order->get_total(),
+			'currency' => $currency,
+			'url'      => $inv['checkout_url'],
+			'expires'  => strtotime( $inv['expires_at'] ),
 		);
 		$order->update_meta_data( self::META, $known );
 		$order->save();
@@ -233,9 +235,9 @@ class SudoPay_Gateway extends WC_Payment_Gateway {
 				if ( $order->is_paid() || $order->get_transaction_id() ) {
 					/* translators: %s: invoice id */
 					$order->add_order_note( sprintf( __( 'SudoPay: one more payment came for this order, invoice %s. Check whether to return it.', 'sudopay-crypto-payments-for-woocommerce' ), $link ) );
-				} elseif ( $total !== $order->get_total() ) {
+				} elseif ( $total !== $order->get_total() || ( $inv['price']['currency'] ?? 'USD' ) !== $order->get_currency() ) {
 					/* translators: 1: amount, 2: invoice id */
-					$order->update_status( 'on-hold', sprintf( __( 'SudoPay: $%1$s is paid, but the order total has changed since. Invoice %2$s.', 'sudopay-crypto-payments-for-woocommerce' ), $inv['amount'], $link ) );
+					$order->update_status( 'on-hold', sprintf( __( 'SudoPay: $%1$s is paid, but the order total or currency has changed since. Invoice %2$s.', 'sudopay-crypto-payments-for-woocommerce' ), $inv['amount'], $link ) );
 				} else {
 					/* translators: 1: amount, 2: invoice id */
 					$order->add_order_note( sprintf( __( 'SudoPay: $%1$s is paid, invoice %2$s.', 'sudopay-crypto-payments-for-woocommerce' ), $inv['amount'], $link ) );

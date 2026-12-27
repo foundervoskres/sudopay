@@ -4,7 +4,7 @@ Tags: crypto, usdt, bitcoin, payment gateway, woocommerce
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -71,6 +71,9 @@ The plugin talks to one service: the SudoPay server whose address you enter in t
 The customer's name, email and address are not sent. The customer pays on a page of that SudoPay server. Code and documentation: [github.com/foundervoskres/sudopay](https://github.com/foundervoskres/sudopay). For the hosted version: [terms](https://sudopay.app/terms), [privacy](https://sudopay.app/privacy).
 
 == Changelog ==
+
+= 1.0.2 =
+* If the order's currency changes after the customer pressed Pay, the payment no longer completes the order by itself: it goes "On hold" with a note.
 
 = 1.0.1 =
 * Payments with test coins (SudoPay in test mode) no longer mark an order paid: they only leave a note. This check needs SudoPay 1.3.1 or newer.
