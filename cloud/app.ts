@@ -13,6 +13,7 @@ import { html, LETTER, LOCK, OOPS, page, SHOP, type Html } from "./html.js";
 import { contact, legal, LEGAL_PAGES } from "./legal.js";
 import { LANGS, letters, pages, type Lang, type PageError } from "./texts.js";
 import { alertAdmin, checkShop, news, type Deps } from "./watch.js";
+import type { Mail } from "./mail.js";
 
 const HOUR = 3_600_000;
 /** me+1@ and me+2@ are one mailbox, and one mailbox has one shop. */
@@ -160,11 +161,12 @@ export function buildCloud(d: Deps): FastifyInstance {
     if (!name.success) throw new Refused("name");
     limitLetters(req, email.data);
     const existing = shopByEmail(db, email.data);
-    // The page says the same either way, so nobody learns who is registered here.
+    // The page says the same either way, so nobody learns who is registered here: the name is judged first.
+    const named = shopByName(db, name.data);
+    if (RESERVED.has(name.data) || (named && named.id !== existing?.id)) throw new Refused("taken");
+    if (!named && allShops(db).length >= cfg.maxShops) throw new Refused("full");
     if (existing?.set_up) await d.mail(email.data, letters[langOf(req)].already(`${shopUrl(cfg, existing.name)}/login`, `${cfg.url}/reset`));
     else {
-      if (!existing && (RESERVED.has(name.data) || shopByName(db, name.data))) throw new Refused("taken");
-      if (!existing && allShops(db).length >= cfg.maxShops) throw new Refused("full");
       await d.mail(email.data, letters[langOf(req)].signup(makeLink({ kind: "signup", email: email.data, name: existing?.name ?? name.data, lang: langOf(req) }, 24 * HOUR)));
     }
     return sent(req, reply, pages[langOf(req)].sentTo, email.data, "/");
@@ -246,8 +248,10 @@ export function buildCloud(d: Deps): FastifyInstance {
     const shop = shopByEmail(db, email.data);
     const lang = langOf(req);
     // Before the wizard is finished there is no password yet: the link to the wizard again.
-    if (shop && !shop.set_up) await d.mail(shop.email, letters[lang].signup(makeLink({ kind: "signup", email: shop.email, name: shop.name, lang }, 24 * HOUR)));
-    else if (shop) await d.mail(shop.email, letters[lang].reset(makeLink({ kind: "reset", email: shop.email, name: shop.name, lang }, HOUR)));
+    // Not waited for: a slower answer would tell that the address is registered here.
+    const send = (mail: Mail) => void d.mail(email.data, mail).catch((err: Error) => alertAdmin(d, "Письмо не отправлено", err.message).catch(() => undefined));
+    if (shop && !shop.set_up) send(letters[lang].signup(makeLink({ kind: "signup", email: shop.email, name: shop.name, lang }, 24 * HOUR)));
+    else if (shop) send(letters[lang].reset(makeLink({ kind: "reset", email: shop.email, name: shop.name, lang }, HOUR)));
     return sent(req, reply, pages[langOf(req)].sentReset, email.data, "/reset");
   });
 

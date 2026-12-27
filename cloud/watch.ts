@@ -80,7 +80,7 @@ export async function checkShop(d: Deps, id: number, now = Date.now()): Promise<
   }
   // Never back to 0: a shop that worked and now answers from an empty volume must not be removed as unfinished.
   updateShop(db, id, { seen_at: now, set_up: status.set_up || shop.set_up ? 1 : 0 });
-  if (status.first_payment_at && !shop.first_payment_at) {
+  if (status.first_payment_at !== null && !shop.first_payment_at) {
     // The date is the shop's word. A shop moved here has old payments, and an owner can make one up in the future.
     const first = Math.min(now, Math.max(status.first_payment_at, shop.created_at));
     updateShop(db, id, { first_payment_at: first, paid_until: shop.paid_until ?? first + FREE_DAYS * DAY });
@@ -90,7 +90,7 @@ export async function checkShop(d: Deps, id: number, now = Date.now()): Promise<
   shop = shopById(db, id);
 
   // Only after the first real payment, so empty sign-ups don't cost us anything.
-  if (status.gas && status.first_payment_at) await fillGas(d, shop, status.gas, now);
+  if (status.gas && status.first_payment_at !== null) await fillGas(d, shop, status.gas, now);
   for (const s of status.stuck) {
     const key = `${shop.name}: деньги застряли (${s.network})`;
     const sum = `${fromUnits(BigInt(s.amount), NETWORKS[s.network].decimals)} ${NETWORKS[s.network].asset}`;

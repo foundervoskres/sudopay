@@ -509,3 +509,17 @@ it("a free shop that floods the shared disk is stopped, a paying one is only rep
   expect(stopped).toEqual(["coffee"]);
   expect(subjects("us")).toEqual(["coffee: занимает больше 1 ГБ", "tea: занимает больше 1 ГБ"]);
 });
+
+it("a first payment dated 1970 starts the free month too: a restored copy can say anything", async () => {
+  await newShop();
+  status = { ...OK, first_payment_at: 0 };
+  await checkAll(deps, T0);
+  expect(shopByName(db, "coffee")!.paid_until).toBeGreaterThan(0);
+});
+
+it("a name that is taken is refused to a registered address and to a new one alike", async () => {
+  await newShop();
+  updateShop(db, 1, { set_up: 1 });
+  const answers = [await post("/signup", { email: "coffee@example.com", name: "demo" }, "a"), await post("/signup", { email: "b@example.com", name: "demo" }, "b")];
+  expect(answers.map((a) => a.statusCode)).toEqual([400, 400]);
+});
