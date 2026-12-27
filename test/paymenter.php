@@ -47,8 +47,9 @@ $invoice = function (string $status = Invoice::STATUS_PENDING) use ($user) {
     }
     return $i->id;
 };
-$hook = function (int $id, array $more = [], string $type = 'invoice.paid') use ($gateway, $secret) {
-    $sp = $more + ['id' => 'inv_' . $id, 'amount' => '20.00', 'price' => null, 'metadata' => ['paymenter_invoice' => $id], 'payments' => []];
+$returnTo = fn (int $id) => route('invoices.show', Invoice::find($id)) . '?checkPayment=true';
+$hook = function (int $id, array $more = [], string $type = 'invoice.paid') use ($gateway, $secret, $returnTo) {
+    $sp = $more + ['id' => 'inv_' . $id, 'amount' => '20.00', 'price' => null, 'metadata' => ['paymenter_invoice' => $id], 'payments' => [], 'success_url' => $returnTo($id)];
     $body = json_encode(['id' => 'evt_' . $id, 'type' => $type, 'data' => ['invoice' => $sp]]);
     $t = time();
     $r = Request::create('/extensions/sudopay/webhook', 'POST', [], [], [], ['HTTP_SUDOPAY_SIGNATURE' => "t=$t,v1=" . hash_hmac('sha256', "$t.$body", $secret)], $body);
@@ -77,6 +78,18 @@ $is('and the log says why', end($said), 'warning SudoPay: test coins, the connec
 $i = $invoice(Invoice::STATUS_CANCELLED);
 $is('money for a cancelled invoice is recorded', [$hook($i), $after($i)], [200, ['cancelled', 1]]);
 $is('and the owner is warned', end($said), 'warning SudoPay: paid, but the invoice is cancelled: reopen it or return the money');
+
+$i = $invoice();
+$other = $invoice();
+$is('made for another Paymenter, another invoice or nobody knows whom: not recorded', [
+    $hook($i, ['success_url' => str_replace(parse_url($returnTo($i), PHP_URL_HOST), 'other.example.com', $returnTo($i))]),
+    $hook($i, ['success_url' => $returnTo($other)]),
+    $hook($i, ['success_url' => null]),
+    $after($i),
+], [200, 200, 200, ['pending', 0]]);
+$is('and the log says why', str_contains(end($said), 'made for another Paymenter'), true);
+$is('in another currency: not recorded', [$hook($i, ['price' => ['amount' => '20.00', 'currency' => 'EUR', 'rate' => '1.1']]), $after($i)], [200, ['pending', 0]]);
+$is('moved to https meanwhile: still its own', [$hook($i, ['success_url' => preg_replace('~^http:~', 'https:', $returnTo($i))]), $after($i)], [200, ['paid', 1]]);
 
 echo $failed ? "$failed failed\n" : "all passed\n";
 exit($failed ? 1 : 0);

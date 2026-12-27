@@ -51,6 +51,7 @@ To try it with test coins, switch SudoPay to test mode first. The log will show 
 - **Not paid in time:** the invoice stays unpaid and the client can pay again. Money that arrives within a day after that still counts.
 - **Paid twice** (two SudoPay invoices, or crypto after another way to pay): recorded once; the log says "paid twice, check whether to return it".
 - **The invoice grew after the client pressed Pay:** what the client paid is recorded and the rest stays due.
+- **The payment doesn't belong to the invoice** (it was made in another currency, or by another Paymenter on the same SudoPay): nothing is recorded, and the log says why. If you changed the Paymenter address in between, record it by hand.
 
 The log is Paymenter's own: `storage/logs/laravel-<date>.log`, lines starting with `SudoPay:`.
 
@@ -70,6 +71,7 @@ Refunds are sent by you from your own wallet. The extension can't return money: 
 ## Good to know
 
 - Invoices in SudoPay are in USD. If an invoice is in another currency, SudoPay converts the price at a fresh rate (needs SudoPay 1.3.0 or newer). When it has no reliable rate for the currency, the client sees "Crypto payment is not available right now".
+- Use one SudoPay for one shop: it has one webhook URL, so a second shop on it never hears of its payments.
 - Paymenter's checkout lists SudoPay for any amount. Below the smallest amount your SudoPay takes, the client sees SudoPay's message about the minimum.
 
 ## Questions

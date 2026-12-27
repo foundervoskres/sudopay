@@ -33,7 +33,7 @@ use Illuminate\Support\HtmlString;
 )]
 class SudoPay extends Gateway
 {
-    public const VERSION = '1.0.1';
+    public const VERSION = '1.0.2';
 
     /** Signature tolerance, the same as in the SudoPay docs. */
     private const TOLERANCE_SEC = 300;
@@ -101,7 +101,7 @@ class SudoPay extends Gateway
         }
         $ours = 0;
         foreach (is_array($known['data'] ?? null) ? $known['data'] : [] as $inv) {
-            if ((string) ($inv['metadata']['paymenter_invoice'] ?? '') !== (string) $invoice->id) {
+            if ((string) ($inv['metadata']['paymenter_invoice'] ?? '') !== (string) $invoice->id || !self::isOurs($inv, $invoice)) {
                 continue;
             }
             $ours++;
@@ -118,14 +118,14 @@ class SudoPay extends Gateway
             'order_id' => (string) $invoice->id,
             'description' => 'Invoice #' . ($invoice->number ?: $invoice->id),
             'metadata' => ['paymenter_invoice' => $invoice->id],
-            'success_url' => $back . '?checkPayment=true',
+            'success_url' => self::returnUrl($invoice),
             'cancel_url' => $back,
         ];
         // Older SudoPay (before 1.3.0) takes USD only and doesn't know the field.
         if ($currency !== 'USD') {
             $body['currency'] = $currency;
         }
-        $created = $this->api('/v1/invoices', $body, 'paymenter-' . $invoice->id . '-' . $ours . '-' . $amount . $currency);
+        $created = $this->api('/v1/invoices', $body, 'paymenter-' . substr(sha1($back), 0, 8) . '-' . $invoice->id . '-' . $ours . '-' . $amount . $currency);
         if (isset($created['error'])) {
             return $this->notAvailable($invoice, $created['error']['code'], $created['error']['message']);
         }
@@ -214,6 +214,11 @@ class SudoPay extends Gateway
 
             return response('No such invoice', 200);
         }
+        if (!self::isOurs($sp, $invoice)) {
+            Log::error('SudoPay: made for another Paymenter or another address of this one, record it by hand if it is yours', $log);
+
+            return response('Not ours', 200);
+        }
         if ($invoice->status === 'paid') {
             // Paid twice, by crypto or another way: the money is in your wallet, Paymenter is not told twice.
             Log::warning('SudoPay: paid twice, check whether to return it', $log);
@@ -239,6 +244,20 @@ class SudoPay extends Gateway
         }
 
         return response('Recorded', 200);
+    }
+
+    /** Where a client comes back to after paying: says which Paymenter and which invoice a payment was made for. */
+    private static function returnUrl(Invoice $invoice): string
+    {
+        return route('invoices.show', $invoice) . '?checkPayment=true';
+    }
+
+    /** Another Paymenter on the same SudoPay has invoices with the same numbers. Moving to https or www keeps it ours. */
+    private static function isOurs(array $sp, Invoice $invoice): bool
+    {
+        $plain = fn (string $url) => preg_replace('~^https?://(www\.)?~i', '', $url);
+
+        return is_string($sp['success_url'] ?? null) && $plain($sp['success_url']) === $plain(self::returnUrl($invoice));
     }
 
     /** The SudoPay-Signature header: t=<unix time>,v1=<hex HMAC-SHA256 of "t.body" with the signing secret>. */
