@@ -34,3 +34,22 @@ jobs:
           docker logs sudopay
           exit 1
       - run: docker build -f cloud/Dockerfile .
+
+  # The plugins decide whether an order is paid, so they are checked in PHP on every change.
+  plugins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsx test/whmcs.ts
+      - run: test/woocommerce.sh
+      - run: |
+          docker run --rm --entrypoint php -e DB_CONNECTION=sqlite -e DB_DATABASE=/tmp/p.sqlite \
+            -v $PWD/paymenter/extensions/Gateways/SudoPay:/app/extensions/Gateways/SudoPay:ro -v $PWD/test:/t:ro \
+            ghcr.io/paymenter/paymenter:latest /t/paymenter.php
