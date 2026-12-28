@@ -44,7 +44,7 @@ To try it with test coins, switch SudoPay to test mode first. The log will show 
 ## What happens to an invoice
 
 - **The client pays with SudoPay:** the extension makes a SudoPay invoice for the amount due, in the invoice's currency, and sends the client to its page. Paying again while that invoice is open gives the same one.
-- **The transfer is seen:** nothing changes in Paymenter yet; the log says "seen, waiting for confirmations".
+- **The transfer is seen:** nothing changes in Paymenter yet; the log says "seen, waiting for confirmations". Paying again leads to the same page, which says the payment is on its way, so nobody pays twice.
 - **Paid in full:** a payment is added with the SudoPay invoice id as the transaction id. Paymenter marks the invoice paid and does what it always does after a payment.
 - **Paid more than needed:** the invoice amount is recorded; the extra is in the log (`overpaid_usd`). Return it or add it as credit yourself.
 - **Paid less than needed:** nothing is recorded; the log says "underpaid: decide in SudoPay". Accept the payment there and the full amount is recorded, or return the money.

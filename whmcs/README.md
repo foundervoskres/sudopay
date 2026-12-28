@@ -44,7 +44,7 @@ To try it with test coins, switch SudoPay to test mode first. The Gateway Log wi
 ## What happens to an invoice
 
 - **The client presses Pay:** the module makes a SudoPay invoice for the balance due, in the invoice's currency, and sends the client to its page. Pressing Pay again while that invoice is open gives the same one.
-- **The transfer is seen:** nothing changes in WHMCS yet; the Gateway Log says "Seen, waiting for confirmations".
+- **The transfer is seen:** nothing changes in WHMCS yet; the Gateway Log says "Seen, waiting for confirmations". Pressing Pay again leads to the same page, which says the payment is on its way, so nobody pays twice.
 - **Paid in full:** the payment is added with the SudoPay invoice id as the transaction id. WHMCS marks the invoice paid and does what it always does after a payment.
 - **Paid more than needed:** the invoice amount is recorded; the extra is in the Gateway Log (`overpaid_usd`). Return it or add it as credit yourself.
 - **Paid less than needed:** nothing is recorded; the Gateway Log says "Underpaid: decide in SudoPay". Accept the payment there and the full amount is recorded, or return the money.

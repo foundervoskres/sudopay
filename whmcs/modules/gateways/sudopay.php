@@ -116,6 +116,41 @@ class SudoPayWhmcs
             && $plain($invoice['success_url']) === $plain(self::returnUrl($invoiceId));
     }
 
+    /**
+     * The whole sum came to this SudoPay invoice, or it waits for the owner's decision, and WHMCS has no payment for it yet.
+     * Test coins are nobody's money.
+     */
+    public static function hasMoney(array $inv, array $whmcs, $amount, $currency)
+    {
+        if (!empty($inv['testnet'])) {
+            return false;
+        }
+        if ($inv['status'] !== 'paid') {
+            return in_array($inv['status'], array('detected', 'underpaid', 'review'), true);
+        }
+        // Paid, but the call to WHMCS hasn't come through. One made for another sum or currency doesn't settle this invoice.
+        $price = isset($inv['price']['amount']) ? $inv['price'] : array('amount' => $inv['amount'], 'currency' => 'USD');
+        if (!array_key_exists('transactions', $whmcs) || $price['amount'] !== $amount || $price['currency'] !== $currency) {
+            return false;
+        }
+        $recorded = isset($whmcs['transactions']['transaction']) && is_array($whmcs['transactions']['transaction']) ? $whmcs['transactions']['transaction'] : array();
+        return !in_array($inv['id'], array_column($recorded, 'transid'), true);
+    }
+
+    /** Less than needed came so far, and the rest can still be sent. */
+    public static function hasPart(array $inv)
+    {
+        if (!empty($inv['testnet']) || $inv['status'] !== 'pending') {
+            return false;
+        }
+        foreach (isset($inv['payments']) && is_array($inv['payments']) ? $inv['payments'] : array() as $p) {
+            if ($p['status'] !== 'dropped') {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** What the client's invoices are in, like "EUR"; empty when WHMCS doesn't say. */
     public static function currency($userId)
     {

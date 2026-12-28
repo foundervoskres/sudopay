@@ -15,6 +15,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Paymenter\Extensions\Gateways\SudoPay\SudoPay;
 
@@ -90,6 +91,30 @@ $is('made for another Paymenter, another invoice or nobody knows whom: not recor
 $is('and the log says why', str_contains(end($said), 'made for another Paymenter'), true);
 $is('in another currency: not recorded', [$hook($i, ['price' => ['amount' => '20.00', 'currency' => 'EUR', 'rate' => '1.1']]), $after($i)], [200, ['pending', 0]]);
 $is('moved to https meanwhile: still its own', [$hook($i, ['success_url' => preg_replace('~^http:~', 'https:', $returnTo($i))]), $after($i)], [200, ['paid', 1]]);
+
+// "Pay", with money already on its way.
+$there = [];
+Http::fake(function ($r) use (&$there) {
+    return $r->method() === 'POST'
+        ? Http::response(['id' => 'inv_new', 'status' => 'new', 'checkout_url' => 'https://pay.test/pay/inv_new'], 201)
+        : Http::response(['data' => $there]);
+});
+$i = $invoice();
+$pay = function (string $status, array $more = []) use (&$there, $gateway, $returnTo, $i) {
+    $there = [$more + ['id' => 'inv_old', 'status' => $status, 'testnet' => false, 'amount' => '20.00', 'price' => null, 'metadata' => ['paymenter_invoice' => $i], 'payments' => [],
+        'success_url' => $returnTo($i), 'checkout_url' => 'https://pay.test/pay/inv_old', 'expires_at' => date('c', time() + 1800)]];
+    return basename((string) $gateway->pay(Invoice::find($i), 20));
+};
+$over = ['expires_at' => date('c', time() - 60)];
+$part = [['status' => 'confirmed']];
+$is('Pay again while nothing came: the same page', $pay('pending'), 'inv_old');
+$is('money seen, being checked or too little: the same page, not a second invoice', [$pay('detected'), $pay('detected', $over), $pay('review', $over), $pay('underpaid', $over)], array_fill(0, 4, 'inv_old'));
+$is('a part came: the rest goes there too', $pay('pending', $over + ['payments' => $part]), 'inv_old');
+$is('that transfer was dropped by the network: a new invoice', $pay('pending', $over + ['payments' => [['status' => 'dropped']]]), 'inv_new');
+$is('paid, but the call has not come yet: the same page', $pay('paid', $over), 'inv_old');
+$is('expired, cancelled, refunded, or test coins: a new invoice', [$pay('expired', $over), $pay('cancelled'), $pay('refunded', $over), $pay('detected', ['testnet' => true])], array_fill(0, 4, 'inv_new'));
+$hook($i, ['id' => 'inv_old', 'amount' => '5.00']);
+$is('paid and recorded, the invoice has grown since: a new one for the rest', $pay('paid', $over + ['amount' => '5.00']), 'inv_new');
 
 echo $failed ? "$failed failed\n" : "all passed\n";
 exit($failed ? 1 : 0);

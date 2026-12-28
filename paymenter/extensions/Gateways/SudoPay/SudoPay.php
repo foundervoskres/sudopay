@@ -100,16 +100,28 @@ class SudoPay extends Gateway
             return $this->notAvailable($invoice, $known['error']['code'], $known['error']['message']);
         }
         $ours = 0;
+        $part = $open = null;
         foreach (is_array($known['data'] ?? null) ? $known['data'] : [] as $inv) {
             if ((string) ($inv['metadata']['paymenter_invoice'] ?? '') !== (string) $invoice->id || !self::isOurs($inv, $invoice)) {
                 continue;
             }
             $ours++;
+            // Its page says that the money is seen, or being checked. A second invoice would take it from the client twice.
+            if (self::hasMoney($inv, $amount, $currency)) {
+                return $inv['checkout_url'];
+            }
+            // A part of the money came: the rest is to be sent there too, and its page says how much.
+            if (self::hasPart($inv)) {
+                $part ??= $inv['checkout_url'];
+            }
             $price = isset($inv['price']['amount']) ? $inv['price'] : ['amount' => $inv['amount'], 'currency' => 'USD'];
             if (in_array($inv['status'], ['new', 'pending'], true) && $price['amount'] === $amount && $price['currency'] === $currency
                 && strtotime($inv['expires_at']) > time() + 120) {
-                return $inv['checkout_url'];
+                $open ??= $inv['checkout_url'];
             }
+        }
+        if (($part ?? $open) !== null) {
+            return $part ?? $open;
         }
 
         // Only what the invoice is: no name, email or address of the client.
@@ -244,6 +256,32 @@ class SudoPay extends Gateway
         }
 
         return response('Recorded', 200);
+    }
+
+    /**
+     * The whole sum came to this SudoPay invoice, or it waits for the owner's decision, and Paymenter has no payment for
+     * it yet. Test coins are nobody's money.
+     */
+    private static function hasMoney(array $sp, string $amount, string $currency): bool
+    {
+        if (!empty($sp['testnet'])) {
+            return false;
+        }
+        if ($sp['status'] !== 'paid') {
+            return in_array($sp['status'], ['detected', 'underpaid', 'review'], true);
+        }
+        // Paid, but the call to Paymenter hasn't come through. One made for another sum or currency doesn't settle this invoice.
+        $price = isset($sp['price']['amount']) ? $sp['price'] : ['amount' => $sp['amount'], 'currency' => 'USD'];
+
+        return $price['amount'] === $amount && $price['currency'] === $currency
+            && !InvoiceTransaction::where('transaction_id', $sp['id'])->exists();
+    }
+
+    /** Less than needed came so far, and the rest can still be sent. */
+    private static function hasPart(array $sp): bool
+    {
+        return empty($sp['testnet']) && $sp['status'] === 'pending'
+            && array_filter($sp['payments'] ?? [], fn (array $p) => $p['status'] !== 'dropped') !== [];
     }
 
     /** Where a client comes back to after paying: says which Paymenter and which invoice a payment was made for. */
