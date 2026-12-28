@@ -201,3 +201,52 @@ it("an unconfirmed transfer in a free network doesn't take the fee off the confi
   await tick(w, T0 + 2 * MIN);
   expect(getInvoiceRow(db, id)!.status).not.toBe("paid");
 });
+
+it("a flood of small outputs is asked about a little at a time, and the biggest payment first", async () => {
+  const w = watcher();
+  await tick(w, T0);
+  const [evil, honest] = [invoice(), invoice()];
+  for (let i = 0; i < 100; i++) c.txs.push({ address: evil.address, sats: 300 + i, seen: T0 + MIN, block: 101 });
+  c.txs.push({ address: evil.address, sats: 0, seen: T0 + MIN, block: 101 }); // worth nothing: not kept
+  c.txs.push({ address: honest.address, sats: 500_000, seen: T0 + MIN, block: 101 });
+  mine(T0 + 2 * MIN);
+  mine(T0 + 3 * MIN);
+  asked = [];
+  await tick(w, T0 + 5 * MIN);
+  expect(getInvoiceRow(db, honest.id)!.status).toBe("paid");
+  expect(new Set(asked.filter((p) => p.startsWith("/tx/"))).size).toBe(20);
+  expect(db.prepare("SELECT COUNT(*) FROM payments").pluck().get()).toBe(101);
+  for (let i = 1; i <= 8; i++) await tick(w, T0 + 5 * MIN + i * 5000);
+  expect(db.prepare("SELECT COUNT(*) FROM payments WHERE status = 'detected'").pluck().get()).toBe(0);
+});
+
+it("many outputs of one transaction that left the mempool are dropped after one question", async () => {
+  const w = watcher();
+  await tick(w, T0);
+  const { id, address } = invoice();
+  const add = db.prepare("INSERT INTO payments (id, invoice_id, network, address, tx_hash, output_index, amount, usd_cents, status, seen_at, created_at) VALUES (?, ?, 'btc', ?, 'gone', ?, '300', 30, 'detected', ?, ?)");
+  for (let i = 0; i < 500; i++) add.run(`btc:gone:${i}`, id, address, i, T0, T0);
+  asked = [];
+  await tick(w, T0 + 11 * MIN);
+  expect(new Set(asked.filter((p) => p === "/tx/gone")).size).toBe(1);
+  expect(asked.filter((p) => p === "/tx/gone").length).toBeLessThanOrEqual(3); // at most once per source
+  expect(db.prepare("SELECT DISTINCT status FROM payments").pluck().all()).toEqual(["dropped"]);
+});
+
+it("a late payment confirmed after a long outage closes the invoice even if the pass is cut off right then", async () => {
+  await tick(watcher(), T0);
+  const { id, address } = invoice();
+  mine(T0 + 40 * MIN);
+  await tick(watcher(), T0 + 41 * MIN);
+  expect(getInvoiceRow(db, id)!.status).toBe("expired");
+  const late = getInvoiceRow(db, id)!.late_until;
+  c.txs.push({ address, sats: 600_000, seen: T0 + 120 * MIN, block: 102 });
+  mine(T0 + 120 * MIN);
+  mine(late + 60 * MIN);
+  rate("100000", late + 120 * MIN);
+  const w = watcher();
+  (w as unknown as { mempool: () => Promise<void> }).mempool = () => new Promise(() => {}); // the server stops here
+  void tick(w, late + 120 * MIN);
+  await new Promise((r) => setTimeout(r, 200));
+  expect(getInvoiceRow(db, id)!.status).toBe("paid");
+});

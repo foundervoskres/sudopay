@@ -289,6 +289,14 @@ export const MIGRATIONS: Migration[] = [
         AND p.status != 'dropped' AND p.created_at <= sweeps.created_at ORDER BY p.created_at DESC LIMIT 1), 0);
     `,
   },
+  {
+    version: 9,
+    name: "events of an invoice",
+    sql: `
+      -- Each event looks up the others of its invoice; without this it read every waiting event, or all of them.
+      CREATE INDEX webhook_events_invoice ON webhook_events(invoice_id, type);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

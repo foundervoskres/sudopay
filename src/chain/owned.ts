@@ -46,12 +46,21 @@ export interface AddressOwner {
   expires_at: number | null;
 }
 
-export function ownerOf(db: DB, network: NetworkId, address: string): AddressOwner | undefined {
-  return db
+/**
+ * After a restore from an old copy an address can be given out a second time, and the network is read again from
+ * the time of the copy: a payment made before the address was given out belongs to whoever had it then.
+ * Two hours to spare: BTC and LTC block times are that loose, and the server's clock may run ahead.
+ */
+const BEFORE_ISSUE_MS = 2 * 3_600_000;
+
+/** `paidAt`: chain time of the payment to find the owner of. */
+export function ownerOf(db: DB, network: NetworkId, address: string, paidAt?: number): AddressOwner | undefined {
+  const owner = db
     .prepare(
-      `SELECT a.invoice_id, NULL AS deposit_id, a.rate, i.expires_at FROM invoice_addresses a
+      `SELECT a.invoice_id, NULL AS deposit_id, a.rate, i.expires_at, a.created_at FROM invoice_addresses a
        JOIN invoices i ON i.id = a.invoice_id WHERE a.network = ? AND a.address = ?
-       UNION ALL SELECT NULL, id, NULL, NULL FROM deposit_addresses WHERE network = ? AND address = ?`,
+       UNION ALL SELECT NULL, id, NULL, NULL, created_at FROM deposit_addresses WHERE network = ? AND address = ?`,
     )
-    .get(network, address, network, address) as AddressOwner | undefined;
+    .get(network, address, network, address) as (AddressOwner & { created_at: number }) | undefined;
+  return owner && paidAt !== undefined && paidAt < owner.created_at - BEFORE_ISSUE_MS ? undefined : owner;
 }

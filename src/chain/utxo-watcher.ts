@@ -6,7 +6,7 @@ import { getRules } from "../invoices/rules.js";
 import { recomputeInvoice } from "../invoices/service.js";
 import { getAml, initialAml } from "../aml/didit.js";
 import { isTestnet } from "./chains.js";
-import { observedUntilFor } from "./watcher.js";
+import { observedUntilFor, someOf } from "./watcher.js";
 import { openCheckouts } from "./open-checkouts.js";
 import { ownedAddresses, ownerOf, readFrom } from "./owned.js";
 import { parseBlock } from "./utxo-block.js";
@@ -31,6 +31,8 @@ const REORG_STEP_BACK = 6;
 const MEMPOOL_PER_PASS = 20;
 /** A mempool payment not mined and gone from the network for this long is treated as dropped. */
 const DROP_CHECK_AFTER_MS = 10 * 60_000;
+/** Transactions looked up in one pass, for confirming and for dropping each: a flood of tiny outputs must not hold up the blocks. */
+const LOOKUPS_PER_PASS = 20;
 const INPUT_VBYTES = 68;
 const FEE_REFRESH_MS = 30 * 60_000;
 /** Blocks may be an hour apart, so without a new one the sources are confirmed alive this often. */
@@ -54,6 +56,8 @@ export class UtxoWatcher {
   readonly pool: EsploraPool;
   private readonly mode: "mainnet" | "testnet";
   private readonly testnet: 0 | 1;
+  /** How far the server's clock is ahead of the newest block, ms: addresses are dated by the first, payments by the second. */
+  private ahead = 0;
 
   constructor(
     private readonly db: DB,
@@ -92,6 +96,11 @@ export class UtxoWatcher {
     const touched = new Set<string>();
     let blocks = 0;
     let countTo = tip;
+    if (cursor.block < tip - 1) {
+      // Catching up: the blocks read now are old. The one before the last, because the last may not be served yet.
+      const newest = await this.pool.json<{ timestamp: number }>(`/block/${await this.pool.text(`/block-height/${tip - 1}`)}`);
+      this.ahead = Math.max(0, now - newest.timestamp * 1000);
+    }
     while (cursor.block < tip && blocks++ < MAX_BLOCKS_PER_TICK) {
       const h: number = cursor.block + 1;
       let hash: string;
@@ -108,6 +117,7 @@ export class UtxoWatcher {
         break;
       }
       const block = parseBlock(raw);
+      if (h === tip) this.ahead = Math.max(0, now - block.time);
       if (block.prevHash !== cursor.hash) {
         cursor = await this.stepBack(cursor.block, now, touched);
         continue;
@@ -162,22 +172,37 @@ export class UtxoWatcher {
   private async confirm(tip: number, chainTime: number, touched: Set<string>, now: number): Promise<void> {
     const need = getRules(this.db).confirmations[this.coin] ?? DEFAULT_CONFIRMATIONS[this.coin];
     const rows = this.db
-      .prepare("SELECT id, invoice_id, address, tx_hash, output_index, amount, block_height, confirmations FROM payments WHERE network = ? AND testnet = ? AND status = 'detected' AND block_height IS NOT NULL")
+      .prepare("SELECT id, invoice_id, address, tx_hash, output_index, amount, block_height, confirmations FROM payments WHERE network = ? AND testnet = ? AND status = 'detected' AND block_height IS NOT NULL ORDER BY usd_cents DESC, rowid")
       .all(this.coin, this.testnet) as { id: string; invoice_id: string | null; address: string; tx_hash: string; output_index: number; amount: string; block_height: number; confirmations: number }[];
-    for (const p of rows) {
-      const confs = tip - p.block_height + 1;
-      if (confs !== p.confirmations) {
-        this.db.prepare("UPDATE payments SET confirmations = ? WHERE id = ?").run(confs, p.id);
+    const count = this.db.prepare("UPDATE payments SET confirmations = ? WHERE id = ?");
+    this.db.transaction(() => {
+      for (const p of rows) {
+        const confs = tip - p.block_height + 1;
+        if (confs === p.confirmations) continue;
+        count.run(confs, p.id);
         if (p.invoice_id) touched.add(p.invoice_id);
       }
-      if (confs < need) continue;
-      if (!(await this.recheck(p))) continue;
+    })();
+    // Each transaction is asked about once, the rest on the next passes.
+    const deep = rows.filter((p) => tip - p.block_height + 1 >= need);
+    const chosen = new Set(someOf([...new Set(deep.map((p) => p.tx_hash))], LOOKUPS_PER_PASS));
+    const asked = new Map<string, EsploraTx | null | undefined>();
+    const revives = this.db.prepare("SELECT 1 FROM payments p JOIN invoices i ON i.id = p.invoice_id WHERE p.id = ? AND i.status = 'expired' AND p.seen_at <= i.late_until");
+    for (const p of deep) {
+      if (!chosen.has(p.tx_hash)) continue;
+      const confs = tip - p.block_height + 1;
+      if (!(await this.recheck(p, asked))) continue;
       // AML screens the sender; a BTC/LTC output doesn't name one, so take the first input's address.
       if (getAml(this.db)) {
-        const tx = await this.pool.json<EsploraTx>(`/tx/${p.tx_hash}`);
+        const tx = asked.get(`aml ${p.tx_hash}`) ?? (await this.pool.json<EsploraTx>(`/tx/${p.tx_hash}`));
+        asked.set(`aml ${p.tx_hash}`, tx);
         this.db.prepare("UPDATE payments SET from_address = ? WHERE id = ?").run(tx.vin?.[0]?.prevout?.scriptpubkey_address ?? null, p.id);
       }
-      this.db.prepare("UPDATE payments SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(chainTime, p.id);
+      // Together: a stop or a failed lookup before the end of the pass must not leave a counted payment on an expired invoice.
+      this.db.transaction(() => {
+        this.db.prepare("UPDATE payments SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(chainTime, p.id);
+        if (revives.get(p.id)) recomputeInvoice(this.db, p.invoice_id!, observedUntilFor(this.db, p.invoice_id!, now), now);
+      })();
       this.log(`${this.coin}: confirmed ${p.amount} sat (tx ${p.tx_hash}:${p.output_index}, ${confs} conf.)`);
       if (p.invoice_id) touched.add(p.invoice_id);
     }
@@ -188,12 +213,15 @@ export class UtxoWatcher {
    * source (LTC) doesn't stop when that one is down: the confirmations are enough then. With more, two have
    * to agree: the block may have come from any of them, and a source must not confirm itself.
    */
-  private async recheck(p: { address: string; tx_hash: string; output_index: number; amount: string; block_height: number }): Promise<boolean> {
+  private async recheck(p: { address: string; tx_hash: string; output_index: number; amount: string; block_height: number }, asked: Map<string, EsploraTx | null | undefined>): Promise<boolean> {
     const few = this.pool.sources.length < 3;
     let agree = 0;
     for (const s of few ? this.pool.sources.slice(1) : this.pool.sources) {
       try {
-        const tx = await this.pool.jsonFrom<EsploraTx>(s.name, `/tx/${p.tx_hash}`);
+        const key = `${s.name} ${p.tx_hash}`;
+        if (!asked.has(key)) asked.set(key, await this.pool.jsonFrom<EsploraTx>(s.name, `/tx/${p.tx_hash}`).catch(() => undefined));
+        const tx = asked.get(key);
+        if (tx === undefined) continue; // didn't answer: try the next one
         if (!tx) return false;
         const out = tx.vout[p.output_index];
         if (!(tx.status.confirmed && tx.status.block_height === p.block_height && String(out?.value) === p.amount && out?.scriptpubkey === addressScript(this.coin, this.chain.testnet, p.address))) return false;
@@ -233,14 +261,21 @@ export class UtxoWatcher {
       }
     }
     const stale = this.db
-      .prepare("SELECT id, invoice_id, tx_hash FROM payments WHERE network = ? AND testnet = ? AND status = 'detected' AND block_height IS NULL AND seen_at < ?")
-      .all(this.coin, this.testnet, now - DROP_CHECK_AFTER_MS) as { id: string; invoice_id: string | null; tx_hash: string }[];
-    for (const p of stale) {
-      const tx = await this.pool.json<EsploraTx>(`/tx/${p.tx_hash}`).catch((err) => ((err as { status?: number }).status === 404 ? null : undefined));
+      .prepare(
+        `SELECT DISTINCT tx_hash FROM payments WHERE network = ? AND testnet = ? AND status = 'detected' AND block_height IS NULL AND seen_at < ?
+         ORDER BY random() LIMIT ${LOOKUPS_PER_PASS}`,
+      )
+      .pluck()
+      .all(this.coin, this.testnet, now - DROP_CHECK_AFTER_MS) as string[];
+    for (const hash of stale) {
+      const tx = await this.pool.json<EsploraTx>(`/tx/${hash}`).catch((err) => ((err as { status?: number }).status === 404 ? null : undefined));
       if (tx === undefined || tx) continue; // unknown or still there (mined ones are picked up by the block scan)
-      this.db.prepare("UPDATE payments SET status = 'dropped' WHERE id = ?").run(p.id);
-      this.log(`${this.coin}: ${p.tx_hash} left the mempool unmined, dropped`);
-      if (p.invoice_id) touched.add(p.invoice_id);
+      const gone = this.db
+        .prepare("UPDATE payments SET status = 'dropped' WHERE network = ? AND testnet = ? AND tx_hash = ? AND status = 'detected' AND block_height IS NULL RETURNING invoice_id")
+        .pluck()
+        .all(this.coin, this.testnet, hash) as (string | null)[];
+      this.log(`${this.coin}: ${hash} left the mempool unmined, dropped`);
+      for (const id of gone) if (id) touched.add(id);
     }
   }
 
@@ -270,7 +305,7 @@ export class UtxoWatcher {
 
   private upsert(t: { txid: string; vout: number; address: string; value: bigint; height: number | null; time: number }, now: number): string | null {
     const id = `${this.coin}:${t.txid}:${t.vout}`;
-    const addr = ownerOf(this.db, this.coin, t.address);
+    const addr = ownerOf(this.db, this.coin, t.address, t.time + (t.height === null ? 0 : this.ahead));
     const existing = this.db.prepare("SELECT status, block_height, seen_at, usd_cents FROM payments WHERE id = ?").get(id) as
       | { status: string; block_height: number | null; seen_at: number; usd_cents: number }
       | undefined;
@@ -280,6 +315,7 @@ export class UtxoWatcher {
       const rate = inTime ? addr.rate : getRate(this.db, this.coin === "btc" ? "BTC" : "LTC", RATE_MAX_AGE_MS, now);
       // Never value money at zero or at an old rate: stop here, the block is read again once a rate is in.
       if (!rate) throw new Error(`${this.coin}: no exchange rate yet`);
+      if (unitsToCents(t.value, rate, 8) < 1) return null; // dust: nothing to count, only work for the server
       this.db
         .prepare(
           `INSERT INTO payments (id, invoice_id, deposit_id, network, address, from_address, tx_hash, output_index, amount, usd_cents,
@@ -356,7 +392,8 @@ export class UtxoWatcher {
     return (this.db
       .prepare(
         `SELECT DISTINCT i.id FROM invoices i JOIN invoice_addresses a ON a.invoice_id = i.id
-         WHERE a.network = ? AND (i.status IN ('pending', 'detected') OR i.status = 'expired' AND i.late_until > ?)`,
+         WHERE a.network = ? AND (i.status IN ('pending', 'detected') OR i.status = 'expired' AND i.late_until > ?
+           AND EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = i.id))`,
       )
       .all(this.coin, now - 3_600_000) as { id: string }[]).map((r) => r.id);
   }
