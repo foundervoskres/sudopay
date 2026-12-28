@@ -33,7 +33,7 @@ use Illuminate\Support\HtmlString;
 )]
 class SudoPay extends Gateway
 {
-    public const VERSION = '1.0.2';
+    public const VERSION = '1.0.3';
 
     /** Signature tolerance, the same as in the SudoPay docs. */
     private const TOLERANCE_SEC = 300;
