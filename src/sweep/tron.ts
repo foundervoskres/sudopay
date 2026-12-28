@@ -37,6 +37,12 @@ const SUN_PER_BYTE = 1_000n;
 const FEE_MARGIN_PCT = 120n; // energy estimate × 1.2
 /** With rented energy the address only needs to exist (activation) and have a little TRX. */
 const RENT_MODE_TRX_SUN = 1_000_000n;
+/**
+ * The most energy a transfer may use, in TRX. It counts rented energy too, so it can't be what the address holds:
+ * with 1 TRX there, a transfer that needs 65,000 energy was cut off at 10,000. No more than the address holds is
+ * ever burned: the network can't take what isn't there.
+ */
+const FEE_LIMIT_SUN = 100_000_000n;
 /** Rental not delivered by then: burn TRX instead. */
 const RENT_WAIT_MS = 3 * 60_000;
 const REBROADCAST_AFTER_MS = 2 * 60_000;
@@ -323,7 +329,7 @@ export class TronSweeper {
       token: this.tokenBase58,
       to: s.destination,
       amount: BigInt(s.amount),
-      feeLimitSun: have, // never burn more than the address holds
+      feeLimitSun: FEE_LIMIT_SUN,
       ref: await this.refBlock(),
       key: key.privateKey,
     });

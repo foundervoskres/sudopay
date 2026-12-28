@@ -137,3 +137,27 @@ it("energy that has become dearer than the owner's limit is not rented", async (
   expect(orders).toEqual([]);
   expect(row()).toMatchObject({ energy_order: "burn", energy_sun: null, status: "gas" });
 });
+
+/** The fee limit counts rented energy too (java-tron, getAccountEnergyLimitWithFixRatio): 1 TRX allows 10,000 at 100 SUN. */
+it("a transfer on rented energy is allowed to use all of it", async () => {
+  updateSweep(db, sweep.id, { transfer_raw: null, transfer_tx: null, expires_at: null, energy_order: `order:o:${T0}` }, T0);
+  answers = {
+    "/wallet/triggerconstantcontract": { result: { result: true }, energy_used: 65_000 },
+    "/wallet/getchainparameters": { chainParameter: [{ key: "getEnergyFee", value: 100 }] },
+    "/wallet/getaccount": { balance: 1_000_000 },
+    "/wallet/getaccountresource": { EnergyLimit: 67_000 },
+    "/wallet/getnowblock": { blockID: "ab".repeat(32), block_header: { raw_data: { number: 1, timestamp: T0 } } },
+    "/wallet/broadcasthex": { result: true },
+  };
+  await advance(T0 + 1000);
+  // Field 18 of the raw transaction, a varint: 0x90 0x01.
+  const raw = Buffer.from(row().transfer_raw!, "hex");
+  const at = raw.lastIndexOf(Buffer.from([0x90, 0x01])) + 2;
+  let feeLimit = 0;
+  for (let i = 0; ; i++) {
+    feeLimit += (raw[at + i]! & 0x7f) * 2 ** (7 * i);
+    if (raw[at + i]! < 0x80) break;
+  }
+  expect(feeLimit).toBe(100_000_000);
+  expect(feeLimit / 100).toBeGreaterThan(131_000 * 1.2);
+});
