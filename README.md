@@ -91,6 +91,8 @@ customer ───────────────────────�
 
 **Paymenter:** [an extension](paymenter/README.md) does the same for Paymenter. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/paymenter-v1.0.2) and upload it in the Paymenter admin: Extensions → Upload Extension.
 
+**FOSSBilling:** [an extension](fossbilling/README.md) does the same for FOSSBilling. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/fossbilling-v1.0.0) and unpack it into `library/Payment/Adapter/Sudopay/`.
+
 **With code:** create an invoice and redirect the customer to `checkout_url`.
 
 ```bash
