@@ -24,7 +24,7 @@ SudoPay is an open-source payment gateway. This extension connects [FOSSBilling]
 
 ## Install
 
-1. In the FOSSBilling admin open System → Payment Gateways → Install from the Extension Directory and install SudoPay. Or download the zip from [Releases](https://github.com/foundervoskres/sudopay/releases) and unpack it into `library/Payment/Adapter/Sudopay/` of your FOSSBilling, so that you get `library/Payment/Adapter/Sudopay/Sudopay.php`.
+1. In the FOSSBilling admin open System → Payment Gateways → Install from the Extension Directory and install SudoPay. If it is not listed there, copy the folder [fossbilling/Sudopay](https://github.com/foundervoskres/sudopay/tree/main/fossbilling/Sudopay) into `library/Payment/Adapter/` of your FOSSBilling, so that you get `library/Payment/Adapter/Sudopay/Sudopay.php`.
 2. On the same page, under New Payment Gateway, find Sudopay and install it. Add it once: one is enough.
 3. Open its settings. Fill in the SudoPay address, the API key (in SudoPay: API & webhooks, Create a new key) and the signing secret (same page). The key is shown once, and a new key turns off the old one.
 4. Copy the IPN Callback URL of the gateway (it ends with `ipn.php?gateway_id=...`) into SudoPay: API & webhooks, Webhook URL.
