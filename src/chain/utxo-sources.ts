@@ -81,6 +81,11 @@ const PAUSE_MS = 30_000;
 
 export class EsploraPool {
   private readonly state = new Map<string, { nextFreeAt: number; pausedUntil: number; queue: Promise<unknown> }>();
+  /**
+   * Sources that answer but stopped on an old block (UtxoWatcher finds them), with the time of that
+   * block. They are not read from: to them a new block or transaction does not exist.
+   */
+  behind = new Map<string, number>();
 
   constructor(
     readonly sources: EsploraSource[],
@@ -100,11 +105,18 @@ export class EsploraPool {
   }
 
   /** One named source only; null when it has no such object (404). For the second-source check. */
-  async jsonFrom<T>(name: string, path: string): Promise<T | null> {
+  jsonFrom<T>(name: string, path: string): Promise<T | null> {
+    return this.from(name, path, (r) => r.json() as Promise<T>);
+  }
+  textFrom(name: string, path: string): Promise<string | null> {
+    return this.from(name, path, (r) => r.text());
+  }
+
+  private async from<T>(name: string, path: string, read: (r: Response) => Promise<T>): Promise<T | null> {
     const src = this.sources.find((s) => s.name === name);
     if (!src) throw new Error(`unknown source ${name}`);
     try {
-      return await this.one(src, path, (r) => r.json() as Promise<T>);
+      return await this.one(src, path, read);
     } catch (err) {
       if ((err as { status?: number }).status === 404) return null;
       throw err;
@@ -113,9 +125,10 @@ export class EsploraPool {
 
   private async get<T>(path: string, read: (r: Response) => Promise<T>): Promise<{ value: T; source: string }> {
     const now = Date.now();
+    const usable = this.sources.filter((s) => !this.behind.has(s.name));
     const ordered = [
-      ...this.sources.filter((s) => this.state.get(s.name)!.pausedUntil <= now),
-      ...this.sources.filter((s) => this.state.get(s.name)!.pausedUntil > now),
+      ...usable.filter((s) => this.state.get(s.name)!.pausedUntil <= now),
+      ...usable.filter((s) => this.state.get(s.name)!.pausedUntil > now),
     ];
     const errors: string[] = [];
     for (const s of ordered) {

@@ -37,6 +37,16 @@ const INPUT_VBYTES = 68;
 const FEE_REFRESH_MS = 30 * 60_000;
 /** Blocks may be an hour apart, so without a new one the sources are confirmed alive this often. */
 const ALIVE_MARK_MS = 5 * 60_000;
+/** How often the sources' newest blocks are compared, and how long one may take to answer that. */
+const COMPARE_MS = 5 * 60_000;
+const COMPARE_WAIT_MS = 10_000;
+/** Sources show a new block at slightly different times; from this many blocks on, one is stuck. */
+const BEHIND_BLOCKS = 2;
+/**
+ * A newest block older than this many blocks (half an hour for LTC) means the source is stuck: a healthy
+ * one hardly ever gets there. Only then its not knowing a payment is not a "no", whatever the other claims.
+ */
+const STUCK_BLOCKS = 12;
 /** A late payment is valued at today's rate; an older one than this is not today's. */
 const RATE_MAX_AGE_MS = 3 * 3_600_000;
 /** A transfer that waits longer than this to be mined loses the rate it was sent at: whoever sent it could still take it back. */
@@ -58,6 +68,11 @@ export class UtxoWatcher {
   private readonly testnet: 0 | 1;
   /** How far the server's clock is ahead of the newest block, ms: addresses are dated by the first, payments by the second. */
   private ahead = 0;
+  private comparedAt = 0;
+  /** At the last comparison one source had a newer block than the one we read from. */
+  private outrun = false;
+  /** Only one of several sources answered then: nothing but the age of its blocks tells whether it is stuck. */
+  private alone = false;
 
   constructor(
     private readonly db: DB,
@@ -78,8 +93,9 @@ export class UtxoWatcher {
   }
 
   async tick(now = Date.now()): Promise<{ tip: number; scannedTo: number }> {
-    const tip = Number(await this.pool.text("/blocks/tip/height"));
     let cursor = this.cursor();
+    if (now - this.comparedAt >= COMPARE_MS) await this.compareSources(cursor?.block ?? 0, now);
+    const tip = Number(await this.pool.text("/blocks/tip/height"));
     if (!cursor) {
       // Begin at the tip, unless addresses were given out while no source answered. Blocks come unevenly: some to spare.
       const since = readFrom(this.db, this.coin, now);
@@ -95,7 +111,10 @@ export class UtxoWatcher {
     const scripts = this.watchedScripts(Math.min(now, cursor.block_time));
     const touched = new Set<string>();
     let blocks = 0;
-    let countTo = tip;
+    // A source that has not reached what we already read: compare them again on the next pass.
+    const old = tip < cursor.block;
+    if (old) this.comparedAt = 0;
+    let countTo = Math.max(tip, cursor.block);
     if (cursor.block < tip - 1) {
       // Catching up: the blocks read now are old. The one before the last, because the last may not be served yet.
       const newest = await this.pool.json<{ timestamp: number }>(`/block/${await this.pool.text(`/block-height/${tip - 1}`)}`);
@@ -131,11 +150,12 @@ export class UtxoWatcher {
             if (id) touched.add(id);
           });
         }
-        this.saveCursor(h, hash, block.time, now);
+        // Caught up only at the tip: until then the network counts as not read (checkSources).
+        this.saveCursor(h, hash, block.time, h >= tip && this.upToDate(block.time, now) ? now : null);
       })();
       cursor = { block: h, hash, block_time: block.time };
     }
-    if (cursor.block >= tip) await this.markAlive(cursor.block, now);
+    if (cursor.block >= tip && !old && this.upToDate(cursor.block_time, now)) this.markAlive(now);
 
     await this.confirm(countTo, cursor.block_time, touched, now);
     try {
@@ -150,20 +170,49 @@ export class UtxoWatcher {
     return { tip, scannedTo: cursor.block };
   }
 
+  private upToDate(blockTime: number, now: number): boolean {
+    return !this.outrun && !(this.alone && this.stuck(blockTime, now));
+  }
+  private stuck(blockTime: number, now: number): boolean {
+    return now - blockTime > STUCK_BLOCKS * BLOCK_SEC[this.coin] * 1000;
+  }
+
+  /** No new block is not an outage: the read time moves on while the sources answer. */
+  private markAlive(now: number): void {
+    this.db
+      .prepare("UPDATE chain_cursors SET updated_at = ? WHERE network = ? AND mode = ? AND updated_at <= ?")
+      .run(now, this.coin, this.mode, now - ALIVE_MARK_MS);
+  }
+
   /**
-   * No new block is not an outage: the read time moves on while the sources answer. Unless
-   * another source is ahead, then the first one is stuck and the time stays old (see checkSources).
+   * A source can answer without errors and still be stuck on an old block. Those that are behind
+   * are left out until they catch up. With three or more sources two have to be ahead: one with a
+   * wrong height must not push out the good ones.
    */
-  private async markAlive(block: number, now: number): Promise<void> {
-    const readAt = this.db.prepare("SELECT updated_at FROM chain_cursors WHERE network = ? AND mode = ?").pluck().get(this.coin, this.mode) as number;
-    if (now - readAt < ALIVE_MARK_MS) return;
-    for (const s of this.pool.sources.slice(1)) {
-      const tip = await this.pool.jsonFrom<number>(s.name, "/blocks/tip/height").catch(() => null);
-      if (tip === null) continue;
-      if (tip > block) return this.log(`${this.coin}: ${s.name} is at block ${tip}, we are at ${block}`);
-      break;
+  private async compareSources(read: number, now: number): Promise<void> {
+    this.comparedAt = now;
+    const { sources, behind } = this.pool;
+    if (sources.length < 2) return;
+    const tips = (
+      await Promise.all(sources.map(async ({ name }) => ({ name, tip: Number(await soon(this.pool.textFrom(name, "/blocks/tip/height"))) })))
+    ).filter((s) => s.tip > 0);
+    this.alone = tips.length === 1;
+    const heights = tips.map((s) => s.tip).sort((a, b) => b - a);
+    // One answer has nothing to be compared with: a stuck source is back when it has what we already read.
+    const top = tips.length > 1 ? heights[sources.length > 2 ? 1 : 0]! : read;
+    for (const { name, tip } of tips) {
+      if (tips.length > 1 ? top - tip < BEHIND_BLOCKS : tip >= read) {
+        if (behind.delete(name)) this.log(`${this.coin}: ${name} caught up at block ${tip}`);
+      } else if (tips.length > 1) {
+        const hash = await soon(this.pool.textFrom(name, `/block-height/${tip}`));
+        const block = hash && (await soon(this.pool.jsonFrom<{ timestamp: number }>(name, `/block/${hash}`)));
+        if (!behind.has(name)) this.log(`${this.coin}: ${name} is stuck at block ${tip}, others are at ${top}; not reading from it`);
+        // Its block's time unknown: not old enough to be overruled.
+        behind.set(name, block ? block.timestamp * 1000 : (behind.get(name) ?? now));
+      }
     }
-    this.db.prepare("UPDATE chain_cursors SET updated_at = ? WHERE network = ? AND mode = ?").run(now, this.coin, this.mode);
+    const usable = tips.filter((s) => !behind.has(s.name));
+    this.outrun = usable.length > 0 && heights[0]! - usable[0]!.tip >= BEHIND_BLOCKS;
   }
 
   // ---- confirmations, mempool, fee ---------------------------------------------
@@ -191,7 +240,7 @@ export class UtxoWatcher {
     for (const p of deep) {
       if (!chosen.has(p.tx_hash)) continue;
       const confs = tip - p.block_height + 1;
-      if (!(await this.recheck(p, asked))) continue;
+      if (!(await this.recheck(p, asked, now))) continue;
       // AML screens the sender; a BTC/LTC output doesn't name one, so take the first input's address.
       if (getAml(this.db)) {
         const tx = asked.get(`aml ${p.tx_hash}`) ?? (await this.pool.json<EsploraTx>(`/tx/${p.tx_hash}`));
@@ -209,23 +258,27 @@ export class UtxoWatcher {
   }
 
   /**
-   * The same output, mined at the same height, in a second source. A coin with a single second
-   * source (LTC) doesn't stop when that one is down: the confirmations are enough then. With more, two have
-   * to agree: the block may have come from any of them, and a source must not confirm itself.
+   * The same output, mined at the same height, in the other sources. The block may have come from any of
+   * them, and a source must not confirm itself, so all are asked. A coin with two sources (LTC) doesn't stop
+   * when one is down or long stuck: the confirmations are enough then. With more, two have to agree.
    */
-  private async recheck(p: { address: string; tx_hash: string; output_index: number; amount: string; block_height: number }, asked: Map<string, EsploraTx | null | undefined>): Promise<boolean> {
+  private async recheck(p: { address: string; tx_hash: string; output_index: number; amount: string; block_height: number }, asked: Map<string, EsploraTx | null | undefined>, now: number): Promise<boolean> {
     const few = this.pool.sources.length < 3;
     let agree = 0;
-    for (const s of few ? this.pool.sources.slice(1) : this.pool.sources) {
+    for (const s of this.pool.sources) {
       try {
         const key = `${s.name} ${p.tx_hash}`;
         if (!asked.has(key)) asked.set(key, await this.pool.jsonFrom<EsploraTx>(s.name, `/tx/${p.tx_hash}`).catch(() => undefined));
         const tx = asked.get(key);
         if (tx === undefined) continue; // didn't answer: try the next one
-        if (!tx) return false;
+        if (!tx) {
+          const stuckAt = this.pool.behind.get(s.name);
+          if (stuckAt !== undefined && (!few || this.stuck(stuckAt, now))) continue; // it can't know
+          return false;
+        }
         const out = tx.vout[p.output_index];
         if (!(tx.status.confirmed && tx.status.block_height === p.block_height && String(out?.value) === p.amount && out?.scriptpubkey === addressScript(this.coin, this.chain.testnet, p.address))) return false;
-        if (few || ++agree === 2) return true;
+        if (++agree === 2) return true;
       } catch {
         // try the next one
       }
@@ -354,7 +407,7 @@ export class UtxoWatcher {
     }
     const hash = await this.pool.text(`/block-height/${to}`);
     const header = await this.pool.json<{ timestamp: number }>(`/block/${hash}`);
-    this.saveCursor(to, hash, header.timestamp * 1000, now);
+    this.saveCursor(to, hash, header.timestamp * 1000, null);
     return { block: to, hash, block_time: header.timestamp * 1000 };
   }
 
@@ -365,14 +418,15 @@ export class UtxoWatcher {
     return r?.hash ? { block: r.block, hash: r.hash, block_time: r.block_time } : undefined;
   }
 
-  private saveCursor(block: number, hash: string, blockTime: number, now: number): void {
+  /** `readAt`: when everything up to the tip was read; null while still catching up. */
+  private saveCursor(block: number, hash: string, blockTime: number, readAt: number | null): void {
     this.db
       .prepare(
-        `INSERT INTO chain_cursors (network, mode, block, block_hash, block_time, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO chain_cursors (network, mode, block, block_hash, block_time, updated_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, 0))
          ON CONFLICT(network, mode) DO UPDATE SET block = excluded.block, block_hash = excluded.block_hash,
-           block_time = excluded.block_time, updated_at = excluded.updated_at`,
+           block_time = excluded.block_time, updated_at = MAX(updated_at, excluded.updated_at)`,
       )
-      .run(this.coin, this.mode, block, hash, blockTime, now);
+      .run(this.coin, this.mode, block, hash, blockTime, readAt);
   }
 
   private watchedScripts(now: number): Map<string, string> {
@@ -397,6 +451,13 @@ export class UtxoWatcher {
       )
       .all(this.coin, now - 3_600_000) as { id: string }[]).map((r) => r.id);
   }
+}
+
+/** The answer, or null on an error or when it takes too long: a backup that hangs must not hold up the reading. */
+async function soon<T>(p: Promise<T>): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), COMPARE_WAIT_MS)));
+  return Promise.race([p.catch(() => null), late]).finally(() => clearTimeout(timer));
 }
 
 /** Cost of spending one received input later, in coin; null until the first estimate. */
