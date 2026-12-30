@@ -561,6 +561,8 @@ const ru = {
     language: "Язык чекаута",
     languageAuto: "Авто",
     languageHint: "«Авто» — по языку браузера клиента: русский или английский. Клиент может переключить сам.",
+    bitpontFunding: "Пополнение кошелька через Bitpont",
+    bitpontFundingHint: "Необязательные ссылки для клиентов, которым не хватает USDT. Bitpont — сторонний сервис, который может взимать комиссию. Оплата счёта не меняется.",
   },
 
   wallet: {
@@ -1641,6 +1643,8 @@ const en: ADict = {
     language: "Checkout language",
     languageAuto: "Auto",
     languageHint: "Auto follows the customer's browser: Russian or English. Customers can switch it themselves.",
+    bitpontFunding: "Bitpont wallet funding",
+    bitpontFundingHint: "Optional links for customers who lack USDT. Bitpont is a separate service that may charge fees. Invoice payment is unchanged.",
   },
 
   wallet: {

@@ -85,6 +85,8 @@ customer ───────────────────────�
 
 **Without code:** press "Create invoice" in the admin and send the link to the customer. For a price on your site or a donation, pick "Many times" there: one link, any number of payments.
 
+**Optional wallet funding:** Settings → Payment page has a disabled-by-default Bitpont funding option for unpaid mainnet USDT invoices. The payer can independently open a swap or bridge market for the selected network if their own wallet lacks USDT. Bitpont is an external service and may charge fees; the SudoPay payment, recipient and fee remain unchanged. No invoice or wallet details are passed to Bitpont. The payer must check the actual quote, gas and invoice expiry, fund their own wallet and pay the invoice separately. Testnet, expired and partially paid invoices do not show this option.
+
 **WooCommerce:** [a plugin](woocommerce/readme.txt) adds crypto to the checkout. Get it [from WordPress.org](https://wordpress.org/plugins/sudopay-crypto-payments-for-woocommerce/), or search for "SudoPay" in WordPress: Plugins → Add.
 
 **WHMCS:** [a payment gateway module](whmcs/README.md) lets clients pay their invoices in crypto. Unpack it into the WHMCS folder and activate SudoPay in Payment Gateways.

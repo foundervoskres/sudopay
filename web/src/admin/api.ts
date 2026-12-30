@@ -334,6 +334,7 @@ export interface Shop {
   logo?: string;
   language?: "auto" | "en" | "ru";
   support?: string;
+  bitpontFunding?: boolean;
 }
 
 export interface Aml {

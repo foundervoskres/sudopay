@@ -20,6 +20,7 @@ export interface Shop {
   support: string | null;
   /** Test mode: only testnet coins count. */
   testnet?: boolean;
+  bitpontFunding?: boolean;
 }
 
 export interface NetworkOffer {

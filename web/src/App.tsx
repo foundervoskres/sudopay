@@ -9,6 +9,7 @@ import { setTabIcon } from "./mark";
 import { writeClipboard } from "./clipboard";
 import { NetIcon } from "./NetIcon";
 import { netMeta, type NetMeta } from "./networks";
+import { fundingOptions } from "./funding";
 import { Qr } from "./Qr";
 import { CheckIcon, ChevronDown, ChevronRight, ClockIcon, CopyIcon, ExternalIcon, PaidIcon, QrIcon, WarnIcon } from "./icons";
 
@@ -39,6 +40,7 @@ export function App({ sample }: { sample?: Invoice }) {
   const [failures, setFailures] = useState(0);
   const [lang, setLang] = useState<Lang | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [lastReadAt, setLastReadAt] = useState(0);
   const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState<string | null>(() => {
     try {
@@ -68,10 +70,14 @@ export function App({ sample }: { sample?: Invoice }) {
         const next = await getInvoice(id);
         if (stop) return;
         setInv(next);
+        const readAt = Date.now();
+        setLastReadAt(readAt);
+        setNow(readAt);
         setFailures(0);
         if (isSettled(next, Date.now())) return;
       } catch (err) {
         if (stop) return;
+        setLastReadAt(0);
         if (err instanceof ApiError && err.status === 404) {
           setNotFound(true);
           return;
@@ -84,6 +90,7 @@ export function App({ sample }: { sample?: Invoice }) {
     const onVisible = () => {
       if (document.hidden) return;
       setNow(Date.now());
+      setLastReadAt(0);
       if (timer === undefined) return;
       clearTimeout(timer);
       void tick();
@@ -119,6 +126,9 @@ export function App({ sample }: { sample?: Invoice }) {
       try {
         const next = await chooseNetwork(id, network);
         setInv(next);
+        const readAt = Date.now();
+        setLastReadAt(readAt);
+        setNow(readAt);
         setChosen(network);
         try {
           localStorage.setItem(storeKey(id), network);
@@ -127,6 +137,7 @@ export function App({ sample }: { sample?: Invoice }) {
         }
         setPicking(false);
       } catch (err) {
+        setLastReadAt(0);
         if (err instanceof ApiError && err.code === "rate_unavailable") setPickError("rate");
         else setPickError("other");
         getInvoice(id).then(setInv, () => undefined);
@@ -320,6 +331,9 @@ export function App({ sample }: { sample?: Invoice }) {
     );
   } else if ((m.mode === "pay" || m.mode === "under") && net) {
     const only = t.only(net.meta.only[l]);
+    const funding = m.mode === "pay" && !isSample && !busy && failures === 0
+      ? fundingOptions(inv, net.meta.id, now, lastReadAt)
+      : [];
     body = (
       <>
         <div className="qr-panel desk-flex">
@@ -373,6 +387,24 @@ export function App({ sample }: { sample?: Invoice }) {
             </span>
           )}
         </div>
+        {funding.length > 0 && (
+          <details className="card" key={`${net.meta.id}:${net.addr.address}`}>
+            <summary className="t14b">{t.fundingTitle}</summary>
+            <p className="text14">{t.fundingNote}</p>
+            <ul>
+              {funding.map((route) => (
+                <li key={route.href}>
+                  <a href={route.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={(event) => {
+                    if (!fundingOptions(inv, net.meta.id, Date.now(), lastReadAt).some((option) => option.href === route.href)) {
+                      event.preventDefault();
+                      setLastReadAt(0);
+                    }
+                  }}>{route.label}</a>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {m.mode === "under" && rows(t.rowReceived)}
         <Details inv={inv} m={m} t={t} l={l} />
       </>

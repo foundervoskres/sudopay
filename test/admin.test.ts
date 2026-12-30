@@ -98,6 +98,20 @@ describe("admin", () => {
     expect(await language()).toBeNull();
   });
 
+  it("only publishes optional Bitpont funding on mainnet invoices after owner opt-in", async () => {
+    const inv = (await call("POST", "/invoices", { amount: "5.00" })).json();
+    const funding = async (id: string) => (await app.inject({ url: `/api/pay/${id}` })).json().shop.bitpontFunding;
+    expect(await funding(inv.id)).toBe(false);
+    expect((await call("PUT", "/shop", { bitpontFunding: "true" })).statusCode).toBe(400);
+    expect((await call("PUT", "/shop", { bitpontFunding: true })).statusCode).toBe(200);
+    expect(await funding(inv.id)).toBe(true);
+    expect((await call("PUT", "/networks", { testnet: true })).statusCode).toBe(200);
+    const test = (await call("POST", "/invoices", { amount: "5.00" })).json();
+    expect(await funding(test.id)).toBe(false);
+    expect((await call("PUT", "/shop", { bitpontFunding: false })).statusCode).toBe(200);
+    expect(await funding(inv.id)).toBe(false);
+  });
+
   it("an open session alone can't set up its own 2FA", async () => {
     expect((await call("POST", "/2fa/setup")).statusCode).toBe(403);
     const denied = await call("POST", "/2fa/setup", { password: "wrong one!!" });

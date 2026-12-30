@@ -21,6 +21,7 @@ function ShopForm({ shop, onSaved }: { shop: Shop; onSaved: (s: Shop) => void })
   const [color, setColor] = useState(shop.color ?? "#0e1116");
   const [logo, setLogo] = useState(shop.logo ?? "");
   const [language, setLanguage] = useState<NonNullable<Shop["language"]>>(shop.language ?? "auto");
+  const [bitpontFunding, setBitpontFunding] = useState(shop.bitpontFunding === true);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [saved, flashSaved] = useSaved();
   const act = useAction();
@@ -46,7 +47,7 @@ function ShopForm({ shop, onSaved }: { shop: Shop; onSaved: (s: Shop) => void })
         className="a-set-form"
         onSubmit={async (e) => {
           e.preventDefault();
-          const next = await act.run(() => api.saveShop({ name: name.trim(), support: support.trim(), ...(validColor ? { color } : {}), logo, language }));
+          const next = await act.run(() => api.saveShop({ name: name.trim(), support: support.trim(), ...(validColor ? { color } : {}), logo, language, bitpontFunding }));
           if (next) {
             onSaved(next);
             flashSaved();
@@ -93,6 +94,9 @@ function ShopForm({ shop, onSaved }: { shop: Shop; onSaved: (s: Shop) => void })
               { value: "en", label: "English" },
             ]}
           />
+        </SetRow>
+        <SetRow label={t.shop.bitpontFunding} hint={t.shop.bitpontFundingHint} htmlFor="shop-bitpont-funding">
+          <input id="shop-bitpont-funding" type="checkbox" checked={bitpontFunding} onChange={(e) => setBitpontFunding(e.target.checked)} />
         </SetRow>
         <FormError error={act.error} />
         <SaveRow busy={act.busy} saved={saved} disabled={!validColor} />

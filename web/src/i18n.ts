@@ -129,6 +129,8 @@ const ru = {
   copyAmountLabel: "Скопировать сумму",
   copyTxLabel: "Скопировать хеш транзакции",
   autoRefresh: "Страница обновится сама, когда перевод появится в сети",
+  fundingTitle: "Не хватает USDT в выбранной сети?",
+  fundingNote: "Сначала проверьте баланс и другие доступные способы оплаты. Bitpont — отдельный сервис обмена и мостов; он может взимать комиссию. Проверьте свежую котировку, минимальную сумму к получению, газ и срок счёта. Пополняйте только свой кошелёк, не адрес счёта. Вернитесь сюда, обновите счёт и баланс и оплатите самостоятельно. Ничего не отправляется автоматически.",
 
   details: "Детали заказа",
   item: "Товар",
@@ -306,6 +308,8 @@ const en: Dict = {
   copyAmountLabel: "Copy the amount",
   copyTxLabel: "Copy the transaction hash",
   autoRefresh: "This page updates by itself when the transfer shows up on the network",
+  fundingTitle: "Short of USDT on this network?",
+  fundingNote: "Check your wallet balance and other accepted payment options first. Bitpont is a separate swap and bridge service and may charge fees. Check a fresh quote, minimum received, gas and invoice expiry. Fund your own wallet, not the invoice address. Return here, refresh the invoice and wallet balance, and pay manually with wallet approval. Nothing is sent automatically.",
 
   details: "Order details",
   item: "Item",

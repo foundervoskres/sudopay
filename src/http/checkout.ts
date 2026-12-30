@@ -22,6 +22,7 @@ interface ShopSettings {
   logo?: string;
   language?: "auto" | "en" | "ru";
   support?: string;
+  bitpontFunding?: boolean;
 }
 
 /**
@@ -120,7 +121,7 @@ class RateLimit {
 function shopView(db: DB, publicUrl: string, testnet = isTestnet(db)) {
   const shop = getSetting<ShopSettings>(db, "shop") ?? {};
   const language = shop.language === "en" || shop.language === "ru" ? shop.language : null; // null: by the browser
-  return { name: shop.name || new URL(publicUrl).host, color: shop.color ?? null, logo: shop.logo ?? null, language, support: shop.support ?? null, testnet };
+  return { name: shop.name || new URL(publicUrl).host, color: shop.color ?? null, logo: shop.logo ?? null, language, support: shop.support ?? null, testnet, bitpontFunding: !testnet && shop.bitpontFunding === true };
 }
 
 function publicView(db: DB, publicUrl: string, id: string) {

@@ -604,6 +604,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     language: z.enum(["auto", "en", "ru"]).optional(),
     /** Where customers ask for help: a link, @telegram or an email. Shown on the checkout. */
     support: z.string().trim().max(200).optional(),
+    /** Separate, optional wallet funding service; never changes invoice payment. */
+    bitpontFunding: z.boolean().optional(),
   });
   app.get("/shop", async () => getSetting(db, "shop") ?? {});
   app.put("/shop", async (req) => {
