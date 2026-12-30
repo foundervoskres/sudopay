@@ -55,7 +55,7 @@ No domain yet? Run the same command without `--domain` and open `http://IP:8080`
 <details>
 <summary>With Docker, without the installer</summary>
 
-The image is `ghcr.io/foundervoskres/sudopay`, for amd64 and arm64. Tags: the release, like `1.3.3` or `1.3`, and `latest`.
+The image is `ghcr.io/foundervoskres/sudopay`, for amd64 and arm64. Tags: the release, like `1.3.4` or `1.3`, and `latest`.
 
 ```bash
 docker run -d --name sudopay --restart unless-stopped -p 8080:8080 -v sudopay-data:/data \
