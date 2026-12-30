@@ -93,6 +93,7 @@ export async function deliverDue(
 
   // Skip an event while an older event of the same invoice is still undelivered.
   // rowid is the creation order: events are never deleted, so it only grows.
+  // Expired invoices go last: a crowd of abandoned ones must not hold up a paid one.
   const due = db
     .prepare(
       `SELECT e.id, e.payload, e.attempts, e.created_at FROM webhook_events e
@@ -100,7 +101,7 @@ export async function deliverDue(
          AND NOT EXISTS (
            SELECT 1 FROM webhook_events p
            WHERE p.invoice_id = e.invoice_id AND p.rowid < e.rowid AND p.status = 'pending')
-       ORDER BY e.rowid LIMIT ?`,
+       ORDER BY e.type = 'invoice.expired' AND NOT EXISTS (SELECT 1 FROM webhook_events l WHERE l.invoice_id = e.invoice_id AND l.rowid > e.rowid AND l.status = 'pending'), e.rowid LIMIT ?`,
     )
     .all(now(), opts.limit ?? 20) as EventRow[];
 

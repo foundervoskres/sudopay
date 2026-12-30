@@ -55,7 +55,7 @@ No domain yet? Run the same command without `--domain` and open `http://IP:8080`
 <details>
 <summary>With Docker, without the installer</summary>
 
-The image is `ghcr.io/foundervoskres/sudopay`, for amd64 and arm64. Tags: the release, like `1.3.2` or `1.3`, and `latest`.
+The image is `ghcr.io/foundervoskres/sudopay`, for amd64 and arm64. Tags: the release, like `1.3.4` or `1.3`, and `latest`.
 
 ```bash
 docker run -d --name sudopay --restart unless-stopped -p 8080:8080 -v sudopay-data:/data \
@@ -89,7 +89,9 @@ customer ───────────────────────�
 
 **WHMCS:** [a payment gateway module](whmcs/README.md) lets clients pay their invoices in crypto. Unpack it into the WHMCS folder and activate SudoPay in Payment Gateways.
 
-**Paymenter:** [an extension](paymenter/README.md) does the same for Paymenter. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/paymenter-v1.0.2) and upload it in the Paymenter admin: Extensions → Upload Extension.
+**Paymenter:** [an extension](paymenter/README.md) does the same for Paymenter. [Download it](https://github.com/foundervoskres/sudopay/releases/tag/paymenter-v1.0.3) and upload it in the Paymenter admin: Extensions → Upload Extension.
+
+**FOSSBilling:** [an extension](fossbilling/README.md) does the same for FOSSBilling. Copy the folder `fossbilling/Sudopay` into `library/Payment/Adapter/` of your FOSSBilling and add the gateway in Payment Gateways.
 
 **With code:** create an invoice and redirect the customer to `checkout_url`.
 

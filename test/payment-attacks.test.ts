@@ -251,3 +251,68 @@ it("a start that fails after a restore doesn't give the same addresses out again
   expect(checkSession(db2, stolen)).toBeFalsy();
   db2.close();
 }, 30_000);
+
+it("thousands of cent transfers, each in its own transaction, don't hold up the others", async () => {
+  const [evil, honest] = [order(1000), order(1000)];
+  for (let i = 0; i < 100; i++) net.c.sent.push({ block: START + 10 + (i % 50), tx: `d${i.toString().padStart(4, "0")}`, to: evil.address, units: usd(1) / 100n });
+  net.c.sent.push({ block: START + 101, tx: "01", to: honest.address, units: usd(10) });
+  await net.watch(db, START + 200);
+  expect(status(honest.id)).toBe("paid");
+  expect(net.c.receipts).toBeLessThanOrEqual(20);
+  // What wasn't looked at stays, and is counted on the next passes, also after its blocks aren't read again.
+  for (let i = 1; i <= 10; i++) await net.watch(db, START + 200 + i * 700);
+  expect(db.prepare("SELECT COUNT(*) FROM payments WHERE status = 'confirmed'").pluck().get()).toBe(101);
+  expect(getInvoiceRow(db, evil.id)!.received_cents).toBe(100);
+});
+
+it("a transfer only one source has seen isn't confirmed by that source when the others don't know it", async () => {
+  const { id, address } = order(50_000);
+  const lie = { block: START + 10, tx: "77", to: address, units: usd(500) };
+  const log = { address: builtinChain("usdt_bep20", false).token, topics: [TRANSFER_TOPIC, pad("bb"), pad(lie.to)], data: hex(lie.units), blockNumber: hex(lie.block), blockTimestamp: hex(Math.floor(timeOf(lie.block) / 1000)), transactionHash: pad(lie.tx), logIndex: "0x0" };
+  let fin = START + 5;
+  let head = START + 12;
+  let firstDown = false;
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    const { method, params } = JSON.parse(String(init.body));
+    const liar = url.includes("second");
+    if (method === "eth_blockNumber") return Response.json({ result: hex(head) });
+    if (method === "eth_getBlockByNumber") {
+      const n = params[0] === "finalized" ? fin : Number(params[0]);
+      return Response.json({ result: { number: hex(n), timestamp: hex(Math.floor(timeOf(n) / 1000)), hash: "0x" } });
+    }
+    if (method === "eth_getLogs") return !liar && firstDown ? Response.json({ error: { code: -32000, message: "try later" } }) : Response.json({ result: liar && Number(params[0].toBlock) >= lie.block ? [log] : [] });
+    return Response.json({ result: liar ? { status: "0x1", blockNumber: hex(lie.block), logs: [log] } : null });
+  }) as unknown as typeof fetch;
+  const pool = new RpcPool(["first", "second"].map((name) => ({ name, url: `http://${name}/`, minIntervalMs: 0 })), { fetchImpl });
+  const w = new TokenWatcher(db, "usdt_bep20", () => {}, pool);
+  await w.tick(timeOf(head));
+  firstDown = true; // the liar answers for the newest blocks
+  fin = START + 6;
+  await w.tick(timeOf(head));
+  expect(status(id)).toBe("detected");
+  firstDown = false;
+  [fin, head] = [START + 20, START + 22];
+  await w.tick(timeOf(head));
+  expect(status(id)).not.toBe("paid");
+});
+
+it("an address given out again after a restore isn't paid by what came to it before", async () => {
+  const { id, address } = order(1000);
+  const deposit = depositAddress(db, keys, "user-1", "usdt_bep20", T0);
+  // Read again from the time of the copy, days before these addresses were given out.
+  const later = T0 + 3 * 86_400_000;
+  db.prepare("UPDATE invoice_addresses SET created_at = ?").run(later);
+  db.prepare("UPDATE deposit_addresses SET created_at = ?").run(later);
+  db.prepare("UPDATE invoices SET created_at = ?, expires_at = ?, late_until = ?").run(later, later + 1_800_000, later + 86_400_000);
+  net.c.sent.push({ block: START + 50, tx: "01", to: address, units: usd(10) }, { block: START + 51, tx: "02", to: deposit.address, units: usd(1000) });
+  await net.watch(db, START + 100);
+  settlePayments(db);
+  expect(status(id)).toBe("pending");
+  expect(db.prepare("SELECT COUNT(*) FROM webhook_events").pluck().get()).toBe(0);
+  // Still ours to collect, and the invoice's own payment counts.
+  expect(db.prepare("SELECT invoice_id, deposit_id, status FROM payments").all()).toEqual(Array(2).fill({ invoice_id: null, deposit_id: null, status: "confirmed" }));
+  const block = START + (later - T0) / 500 + 100;
+  net.c.sent.push({ block, tx: "03", to: address, units: usd(10) });
+  await net.watch(db, block + 100);
+  expect(status(id)).toBe("paid");
+});

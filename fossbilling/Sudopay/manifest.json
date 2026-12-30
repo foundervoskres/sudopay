@@ -1,0 +1,17 @@
+{
+    "manifest_version": 1,
+    "type": "payment-gateway",
+    "id": "sudopay",
+    "name": "SudoPay",
+    "version": "1.0.0",
+    "description": "Accept USDT (TRON, BNB Chain), Bitcoin and Litecoin through your own SudoPay, an open-source payment gateway. No percentage fee.",
+    "author": {
+        "name": "MOWAY",
+        "url": "https://moway.dev"
+    },
+    "license": "MIT",
+    "homepage_url": "https://github.com/foundervoskres/sudopay",
+    "requires": {
+        "fossbilling": ">=0.8.9"
+    }
+}

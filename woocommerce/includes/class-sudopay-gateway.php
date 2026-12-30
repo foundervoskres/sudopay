@@ -212,7 +212,22 @@ class SudoPay_Gateway extends WC_Payment_Gateway {
 			return false;
 		}
 		// Read the order after the request: the webhook and the returning customer can come at the same moment.
+		// WooCommerce remembers the order for the whole request, so without this it is the copy from before it, and saving
+		// that one would erase an invoice made meanwhile.
+		clean_post_cache( $order_id );
+		if ( \Automattic\WooCommerce\Utilities\OrderUtil::orders_cache_usage_is_enabled() ) {
+			wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $order_id );
+			// The "HPOS Data Caching" option keeps the rows and the meta in a cache of their own.
+			$store = WC_Data_Store::load( 'order' );
+			if ( $store->has_callable( 'clear_cached_data' ) ) {
+				$store->clear_cached_data( array( $order_id ) );
+			}
+		}
 		$order = wc_get_order( $order_id );
+		if ( ! $order ) {
+			return true; // deleted meanwhile
+		}
+		$order->read_meta_data( true );
 		$known = $this->invoices( $order );
 		if ( $known[ $id ]['status'] === $inv['status'] ) {
 			return true;

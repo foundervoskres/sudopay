@@ -27,6 +27,11 @@ import { openCheckouts } from "./open-checkouts.js";
 export const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 const REREAD_SEC = 5 * 60;
+/**
+ * Transactions checked in the second source per range, biggest first. The rest are kept as `detected` and looked up on
+ * the next passes, as many at a time: a flood of tiny transfers must not hold up everyone else's payments.
+ */
+const CHECKS_PER_PASS = 20;
 
 interface Log {
   address: string;
@@ -89,6 +94,8 @@ export class TokenWatcher {
   private readonly mode: "mainnet" | "testnet";
   private readonly testnet: 0 | 1;
   private passBegan = 0;
+  /** How far the server's clock runs ahead of the chain, ms: addresses are dated by the first, payments by the second. */
+  private ahead = 0;
 
   constructor(
     private readonly db: DB,
@@ -107,6 +114,7 @@ export class TokenWatcher {
     const head = await this.block("finalized");
     const finalized = Number(head.number);
     this.passBegan = Date.now();
+    this.ahead = Math.max(0, now - Number(head.timestamp) * 1000);
     let cursor = this.cursor();
     if (!cursor) {
       // First start on this network: begin at the current head, unless addresses were given out while no source answered.
@@ -146,16 +154,20 @@ export class TokenWatcher {
       const to = Math.min(finalized, from + this.chain.logRange - 1);
       const transfers = watched.size ? await this.transfers(from, to, watched, keeps) : [];
       const receipts = new Map<string, Receipt>(); // one transaction can hold thousands of transfers
-      for (const t of transfers) if (!this.isConfirmed(t)) await this.recheck(t, receipts);
+      const later = new Set<Transfer>();
+      for (const t of transfers.filter((x) => !this.isConfirmed(x)).sort((a, b) => (a.amount < b.amount ? 1 : a.amount > b.amount ? -1 : 0))) {
+        if (receipts.has(t.txHash) || receipts.size < CHECKS_PER_PASS) await this.recheck(t, receipts);
+        else later.add(t);
+      }
       const { found, gone } = await this.missing(transfers, to);
       const toTime = to === finalized ? Number(head.timestamp) * 1000 : await this.blockTime(to);
-      const touched = this.db.transaction(() => {
+      this.db.transaction(() => {
         const ids = new Set<string>();
         for (const t of [...transfers, ...found]) {
           if (this.isConfirmed(t)) continue;
-          const id = this.upsertPayment(t, "confirmed", now);
+          const id = this.upsertPayment(t, later.has(t) ? "unchecked" : "confirmed", now);
           if (id) ids.add(id);
-          confirmed++;
+          if (!later.has(t)) confirmed++;
         }
         // A `detected` payment the finalized chain does not contain was replaced or dropped.
         for (const g of gone) {
@@ -164,9 +176,8 @@ export class TokenWatcher {
           dropped++;
         }
         this.saveCursor(to, toTime, now);
-        return ids;
+        this.recompute(ids, now);
       })();
-      this.recompute(touched, now);
       scannedTo = to;
       cursor = { block: to, block_time: toTime };
     }
@@ -271,7 +282,8 @@ export class TokenWatcher {
       try {
         receipt = await this.pool.callSource<Receipt | null>(ep.name, "eth_getTransactionReceipt", [this.rpcHash(t.txHash)]);
         if (receipt) break;
-        unknown = true;
+        // Older than what it keeps: that it doesn't know the transaction says nothing (as in lookUp()).
+        if (!ep.logDepthSec || Date.now() - t.time <= ep.logDepthSec * 1000) unknown = true;
       } catch {
         // try the next one
       }
@@ -286,13 +298,13 @@ export class TokenWatcher {
     const rows = this.db
       .prepare(
         `SELECT id, invoice_id, address, from_address, tx_hash, output_index, amount, seen_at FROM payments
-         WHERE network = ? AND testnet = ? AND status = 'detected' AND block_height IS NOT NULL AND block_height <= ?`,
+         WHERE network = ? AND testnet = ? AND status = 'detected' AND block_height IS NOT NULL AND block_height <= ?
+         ORDER BY usd_cents DESC`,
       )
       .all(this.chain.network, this.testnet, to) as SeenPayment[];
     const found: Transfer[] = [];
     const gone: SeenPayment[] = [];
-    for (const p of rows) {
-      if (here.has(p.id)) continue;
+    for (const p of someOf(rows.filter((r) => !here.has(r.id)), CHECKS_PER_PASS)) {
       const t = await this.lookUp(p, to);
       if (t === "gone") gone.push(p);
       else if (t) found.push(t); // otherwise unclear: asked again on the next pass
@@ -300,10 +312,17 @@ export class TokenWatcher {
     return { found, gone };
   }
 
-  /** The transfer by its receipt. "gone": two sources don't know it, or it failed. null: can't tell yet. */
+  /**
+   * The transfer by its receipt. "gone": two sources don't know it, or say it failed. null: can't tell yet.
+   * Two have to agree on a payment as well: it may have been read from any of them, and a source must not confirm
+   * itself. One is enough only when no other answers, as in recheck().
+   */
   private async lookUp(p: SeenPayment, finalized: number): Promise<Transfer | "gone" | null> {
     const [first, ...others] = this.pool.endpoints;
-    let without = 0;
+    const enough = Math.min(2, this.pool.endpoints.length);
+    let against = 0;
+    let seen: Transfer | null = null;
+    let seenBy = 0;
     for (const ep of [...others, first!]) {
       let r: Receipt | null;
       try {
@@ -311,11 +330,9 @@ export class TokenWatcher {
       } catch {
         continue;
       }
-      if (!r) {
-        without++;
-        continue;
-      }
-      const t: Transfer = {
+      // Older than what this source keeps: that it doesn't know the transaction says nothing.
+      if (!r && ep.logDepthSec && Date.now() - p.seen_at > ep.logDepthSec * 1000) continue;
+      const t: Transfer | null = r && {
         txHash: p.tx_hash,
         logIndex: p.output_index,
         from: p.from_address ?? "",
@@ -324,11 +341,19 @@ export class TokenWatcher {
         block: Number(r.blockNumber),
         time: p.seen_at,
       };
-      if (!this.carries(r, t)) return "gone";
+      if (!r || !t || !this.carries(r, t)) {
+        against++;
+        continue;
+      }
+      if (t.block > finalized) return null;
+      seen = t;
+      if (++seenBy === enough) return t;
       // Known to the first source only: the second one has to see it too.
-      return t.block > finalized || (ep === first && others.length) ? null : t;
+      if (ep === first) return null;
     }
-    return without >= Math.min(2, this.pool.endpoints.length) ? "gone" : null;
+    // One still has it: not dropped, asked again.
+    if (against) return !seen && against >= enough ? "gone" : null;
+    return seen;
   }
 
   /** The transaction succeeded and holds this very transfer. */
@@ -407,14 +432,16 @@ export class TokenWatcher {
   /**
    * Invoices to judge on every pass. An expired one is done soon after its late window; an open one
    * stays until it is closed, however long the server was off. `payable`: can still be paid.
+   * An expired one without a payment can't change until one arrives, and that recomputes it.
    */
   private openInvoiceIds(now: number, payable = false): Set<string> {
     const rows = this.db
       .prepare(
         `SELECT DISTINCT i.id FROM invoices i JOIN invoice_addresses a ON a.invoice_id = i.id
-         WHERE a.network = ? AND (i.status IN ('pending', 'detected', 'expired') AND i.late_until > ? OR i.status IN ('pending', 'detected') AND NOT ?)`,
+         WHERE a.network = ? AND (i.status IN ('pending', 'detected', 'expired') AND i.late_until > ? OR i.status IN ('pending', 'detected') AND NOT ?)
+           AND (? OR i.status <> 'expired' OR EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = i.id))${payable ? " LIMIT 1" : ""}`,
       )
-      .all(this.chain.network, now - 3_600_000, Number(payable)) as { id: string }[];
+      .all(this.chain.network, now - 3_600_000, Number(payable), Number(payable)) as { id: string }[];
     return new Set(rows.map((r) => r.id));
   }
 
@@ -426,10 +453,14 @@ export class TokenWatcher {
     return this.db.prepare("SELECT status FROM payments WHERE id = ?").pluck().get(this.paymentId(t)) === "confirmed";
   }
 
-  /** Inserts or upgrades a payment. Returns the invoice it belongs to, if any. */
-  private upsertPayment(t: Transfer, status: "detected" | "confirmed", now: number): string | null {
+  /**
+   * Inserts or upgrades a payment. Returns the invoice it belongs to, if any. `unchecked`: read from a final block, the
+   * second source is still to be asked. Kept as `detected`, with what the final block says.
+   */
+  private upsertPayment(t: Transfer, read: "detected" | "unchecked" | "confirmed", now: number): string | null {
+    const status = read === "confirmed" ? "confirmed" : "detected";
     const id = this.paymentId(t);
-    const owner = ownerOf(this.db, this.chain.network, t.to);
+    const owner = ownerOf(this.db, this.chain.network, t.to, t.time + this.ahead);
     const usdCents = unitsToCents(t.amount, "1", this.chain.decimals);
     const existing = this.db.prepare("SELECT status FROM payments WHERE id = ?").get(id) as { status: string } | undefined;
     if (!existing) {
@@ -460,17 +491,17 @@ export class TokenWatcher {
           this.testnet,
         );
       this.log(`${this.chain.network}: ${status} ${t.amount} to ${t.to} (tx ${t.txHash})`);
-    } else if (status === "confirmed" && existing.status !== "confirmed") {
-      // Everything the second source checked, not only the status: the unfinalized transfer came from one source
+    } else if (read !== "detected" && existing.status !== "confirmed") {
+      // Everything the final block says, not only the status: the unfinalized transfer came from one source
       // and one fork, and the final one under the same id may carry another amount, recipient or sender.
       this.db
         .prepare(
-          `UPDATE payments SET status = 'confirmed', confirmations = 1, confirmed_at = ?, block_height = ?, seen_at = MIN(seen_at, ?),
+          `UPDATE payments SET status = ?, confirmations = ?, confirmed_at = ?, block_height = ?, seen_at = MIN(seen_at, ?),
              aml = CASE WHEN from_address IS ? THEN aml ELSE ? END,
              invoice_id = ?, deposit_id = ?, address = ?, from_address = ?, amount = ?, usd_cents = ? WHERE id = ?`,
         )
-        .run(t.time, t.block, t.time, t.from, initialAml(this.db), owner?.invoice_id ?? null, owner?.deposit_id ?? null, t.to, t.from, t.amount.toString(), usdCents, id);
-      this.log(`${this.chain.network}: confirmed ${t.amount} to ${t.to} (tx ${t.txHash})`);
+        .run(status, status === "confirmed" ? 1 : 0, status === "confirmed" ? t.time : null, t.block, t.time, t.from, initialAml(this.db), owner?.invoice_id ?? null, owner?.deposit_id ?? null, t.to, t.from, t.amount.toString(), usdCents, id);
+      if (status === "confirmed") this.log(`${this.chain.network}: confirmed ${t.amount} to ${t.to} (tx ${t.txHash})`);
     } else {
       return null;
     }
@@ -502,6 +533,18 @@ export class TokenWatcher {
   private formatAddress(hex: string): string {
     return this.chain.family === "tron" ? tronAddressFromEvmBytes(Buffer.from(hex.slice(2), "hex")) : getAddress(hex);
   }
+}
+
+/**
+ * At most `max` of rows sorted by value: half are the biggest, half are picked at random, so rows that can't be
+ * settled now don't keep the others waiting.
+ */
+export function someOf<T>(rows: T[], max: number): T[] {
+  if (rows.length <= max) return rows;
+  const picked = rows.slice(0, max / 2);
+  const rest = rows.slice(max / 2);
+  while (picked.length < max) picked.push(rest.splice(Math.floor(Math.random() * rest.length), 1)[0]!);
+  return picked;
 }
 
 /**

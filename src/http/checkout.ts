@@ -59,7 +59,7 @@ export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: K
   const limit = new RateLimit(20, 10 * 60_000);
   app.post("/api/link/:slug", async (req) => {
     const b = z.object({ amount: z.string().optional() }).strict().parse(req.body ?? {});
-    if (!limit.take(req.ip, now())) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again in a few minutes");
+    if (!limit.take(visitorOf(req.ip), now())) throw new ApiError(429, "too_many_attempts", "Too many attempts, try again in a few minutes");
     return { invoice_id: payLink(db, (req.params as { slug: string }).slug, b.amount, now()).id };
   });
 
@@ -87,6 +87,16 @@ export function registerCheckout(app: FastifyInstance, ctx: { db: DB; keyring: K
       })),
     };
   });
+}
+
+/** One visitor has a whole IPv6 /64 to pick addresses from, so it counts as one. */
+export function visitorOf(ip: string): string {
+  if (!ip.includes(":") || ip.includes(".")) return ip;
+  const [head = "", tail] = ip.split("%")[0]!.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
 }
 
 /** At most `max` actions per key in a sliding window. */

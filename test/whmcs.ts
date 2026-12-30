@@ -174,8 +174,10 @@ try {
   is("the transfer is seen", transfer(a, 2000, { confirmed: false }), "detected");
   await deliver();
   is("seen: logged, not paid", [(await paidOf(1001)).length, (await whmcsInvoice(1001)).status, (await lastLog()).status], [0, "Unpaid", "Seen, waiting for confirmations"]);
+  is("Pay while it waits for confirmations: the same page, not a second invoice", (await press(1001)).to, first.to);
   db.prepare("UPDATE payments SET status = 'confirmed', confirmations = 20, confirmed_at = ? WHERE invoice_id = ?").run(Date.now(), a);
   is("confirmed", recomputeInvoice(db, a, Date.now() + 1000).status, "paid");
+  is("Pay before the call has reached WHMCS: the same page", (await press(1001)).to, first.to);
   await deliver();
   is("paid: one payment for the whole price", [await paidOf(1001), (await whmcsInvoice(1001)).status], [[{ invoice: 1001, transid: a, amount: "20.00", fee: "0", gateway: "sudopay" }], "Paid"]);
 
@@ -206,9 +208,12 @@ try {
   await invoice(1002, 30);
   const u = sudopayId((await press(1002)).to);
   transfer(u, 1000);
+  db.prepare("UPDATE invoices SET expires_at = ? WHERE id = ?").run(Date.now() + 60_000, u);
+  is("a part came, the time is almost over: the rest goes to the same invoice", sudopayId((await press(1002)).to), u);
   is("less than needed, time is over", recomputeInvoice(db, u, getInvoiceRow(db, u)!.late_until + 1000).status, "underpaid");
   await deliver();
   is("underpaid: logged, not paid", [(await paidOf(1002)).length, (await lastLog()).status], [0, "Underpaid: decide in SudoPay"]);
+  is("and Pay leads to it until the owner decides", sudopayId((await press(1002)).to), u);
   acceptInvoice(db, u);
   await deliver();
   is("accepted: paid in full", [(await paidOf(1002)).map((t) => t.amount), (await whmcsInvoice(1002)).status], [["30.00"], "Paid"]);

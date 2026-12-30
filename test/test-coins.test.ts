@@ -311,6 +311,8 @@ describe("the watchers leave payments of the other mode alone", () => {
     const header = Buffer.alloc(80); // its parent is not the block we read last
     const pool = {
       sources: [{ name: "a" }, { name: "b" }],
+      behind: new Map(),
+      textFrom: async () => null,
       text: async (p: string) => (p === "/blocks/tip/height" ? "100001" : "hash"),
       bytes: async () => Buffer.concat([header, Buffer.from([0])]),
       json: async (p: string) => {

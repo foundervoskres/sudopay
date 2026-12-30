@@ -172,17 +172,29 @@ if (isset($known['error'])) {
     $fail($known['error']['code'], $known['error']['message']);
 }
 $ours = 0;
+$part = $open = null;
 foreach (isset($known['data']) && is_array($known['data']) ? $known['data'] : array() as $inv) {
     if (!isset($inv['metadata']['whmcs_invoice']) || (string) $inv['metadata']['whmcs_invoice'] !== (string) $invoiceId
         || !SudoPayWhmcs::isOurs($inv, $invoiceId)) {
         continue;
     }
     $ours++;
-    $price = isset($inv['price']['amount']) ? $inv['price'] : array('amount' => $inv['amount'], 'currency' => 'USD');
-    if (in_array($inv['status'], array('new', 'pending'), true) && $price['amount'] === $amount && $price['currency'] === $currency
-        && strtotime($inv['expires_at']) > time() + 120) {
+    // Its page says that the money is seen, or being checked. A second invoice would take it from the client twice.
+    if (SudoPayWhmcs::hasMoney($inv, $whmcs, $amount, $currency)) {
         $go($inv['checkout_url']);
     }
+    // A part of the money came: the rest is to be sent there too, and its page says how much.
+    if ($part === null && SudoPayWhmcs::hasPart($inv)) {
+        $part = $inv;
+    }
+    $price = isset($inv['price']['amount']) ? $inv['price'] : array('amount' => $inv['amount'], 'currency' => 'USD');
+    if ($open === null && in_array($inv['status'], array('new', 'pending'), true) && $price['amount'] === $amount && $price['currency'] === $currency
+        && strtotime($inv['expires_at']) > time() + 120) {
+        $open = $inv;
+    }
+}
+if ($part !== null || $open !== null) {
+    $go($part !== null ? $part['checkout_url'] : $open['checkout_url']);
 }
 
 $body = array(

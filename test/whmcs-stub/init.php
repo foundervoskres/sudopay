@@ -42,7 +42,14 @@ function localAPI($command, $values = array(), $adminUser = '')
             }
             $i = $s['invoices'][$id];
             // WHMCS answers amounts as strings with two decimals.
+            $tx = array();
+            foreach ($s['transactions'] as $t) {
+                if ((string) $t['invoice'] === $id) {
+                    $tx[] = array('transid' => $t['transid'], 'amountin' => $t['amount'], 'gateway' => $t['gateway']);
+                }
+            }
             return array(
+                'transactions' => $tx ? array('transaction' => $tx) : '',
                 'result' => 'success', 'invoiceid' => (int) $id, 'invoicenum' => isset($i['invoicenum']) ? $i['invoicenum'] : '',
                 'userid' => $i['userid'], 'status' => $i['status'],
                 'total' => number_format($i['total'], 2, '.', ''), 'balance' => number_format($i['balance'], 2, '.', ''),

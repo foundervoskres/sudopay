@@ -28,8 +28,11 @@ export interface EnergySettings {
 }
 
 export interface EnergyProvider {
-  /** Price of `quantity` energy for 1 hour delivered to `receiver`, SUN. */
-  quoteSun(quantity: number, receiver: string): Promise<bigint>;
+  /**
+   * Price of `quantity` energy for 1 hour delivered to `receiver`, SUN. `beforeTopUp`: the address may
+   * be inactive now and our top-up will activate it, so an activation in the quote is not counted.
+   */
+  quoteSun(quantity: number, receiver: string, beforeTopUp?: boolean): Promise<bigint>;
   /** Places an order (`clientId` makes a retry safe where the provider supports it). */
   order(quantity: number, receiver: string, clientId: string): Promise<{ id: string; paidSun: bigint }>;
   balanceSun(): Promise<bigint>;
@@ -225,15 +228,17 @@ export class Tronergy implements EnergyProvider {
   ) {}
 
   /** Price of `quantity` energy for 1 hour delivered to `receiver`, SUN. */
-  async quoteSun(quantity: number, receiver: string): Promise<bigint> {
+  async quoteSun(quantity: number, receiver: string, beforeTopUp = false): Promise<bigint> {
     const d = await this.req("POST", "/chain_relayers/portal/estimate", {
       chain: "tron",
       mode: "delegate_energy",
       payload: { target_address: receiver, energy_amount: quantity },
     });
-    // An address without TRX is quoted with its activation. Our top-up activates it before the order.
+    const total = trxToSun(d.estimatedCostNative, "Tronergy");
+    // An address that isn't active yet is quoted with its activation, and an order placed now would charge it.
+    if (!beforeTopUp) return total;
     const activation = (d.breakdown as { bandwidthActivationFeeSun?: string } | null | undefined)?.bandwidthActivationFeeSun ?? "0";
-    return trxToSun(d.estimatedCostNative, "Tronergy") - BigInt(activation);
+    return total - BigInt(activation);
   }
 
   /** Places (or, with the same client id, finds) an order. Returns the operation id and the TRX held for it. */

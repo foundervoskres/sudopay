@@ -37,6 +37,12 @@ const SUN_PER_BYTE = 1_000n;
 const FEE_MARGIN_PCT = 120n; // energy estimate × 1.2
 /** With rented energy the address only needs to exist (activation) and have a little TRX. */
 const RENT_MODE_TRX_SUN = 1_000_000n;
+/**
+ * The most energy a transfer may use, in TRX. It counts rented energy too, so it can't be what the address holds:
+ * with 1 TRX there, a transfer that needs 65,000 energy was cut off at 10,000. No more than the address holds is
+ * ever burned: the network can't take what isn't there.
+ */
+const FEE_LIMIT_SUN = 100_000_000n;
 /** Rental not delivered by then: burn TRX instead. */
 const RENT_WAIT_MS = 3 * 60_000;
 const REBROADCAST_AFTER_MS = 2 * 60_000;
@@ -228,7 +234,7 @@ export class TronSweeper {
     if (settings) {
       try {
         const { energy, energyFee } = await this.transferEnergy(s);
-        const quote = await energyProvider(this.db, settings).quoteSun(rentAmount(energy), s.address);
+        const quote = await energyProvider(this.db, settings).quoteSun(rentAmount(energy), s.address, true);
         const burn = BigInt(energy) * energyFee;
         if (this.worthRenting(quote, { energy, energyFee }, settings)) mode = "rent";
         this.log(`usdt_trc20 sweep ${s.id}: energy ${energy}, rent ${fromUnits(quote, 6)} TRX vs burn ${fromUnits(burn, 6)} TRX -> ${mode}`);
@@ -268,6 +274,7 @@ export class TronSweeper {
         const need = await this.transferEnergy(s);
         energy = need.energy;
         // Asked again: the wallet may need more energy than when renting was chosen, before the top-up.
+        // This is what the order will cost, so an activation still in the quote counts toward the limit.
         const quote = await energyProvider(this.db, settings).quoteSun(rentAmount(energy), s.address);
         if (!this.worthRenting(quote, need, settings)) return fallBack(`now costs ${fromUnits(quote, 6)} TRX`);
       } catch (err) {
@@ -323,7 +330,7 @@ export class TronSweeper {
       token: this.tokenBase58,
       to: s.destination,
       amount: BigInt(s.amount),
-      feeLimitSun: have, // never burn more than the address holds
+      feeLimitSun: FEE_LIMIT_SUN,
       ref: await this.refBlock(),
       key: key.privateKey,
     });

@@ -138,8 +138,32 @@ it("energy that has become dearer than the owner's limit is not rented", async (
   expect(row()).toMatchObject({ energy_order: "burn", energy_sun: null, status: "gas" });
 });
 
+/** The fee limit counts rented energy too (java-tron, getAccountEnergyLimitWithFixRatio): 1 TRX allows 10,000 at 100 SUN. */
+it("a transfer on rented energy is allowed to use all of it", async () => {
+  updateSweep(db, sweep.id, { transfer_raw: null, transfer_tx: null, expires_at: null, energy_order: `order:o:${T0}` }, T0);
+  answers = {
+    "/wallet/triggerconstantcontract": { result: { result: true }, energy_used: 65_000 },
+    "/wallet/getchainparameters": { chainParameter: [{ key: "getEnergyFee", value: 100 }] },
+    "/wallet/getaccount": { balance: 1_000_000 },
+    "/wallet/getaccountresource": { EnergyLimit: 67_000 },
+    "/wallet/getnowblock": { blockID: "ab".repeat(32), block_header: { raw_data: { number: 1, timestamp: T0 } } },
+    "/wallet/broadcasthex": { result: true },
+  };
+  await advance(T0 + 1000);
+  // Field 18 of the raw transaction, a varint: 0x90 0x01.
+  const raw = Buffer.from(row().transfer_raw!, "hex");
+  const at = raw.lastIndexOf(Buffer.from([0x90, 0x01])) + 2;
+  let feeLimit = 0;
+  for (let i = 0; ; i++) {
+    feeLimit += (raw[at + i]! & 0x7f) * 2 ** (7 * i);
+    if (raw[at + i]! < 0x80) break;
+  }
+  expect(feeLimit).toBe(100_000_000);
+  expect(feeLimit / 100).toBeGreaterThan(131_000 * 1.2);
+});
+
 /** A collection that rents from Tronergy: `execute` answers the order, `energy()` is what the address has. */
-async function rentFromTronergy(execute: () => Response, energy = () => 0) {
+async function rentFromTronergy(execute: () => Response, energy = () => 0, activatedForQuote = true) {
   saveEnergy(db, { enabled: true, provider: "tronergy", apiKey: "k", maxTrx: "4" });
   updateSweep(db, sweep.id, { status: "gas", transfer_raw: null, transfer_tx: null, expires_at: null }, T0);
   const orders: Record<string, unknown>[] = [];
@@ -151,8 +175,9 @@ async function rentFromTronergy(execute: () => Response, energy = () => 0) {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       if (p === "/api/chain_relayers/portal/estimate") {
         // Until the top-up is mined the address isn't active, and the quote has the activation in it.
-        const breakdown = mined ? { recipientActivated: true } : { recipientActivated: false, bandwidthActivationFeeSun: "1100000" };
-        return Response.json({ ok: true, estimatedCostNative: mined ? "3.500000" : "4.600000", unit: "TRX", breakdown });
+        const active = mined && activatedForQuote;
+        const breakdown = active ? { recipientActivated: true } : { recipientActivated: false, bandwidthActivationFeeSun: "1100000" };
+        return Response.json({ ok: true, estimatedCostNative: active ? "3.500000" : "4.600000", unit: "TRX", breakdown });
       }
       if (p === "/api/chain_relayers/portal/execute") { orders.push(body); return execute(); }
     }
@@ -193,6 +218,12 @@ it("Tronergy: energy is ordered once, and the transfer goes when it has arrived"
   expect(orders).toHaveLength(1);
   expect(row()).toMatchObject({ energy_order: "got:op-1", status: "done" });
   expect(row().transfer_tx).toBeTruthy();
+});
+
+it("Tronergy: an activation still in the quote at order time counts toward the limit, so nothing is ordered", async () => {
+  const orders = await rentFromTronergy(() => Response.json({ ok: true, operationId: "op-1" }), () => 0, false);
+  expect(orders).toHaveLength(0); // 3.5 + 1.1 TRX is over the limit of 4
+  expect(row()).toMatchObject({ energy_order: "burn", energy_sun: null, status: "gas" });
 });
 
 it("Tronergy: a refused order burns TRX at once", async () => {

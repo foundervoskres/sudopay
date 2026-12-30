@@ -661,7 +661,11 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const cur = getSetting<EnergySettings>(db, "energy_rental");
     const willEnable = b.enabled ?? !!cur?.enabled;
     const provider = b.provider ?? (cur ? providerOf(cur) : "catfee");
-    if (willEnable && !hasKeys({ provider, apiKey: b.api_key ?? cur?.apiKey ?? "", apiSecret: b.api_secret ?? cur?.apiSecret ?? "" })) {
+    // Another service: the saved key belongs to the old one and must never be sent to the new one.
+    const switched = !!cur && provider !== providerOf(cur);
+    const apiKey = b.api_key ?? (switched ? "" : cur?.apiKey ?? "");
+    const apiSecret = b.api_secret ?? (switched ? "" : cur?.apiSecret ?? "");
+    if (willEnable && !hasKeys({ provider, apiKey, apiSecret })) {
       throw new ApiError(400, "api_key_required", "Paste the rental service's API key (and secret, if it has one) first");
     }
     if (willEnable && !providerAvailable(db, provider)) {
@@ -670,8 +674,8 @@ export function registerAdmin(app: FastifyInstance, ctx: AdminCtx): void {
     const next = saveEnergy(db, {
       ...(b.enabled !== undefined ? { enabled: b.enabled } : {}),
       ...(b.provider !== undefined ? { provider: b.provider } : {}),
-      ...(b.api_key !== undefined ? { apiKey: b.api_key } : {}),
-      ...(b.api_secret !== undefined ? { apiSecret: b.api_secret } : {}),
+      apiKey,
+      apiSecret,
       ...(b.max_trx !== undefined ? { maxTrx: b.max_trx } : {}),
     });
     return { provider: providerOf(next), enabled: next.enabled, has_key: hasKeys(next), max_trx: next.maxTrx };
