@@ -234,7 +234,7 @@ export class TronSweeper {
     if (settings) {
       try {
         const { energy, energyFee } = await this.transferEnergy(s);
-        const quote = await energyProvider(this.db, settings).quoteSun(rentAmount(energy), s.address);
+        const quote = await energyProvider(this.db, settings).quoteSun(rentAmount(energy), s.address, true);
         const burn = BigInt(energy) * energyFee;
         if (this.worthRenting(quote, { energy, energyFee }, settings)) mode = "rent";
         this.log(`usdt_trc20 sweep ${s.id}: energy ${energy}, rent ${fromUnits(quote, 6)} TRX vs burn ${fromUnits(burn, 6)} TRX -> ${mode}`);
@@ -274,6 +274,7 @@ export class TronSweeper {
         const need = await this.transferEnergy(s);
         energy = need.energy;
         // Asked again: the wallet may need more energy than when renting was chosen, before the top-up.
+        // This is what the order will cost, so an activation still in the quote counts toward the limit.
         const quote = await energyProvider(this.db, settings).quoteSun(rentAmount(energy), s.address);
         if (!this.worthRenting(quote, need, settings)) return fallBack(`now costs ${fromUnits(quote, 6)} TRX`);
       } catch (err) {
@@ -287,7 +288,7 @@ export class TronSweeper {
       } catch (err) {
         // Unknown outcome (timeout) is waited out like a placed order; a clear refusal falls back now.
         const msg = (err as Error).message;
-        if (/^(TronPool|CatFee) /.test(msg)) return fallBack(`order refused: ${msg}`);
+        if (/^(TronPool|CatFee|Tronergy) /.test(msg)) return fallBack(`order refused: ${msg}`);
         this.log(`usdt_trc20 sweep ${s.id}: energy order outcome unknown (${msg}), waiting for energy`);
       }
       return false;

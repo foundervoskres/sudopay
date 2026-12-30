@@ -6,53 +6,65 @@ import { toUnits } from "../money/decimal.js";
 
 /**
  * Optional TRON energy rental from the merchant's own account with a prepaid TRX balance:
- * CatFee (catfee.io, also has a Nile host) or TronPool (tronpoolenergy.com, mainnet only).
+ * CatFee (catfee.io, also has a Nile host), TronPool (tronpoolenergy.com, mainnet only) or
+ * Tronergy (tronergy.io, mainnet only, one key without a secret).
  * Off by default: the transfer then burns TRX for energy. When on, energy is rented for an hour
  * before each USDT transfer, but only if it is cheaper than burning and under the cap. Any
  * failure falls back to burning.
  */
 
-export type EnergyProviderId = "catfee" | "tronpool";
-export const ENERGY_PROVIDERS: EnergyProviderId[] = ["catfee", "tronpool"];
+export type EnergyProviderId = "catfee" | "tronpool" | "tronergy";
+export const ENERGY_PROVIDERS: EnergyProviderId[] = ["catfee", "tronpool", "tronergy"];
 
 export interface EnergySettings {
   enabled: boolean;
   /** Missing in settings saved before TronPool was added: CatFee. */
   provider?: EnergyProviderId;
   apiKey: string;
+  /** Not used by Tronergy. */
   apiSecret: string;
   /** Most TRX to pay for one rental. */
   maxTrx: string;
 }
 
 export interface EnergyProvider {
-  /** Price of `quantity` energy for 1 hour delivered to `receiver`, SUN. */
-  quoteSun(quantity: number, receiver: string): Promise<bigint>;
+  /**
+   * Price of `quantity` energy for 1 hour delivered to `receiver`, SUN. `beforeTopUp`: the address may
+   * be inactive now and our top-up will activate it, so an activation in the quote is not counted.
+   */
+  quoteSun(quantity: number, receiver: string, beforeTopUp?: boolean): Promise<bigint>;
   /** Places an order (`clientId` makes a retry safe where the provider supports it). */
   order(quantity: number, receiver: string, clientId: string): Promise<{ id: string; paidSun: bigint }>;
   balanceSun(): Promise<bigint>;
 }
 
-/** Smallest order across providers (CatFee 65k, TronPool 50k). */
+/** Smallest order across providers (CatFee 65k, TronPool 50k, Tronergy 32k). */
 export const MIN_RENT = 65_000;
 
 export function providerOf(s: EnergySettings): EnergyProviderId {
   return s.provider ?? "catfee";
 }
 
-/** Whether a provider can be used on this server (TronPool has no testnet). */
+/** Whether a provider can be used on this server (only CatFee has a testnet). */
 export function providerAvailable(db: DB, id: EnergyProviderId): boolean {
   return id === "catfee" || !isTestnet(db);
+}
+
+/** Whether the keys the provider signs in with are there. */
+export function hasKeys(s: Pick<EnergySettings, "provider" | "apiKey" | "apiSecret">): boolean {
+  return !!s.apiKey && (s.provider === "tronergy" || !!s.apiSecret);
 }
 
 /** Rental settings when rental can be used: turned on, keys present, provider works here. */
 export function getEnergy(db: DB): EnergySettings | null {
   const s = getSetting<EnergySettings>(db, "energy_rental");
-  return s?.enabled && s.apiKey && s.apiSecret && providerAvailable(db, providerOf(s)) ? s : null;
+  return s?.enabled && hasKeys(s) && providerAvailable(db, providerOf(s)) ? s : null;
 }
 
 export function energyProvider(db: DB, s: EnergySettings, fetchImpl: typeof fetch = fetch): EnergyProvider {
-  return providerOf(s) === "tronpool" ? new TronPool(s, fetchImpl) : new CatFee(db, s, fetchImpl);
+  const id = providerOf(s);
+  if (id === "tronergy") return new Tronergy(s, fetchImpl);
+  return id === "tronpool" ? new TronPool(s, fetchImpl) : new CatFee(db, s, fetchImpl);
 }
 
 export function saveEnergy(db: DB, patch: Partial<EnergySettings>): EnergySettings {
@@ -68,9 +80,9 @@ export function rentAmount(energyNeeded: number): number {
 }
 
 /** TRX as a decimal string (or number) → SUN. */
-function trxToSun(v: unknown): bigint {
+function trxToSun(v: unknown, service = "TronPool"): bigint {
   const s = String(v ?? "");
-  if (!/^\d+(\.\d+)?$/.test(s)) throw new Error(`TronPool: bad amount ${JSON.stringify(v)}`);
+  if (!/^\d+(\.\d+)?$/.test(s)) throw new Error(`${service}: bad amount ${JSON.stringify(v)}`);
   const [i, f = ""] = s.split(".");
   return toUnits(`${i}.${f.slice(0, 6)}`.replace(/\.$/, ""), 6);
 }
@@ -205,4 +217,69 @@ export class CatFee implements EnergyProvider {
     if (!res.ok || body.code !== 0) throw new Error(`CatFee ${pathAndQuery.split("?")[0]}: ${body.msg ?? `HTTP ${res.status}`}`);
     return body.data as T;
   }
+}
+
+const TRONERGY_API = "https://apiv2.tronergy.io/api";
+
+export class Tronergy implements EnergyProvider {
+  constructor(
+    private readonly s: EnergySettings,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  /** Price of `quantity` energy for 1 hour delivered to `receiver`, SUN. */
+  async quoteSun(quantity: number, receiver: string, beforeTopUp = false): Promise<bigint> {
+    const d = await this.req("POST", "/chain_relayers/portal/estimate", {
+      chain: "tron",
+      mode: "delegate_energy",
+      payload: { target_address: receiver, energy_amount: quantity },
+    });
+    const total = trxToSun(d.estimatedCostNative, "Tronergy");
+    // An address that isn't active yet is quoted with its activation, and an order placed now would charge it.
+    if (!beforeTopUp) return total;
+    const activation = (d.breakdown as { bandwidthActivationFeeSun?: string } | null | undefined)?.bandwidthActivationFeeSun ?? "0";
+    return total - BigInt(activation);
+  }
+
+  /** Places (or, with the same client id, finds) an order. Returns the operation id and the TRX held for it. */
+  async order(quantity: number, receiver: string, clientId: string): Promise<{ id: string; paidSun: bigint }> {
+    const d = await this.req("POST", "/chain_relayers/portal/execute", {
+      chain: "tron",
+      mode: "delegate_energy",
+      idempotencyKey: uuidOf(clientId),
+      payload: { target_address: receiver, energy_amount: quantity, duration_seconds: 3600 },
+    });
+    // The order is placed by now, so nothing below may look like a refusal. A repeated order has no estimate.
+    const cost = (d.estimate as { estimatedCostNative?: string } | undefined)?.estimatedCostNative;
+    return { id: String(d.operationId), paidSun: cost && /^\d+(\.\d+)?$/.test(cost) ? trxToSun(cost) : 0n };
+  }
+
+  async balanceSun(): Promise<bigint> {
+    return trxToSun((await this.req("GET", "/gas_tank/portal/balance")).available, "Tronergy");
+  }
+
+  private async req(method: "GET" | "POST", path: string, payload?: unknown): Promise<Record<string, unknown>> {
+    const res = await this.fetchImpl(TRONERGY_API + path, {
+      method,
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+      redirect: "error",
+      headers: {
+        accept: "application/json",
+        ...(payload === undefined ? {} : { "content-type": "application/json" }),
+        "x-api-key": this.s.apiKey,
+      },
+      signal: AbortSignal.timeout(20_000),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (res.ok && data?.ok) return data;
+    const why = `${path}: ${data?.error ?? `HTTP ${res.status}`}`;
+    // Only a 4xx says that there is no order. After anything else the order may exist.
+    throw new Error(res.status >= 400 && res.status < 500 ? `Tronergy ${why}` : `no clear answer from Tronergy ${why}`);
+  }
+}
+
+/** The same UUID for the same id: Tronergy takes only UUIDs as an idempotency key. */
+function uuidOf(id: string): string {
+  const h = crypto.createHash("sha256").update(id).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }

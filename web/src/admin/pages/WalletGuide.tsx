@@ -33,7 +33,7 @@ export function WalletGuide({ costs, bnbOnHost }: { costs: TransferCost[]; /** T
         <Net logos={<NetIcon id="usdt_trc20" size={20} />} name="USDT TRON" title={g.tronTitle} path={[g.client, g.server, g.you]}>
           <Point title={g.tronGas}>{g.tronGasText(burn)}</Point>
           <Point title={g.tronRent}>
-            {g.tronRentText(rent, burn)} <ExtLink href="https://catfee.io">CatFee</ExtLink>, <ExtLink href="https://tronpoolenergy.com">TronPool</ExtLink>
+            {g.tronRentText(rent, burn)} <ExtLink href="https://catfee.io">CatFee</ExtLink>, <ExtLink href="https://tronpoolenergy.com">TronPool</ExtLink>, <ExtLink href="https://tronergy.io">Tronergy</ExtLink>
           </Point>
           <Point title={g.own}>{g.tronOwnText(burn)}</Point>
         </Net>

@@ -298,6 +298,19 @@ describe("admin", () => {
     expect((await call("PUT", "/aml", { enabled: true, api_key: "dk_test" })).json()).toMatchObject({ enabled: true, has_key: true });
     expect((await call("PUT", "/energy", { enabled: true, api_key: "k" })).json().error.code).toBe("api_key_required");
     expect((await call("GET", "/energy")).json().enabled).toBe(false);
+    // Tronergy has one key and no secret
+    expect((await call("PUT", "/energy", { enabled: true, provider: "tronergy" })).json().error.code).toBe("api_key_required");
+    expect((await call("PUT", "/energy", { enabled: true, provider: "tronergy", api_key: "k" })).json()).toMatchObject({ provider: "tronergy", enabled: true, has_key: true });
+    // The key of one service never goes to another: a switch needs a new one, and drops the old one when rental is off
+    expect((await call("PUT", "/energy", { provider: "catfee" })).json().error.code).toBe("api_key_required");
+    expect((await call("PUT", "/energy", { provider: "catfee", api_key: "c", api_secret: "cs" })).json()).toMatchObject({ provider: "catfee", has_key: true });
+    expect((await call("PUT", "/energy", { provider: "tronpool" })).json().error.code).toBe("api_key_required");
+    expect((await call("PUT", "/energy", { provider: "tronpool", api_key: "t" })).json().error.code).toBe("api_key_required");
+    expect((await call("PUT", "/energy", { provider: "tronergy" })).json().error.code).toBe("api_key_required");
+    expect((await call("GET", "/energy")).json()).toMatchObject({ provider: "catfee", has_key: true });
+    expect((await call("PUT", "/energy", { max_trx: "4" })).json()).toMatchObject({ provider: "catfee", has_key: true, max_trx: "4" });
+    expect((await call("PUT", "/energy", { enabled: false, provider: "tronergy" })).json()).toMatchObject({ provider: "tronergy", has_key: false });
+    expect((await call("PUT", "/energy", { enabled: true })).json().error.code).toBe("api_key_required");
   });
 
   it("serves the web app for the admin pages with the strict CSP", async () => {
